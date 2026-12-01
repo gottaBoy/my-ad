@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "review_date": "2026-11-30",
+  "review_timezone": "America/New_York",
+  "repository": "https://github.com/storytold/craft-anything",
+  "revision": "5e8a9c7e48259bf89d280aeed179629d1168ee28",
+  "commit_timestamp_utc": "2026-11-30T15:56:23Z",
+  "review_method": "Read pinned source files through GitHub API; did not execute downloaded code",
+  "files": {
+    "README.md": "37d0d5e53307385b0e07bfebdbb0b2fadb2e88b3e4889d2ce32f4d8996995585",
+    "docs/STATUS.md": "e0d161a5f201ea4486c7710ce4a54736600ecfb9a39697e8509a3f0c304262b5",
+    "crates/ai/src/rebuild/kinds/game.rs": "57c4c4dcffccb7a0ad6bf2608fd593e13436d27473e5208f373ca1d71937af1e"
+  },
+  "tool_installed_by_this_work": false,
+  "tool_executed": false,
+  "rebuild_executed": false,
+  "gpu_retest_authorized_by_this_stage": false,
+  "carla_runtime_accepted": false
+}

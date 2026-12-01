@@ -63,7 +63,7 @@ viz:
 	$(DGX_COMPOSE) --profile viz up -d foxglove-bridge
 
 .PHONY: waymax-check waymax-baseline waymax-learning waymax-evaluate waymax-verify test-waymax \
-	job-track-cpp-check
+	job-track-cpp-check test-carla-tls-offline carla-tls-offline
 waymax-check:
 	bash scripts/waymax/run-cpu.sh --stage inventory
 
@@ -91,6 +91,14 @@ job-track-cpp-check:
 	cmake --build /tmp/my-ad-job-track-cpp-build
 	ctest --test-dir /tmp/my-ad-job-track-cpp-build --output-on-failure
 	/tmp/my-ad-job-track-cpp-build/vehicle_state_demo
+
+test-carla-tls-offline:
+	env -u LD_PRELOAD -u LD_AUDIT PYTHONDONTWRITEBYTECODE=1 \
+		python3 -m unittest discover -s tests -p 'test_carla_tls_offline.py' -v
+
+carla-tls-offline:
+	env -u LD_PRELOAD -u LD_AUDIT PYTHONDONTWRITEBYTECODE=1 \
+		python3 scripts/carla/probe_tls_offline.py
 
 carla-config:
 	$(CARLA_COMPOSE) --profile '*' config --quiet
