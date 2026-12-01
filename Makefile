@@ -93,11 +93,13 @@ job-track-cpp-check:
 	/tmp/my-ad-job-track-cpp-build/vehicle_state_demo
 
 test-carla-tls-offline:
-	env -u LD_PRELOAD -u LD_AUDIT PYTHONDONTWRITEBYTECODE=1 \
+	env -u LD_LIBRARY_PATH -u LD_DEBUG -u LD_DEBUG_OUTPUT \
+		-u LD_AUDIT -u LD_PRELOAD PYTHONDONTWRITEBYTECODE=1 \
 		python3 -m unittest discover -s tests -p 'test_carla_tls_offline.py' -v
 
 carla-tls-offline:
-	env -u LD_PRELOAD -u LD_AUDIT PYTHONDONTWRITEBYTECODE=1 \
+	env -u LD_LIBRARY_PATH -u LD_DEBUG -u LD_DEBUG_OUTPUT \
+		-u LD_AUDIT -u LD_PRELOAD PYTHONDONTWRITEBYTECODE=1 \
 		python3 scripts/carla/probe_tls_offline.py
 
 carla-config:

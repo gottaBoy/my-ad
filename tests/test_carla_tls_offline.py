@@ -90,7 +90,9 @@ class TlsArchiveTest(unittest.TestCase):
     def test_local_archive_is_only_historical_evidence(self):
         root = ROOT / "artifacts/rea-bridge-20261107"
         if not root.is_dir():
-            self.skipTest("local ignored historical archive is absent")
+            self.skipTest(
+                "archived evidence is unavailable; HISTORICAL_EVIDENCE_VALIDATED was not run"
+            )
         result = archive.analyze(root)
         self.assertEqual("HISTORICAL_EVIDENCE_VALIDATED", result["status"])
         self.assertEqual("RECORDED_XID_109", result["host_impact"])

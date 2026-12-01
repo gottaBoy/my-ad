@@ -63,8 +63,9 @@ DTV 是加载器用于管理线程 TLS 模块的表。
 
 新增脚本：
 
+从仓库根目录运行：
+
 ```bash
-cd /home/my/workspace/autodrive/my-ad
 python3 scripts/carla/validate_tls_archive.py
 ```
 
@@ -80,7 +81,7 @@ python3 scripts/carla/validate_tls_archive.py
 - 原故障入口在 preload 中实际返回成功；
 - 后续 device loss / inferior exit 1 和宿主 timeout 仍保留。
 
-本轮实际返回 `HISTORICAL_EVIDENCE_VALIDATED`，不叫运行 PASS。
+在提供本地归档输入时，本轮实际返回 `HISTORICAL_EVIDENCE_VALIDATED`，不叫运行 PASS。
 它不检查当前宿主驱动身份，不做新故障复现；hash 也不是可信签名。
 档案缺失时应失败，不能跳过关键输入后仍声称证据齐全。
 
