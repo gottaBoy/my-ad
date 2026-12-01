@@ -42,7 +42,7 @@ def image_config():
 def container_config(token):
     return {
         "Id": CONTAINER_ID, "Name": f"/carla-tls-snapshot-{token}",
-        "Image": snapshot.HISTORICAL_IMAGE, "Path": "/usr/bin/false", "Args": ["bash"],
+        "Image": snapshot.HISTORICAL_IMAGE, "Path": "/usr/bin/false", "Args": [],
         "RestartCount": 0, "Mounts": [],
         "State": {"Status": "created", "Running": False, "Paused": False,
                   "Restarting": False, "Dead": False, "Pid": 0, "ExitCode": 0,
@@ -50,7 +50,7 @@ def container_config(token):
                   "StartedAt": snapshot.ZERO_TIME, "FinishedAt": snapshot.ZERO_TIME},
         "Config": {
             "Image": snapshot.HISTORICAL_IMAGE, "User": f"{os.geteuid()}:{os.getegid()}",
-            "WorkingDir": "/", "Entrypoint": ["/usr/bin/false"], "Cmd": ["bash"],
+            "WorkingDir": "/", "Entrypoint": ["/usr/bin/false"], "Cmd": None,
             "Volumes": None, "Healthcheck": {"Test": ["NONE"]},
             "Labels": {snapshot.LABEL: token, snapshot.OWNER_LABEL: str(os.geteuid())},
         },
@@ -282,7 +282,7 @@ class SnapshotTest(unittest.TestCase):
 
     def test_required_container_config_isolation_and_state_cannot_be_omitted(self):
         fields = [("Config", key) for key in (
-            "Image", "User", "WorkingDir", "Entrypoint", "Cmd", "Labels")]
+            "Image", "User", "WorkingDir", "Entrypoint", "Labels")]
         fields += [("HostConfig", key) for key in (
             "Runtime", "Privileged", "ReadonlyRootfs", "NetworkMode", "CapDrop",
             "SecurityOpt", "PidMode", "IpcMode", "UTSMode", "UsernsMode", "CgroupnsMode")]
@@ -296,6 +296,37 @@ class SnapshotTest(unittest.TestCase):
                 self.assertFalse(result["source_container_removed"])
                 self.assertFalse(any(args[1] in ("export", "rm") for args in self.commands
                                      if args[0] == "container"))
+
+    def test_empty_or_omitted_container_command_and_args_are_accepted(self):
+        for command_form in ("omitted", "null", "empty"):
+            for args_form in ("omitted", "null", "empty"):
+                with self.subTest(command=command_form, args=args_form):
+                    def empty_process(config, _):
+                        config["Config"].pop("Cmd")
+                        config.pop("Args")
+                        if command_form != "omitted":
+                            config["Config"]["Cmd"] = None if command_form == "null" else []
+                        if args_form != "omitted":
+                            config["Args"] = None if args_form == "null" else []
+                    self.mutation = empty_process
+                    result = self.prepare()
+                    self.assertEqual("RUNTIME_SNAPSHOT_VERIFIED", result["status"], result)
+
+    def test_nonempty_or_wrong_type_container_command_and_args_block_export_and_cleanup(self):
+        for field in ("Cmd", "Args"):
+            for value in (["bash"], ["unexpected"], [""], "/usr/bin/false", "", {}, 0, False):
+                with self.subTest(field=field, value=value):
+                    self.commands.clear()
+                    def unexpected_process(config, _):
+                        target = config["Config"] if field == "Cmd" else config
+                        target[field] = value
+                    self.mutation = unexpected_process
+                    result = self.prepare()
+                    self.assert_failed(result)
+                    self.assertIn("process config differs", result["error"])
+                    self.assertFalse(result["source_container_removed"])
+                    self.assertFalse(any(args[1] in ("export", "rm") for args in self.commands
+                                         if args[0] == "container"))
 
     def test_nonzero_docker_diagnostics_are_retained_without_creating_container(self):
         self.image_error = snapshot.DockerCommandError(
@@ -777,12 +808,14 @@ class DockerTransportTest(unittest.TestCase):
         for field in ("User", "Entrypoint", "Volumes", "Healthcheck", "OnBuild"):
             self.assertIn('{{json (index .Config "' + field + '")}}', snapshot.IMAGE_FORMAT)
             self.assertNotIn("{{json .Config." + field + "}}", snapshot.IMAGE_FORMAT)
-        for field in ("Volumes", "Healthcheck"):
+        for field in ("Cmd", "Volumes", "Healthcheck"):
             self.assertIn('{{json (index .Config "' + field + '")}}', snapshot.CONTAINER_FORMAT)
             self.assertNotIn("{{json .Config." + field + "}}", snapshot.CONTAINER_FORMAT)
+        self.assertIn('{{json (index . "Args")}}', snapshot.CONTAINER_FORMAT)
+        self.assertNotIn("{{json .Args}}", snapshot.CONTAINER_FORMAT)
         for field in ("WorkingDir", "Cmd"):
             self.assertIn("{{json .Config." + field + "}}", snapshot.IMAGE_FORMAT)
-        for field in ("Image", "User", "WorkingDir", "Entrypoint", "Cmd", "Labels"):
+        for field in ("Image", "User", "WorkingDir", "Entrypoint", "Labels"):
             self.assertIn("{{json .Config." + field + "}}", snapshot.CONTAINER_FORMAT)
         for template in (snapshot.IMAGE_FORMAT, snapshot.CONTAINER_FORMAT):
             self.assertNotIn("{{json .Config}}", template)

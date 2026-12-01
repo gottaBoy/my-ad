@@ -67,7 +67,8 @@ entrypoint, volumes, healthcheck or on-build configuration blocks creation.
 Docker inspect uses explicit JSON projections; private image `Config.Env`
 is never published. Optional image config fields (`User`, `Entrypoint`,
 `Volumes`, `Healthcheck`, `OnBuild`) and optional container config fields
-(`Volumes`, `Healthcheck`) use map indexing in the projection because Docker
+(`Cmd`, `Volumes`, `Healthcheck`), plus container `Args`, use map indexing
+in the projection because Docker
 API responses may omit empty keys. Absent/null/defined empty forms are
 accepted; nonempty surprises and incorrect types are rejected. Image ID,
 Linux/arm64, working directory, command and layers remain required, as do
@@ -80,8 +81,13 @@ and owner uid. Creation uses `--pull=never`, explicit `runc`, entrypoint
 `none`, dropped capabilities and `no-new-privileges`. It has private/default
 namespaces, IPC `none`, private cgroup namespace, no host mounts, devices,
 device requests, added groups, extra hosts or inherited volume mounts.
-Memory/swap are bounded to 256 MiB, CPU to one, and PIDs to 32. The image's
-`bash` command remains an argument to the false entrypoint; neither is run.
+Memory/swap are bounded to 256 MiB, CPU to one, and PIDs to 32. Docker's
+`--entrypoint /usr/bin/false` override clears the image's default `["bash"]`
+command because creation supplies no new command arguments. The exact process
+contract is entrypoint `["/usr/bin/false"]`, path `/usr/bin/false` and no command
+or arguments. `Config.Cmd` and `Args` must each be empty: omitted, null or `[]`;
+all nonempty values and other types fail closed before export and removal.
+The false entrypoint is never run.
 There is no Docker start/run/exec operation in this implementation.
 
 Actual effective image/process configuration, runtime, capabilities,
@@ -228,7 +234,7 @@ are created only in temporary user-owned test directories. Coverage includes
 the successful receipt/revalidation contract, unique runs, isolation and
 identity mismatches, never-started state, guarded cleanup, bounded transport,
 disk/timeout/output failures, unsafe archives and file/path mutations.
-Local results: 44 snapshot tests and the existing 24 static-gate tests passed;
+Local results: 46 snapshot tests and the existing 24 static-gate tests passed;
 Python compile checks and whitespace checks passed.
 Read-only image/info inspection with the same local socket, empty Docker
 configuration and minimal subprocess environment succeeded against the pinned

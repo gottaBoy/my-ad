@@ -56,12 +56,12 @@ IMAGE_FORMAT = (
 )
 CONTAINER_FORMAT = (
     '{"Id":{{json .Id}},"Name":{{json .Name}},"Image":{{json .Image}},'
-    '"Path":{{json .Path}},"Args":{{json .Args}},"State":{{json .State}},'
+    '"Path":{{json .Path}},"Args":{{json (index . "Args")}},"State":{{json .State}},'
     '"RestartCount":{{json .RestartCount}},"Mounts":{{json .Mounts}},'
     '"HostConfig":{{json .HostConfig}},"Config":{'
     '"Image":{{json .Config.Image}},"User":{{json .Config.User}},'
     '"WorkingDir":{{json .Config.WorkingDir}},'
-    '"Entrypoint":{{json .Config.Entrypoint}},"Cmd":{{json .Config.Cmd}},'
+    '"Entrypoint":{{json .Config.Entrypoint}},"Cmd":{{json (index .Config "Cmd")}},'
     '"Volumes":{{json (index .Config "Volumes")}},'
     '"Healthcheck":{{json (index .Config "Healthcheck")}},'
     '"Labels":{{json .Config.Labels}}}}'
@@ -440,8 +440,10 @@ def validate_container(container, container_id, token, uid, gid):
             "container ownership labels differ")
     require(config["Image"] == HISTORICAL_IMAGE and config["User"] == f"{uid}:{gid}"
             and config["WorkingDir"] == "/"
-            and config["Entrypoint"] == ["/usr/bin/false"] and config["Cmd"] == ["bash"]
-            and container["Path"] == "/usr/bin/false" and container["Args"] == ["bash"]
+            and config["Entrypoint"] == ["/usr/bin/false"]
+            and config.get("Cmd") in (None, [])
+            and container["Path"] == "/usr/bin/false"
+            and container.get("Args") in (None, [])
             and config.get("Volumes") in (None, {})
             and config.get("Healthcheck") in (None, {}, {"Test": ["NONE"]}),
             "effective container process config differs")
