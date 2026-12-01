@@ -40,6 +40,22 @@ void reject_gpu_mappings() {
   }
 }
 
+void write_maps(const std::filesystem::path& output) {
+  std::ifstream input("/proc/self/maps");
+  if (!input) {
+    throw std::runtime_error("cannot inspect this process's library mappings");
+  }
+  std::ofstream saved(output);
+  if (!saved) {
+    throw std::runtime_error("cannot write the requested maps output");
+  }
+  saved << input.rdbuf();
+  saved.close();
+  if (!saved) {
+    throw std::runtime_error("cannot finish writing the requested maps output");
+  }
+}
+
 struct Module {
   void* handle = nullptr;
   Cells cells = nullptr;
@@ -76,7 +92,8 @@ struct Observation {
 };
 
 int run(const std::string& mode, const std::filesystem::path& path,
-        int thread_count, int iterations) {
+        int thread_count, int iterations,
+        const std::filesystem::path* maps_output) {
   reject_gpu_mappings();
   Module module;
   if (mode != "late") {
@@ -150,6 +167,10 @@ int run(const std::string& mode, const std::filesystem::path& path,
   }
   join();
   reject_gpu_mappings();
+  if (maps_output) {
+    // Module is still in scope, so the fixture DSO is present in this snapshot.
+    write_maps(*maps_output);
+  }
 
   std::set<std::uintptr_t> addresses;
   for (const auto& observation : observations) {
@@ -172,8 +193,9 @@ int run(const std::string& mode, const std::filesystem::path& path,
 
 int main(int argc, char** argv) {
   try {
-    if (argc != 5) {
-      throw std::invalid_argument("usage: tls_probe early|late|preload MODULE THREADS ITERATIONS");
+    if (argc != 5 && argc != 6) {
+      throw std::invalid_argument(
+          "usage: tls_probe early|late|preload MODULE THREADS ITERATIONS [MAPS_OUTPUT]");
     }
     const std::string mode(argv[1]);
     if (mode != "early" && mode != "late" && mode != "preload") {
@@ -185,7 +207,10 @@ int main(int argc, char** argv) {
     if (path.filename() != "libtls_fixture.so") {
       throw std::invalid_argument("only the self-built libtls_fixture.so is supported");
     }
-    return run(mode, path, threads, iterations);
+    const std::filesystem::path maps_output =
+        argc == 6 ? std::filesystem::path(argv[5]) : std::filesystem::path();
+    return run(mode, path, threads, iterations,
+               argc == 6 ? &maps_output : nullptr);
   } catch (const std::exception& error) {
     std::cerr << "FIXTURE_FAIL: " << error.what() << '\n';
     return 2;
