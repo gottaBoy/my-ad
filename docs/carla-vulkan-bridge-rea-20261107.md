@@ -149,6 +149,10 @@ channel 0x00000013, errorString CTX SWITCH TIMEOUT, Info 0x5c021
 
 ### 次选路线：同进程专用 worker
 
+后续静态设计与验收门见 [carla-vulkan-bridge-design.md](carla-vulkan-bridge-design.md)。它逐项记录实际本地
+源码的调用/锁/生命周期边界；仅为文档和 CPU 静态测试，不代表 bridge 已实现、
+运行或验收，也不改变本轮“次选路线”的结论。
+
 源码已经有窄的插入点：
 `VulkanPipeline.cpp` 的 `CarlaPipelineHistory::CreateComputePipeline`。
 `CreateComputePipelineFromShader` 在调用前持有 module 引用、cache scope，
