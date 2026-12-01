@@ -1,0 +1,76 @@
+{
+  "schema_version": 1,
+  "kind": "craft_restricted_task",
+  "task_id": "carla-craft-review-protocol",
+  "request": {
+    "objective": "Review the pinned CARLA compatibility evidence and describe one CPU-only experiment without running Craft, CARLA, UE, Vulkan, or GPU code.",
+    "outputs": [
+      "observations, assumptions, and unknowns",
+      "one single-variable CPU experiment protocol",
+      "an unapplied local patch proposal only when evidence supports it",
+      "independent tests and rollback boundaries"
+    ]
+  },
+  "scope": {
+    "mode": "narrow_analysis",
+    "read_paths": [
+      "docs/carla-craft-review-brief.md",
+      "docs/carla-craft-compat-20261130.md",
+      "config/carla/craft-review-20261130.json",
+      "scripts/carla/validate_tls_archive.py",
+      "scripts/carla/tls_probe/CMakeLists.txt",
+      "scripts/carla/tls_probe/module.cpp",
+      "scripts/carla/tls_probe/probe.cpp"
+    ],
+    "write_paths": [
+      "docs/carla-review-notes.md"
+    ],
+    "rewrite": false
+  },
+  "controls": {
+    "analysis_only": true,
+    "execute_craft_anything": false,
+    "execute_carla": false,
+    "execute_unreal": false,
+    "execute_vulkan": false,
+    "use_gpu": false,
+    "global_ld_preload": false,
+    "change_driver": false,
+    "install_dependencies": false,
+    "network_access": false,
+    "modify_system_loader": false,
+    "modify_third_party": false
+  },
+  "commands": [],
+  "environment": {},
+  "evidence": [
+    {
+      "path": "docs/carla-craft-review-brief.md",
+      "sha256": "b963f0fcedd7fede5f0222e7d8862914de800d06fd0537d2118e0ca7fe5956d5"
+    },
+    {
+      "path": "docs/carla-craft-compat-20261130.md",
+      "sha256": "c6cfb7c087c19f7c81f3cba08058450500d93ec6bfe834597ff5b4fa3f06f28a"
+    },
+    {
+      "path": "config/carla/craft-review-20261130.json",
+      "sha256": "51b64b764d43454b4317a554d7fd7fd6775ea88b0a237152b3a968c5b1807853"
+    },
+    {
+      "path": "scripts/carla/validate_tls_archive.py",
+      "sha256": "663e90d521f51897f374bf1bbcad54df20fa6dac0331571a227047ed8c4b5039"
+    },
+    {
+      "path": "scripts/carla/tls_probe/CMakeLists.txt",
+      "sha256": "75f06cd59a8aeea158bf90b36c9eb44dd0f07031b22e5d962eea37e0afdfa37d"
+    },
+    {
+      "path": "scripts/carla/tls_probe/module.cpp",
+      "sha256": "08924bff400675582cf5cdf9abb288b67d87538ed5fa085804747605a74dd26d"
+    },
+    {
+      "path": "scripts/carla/tls_probe/probe.cpp",
+      "sha256": "3d80b3eb7232a738df2e1c418cf0a37ef71ef9cea7fc48ac5097ea37c3918198"
+    }
+  ]
+}

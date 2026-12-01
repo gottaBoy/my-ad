@@ -1,0 +1,171 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://local.invalid/carla/craft-task.schema.json",
+  "title": "Constrained Craft Anything task manifest",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "kind",
+    "task_id",
+    "request",
+    "scope",
+    "controls",
+    "commands",
+    "environment",
+    "evidence"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": 1
+    },
+    "kind": {
+      "const": "craft_restricted_task"
+    },
+    "task_id": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9._-]{2,63}$"
+    },
+    "request": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "objective"
+      ],
+      "properties": {
+        "objective": {
+          "type": "string",
+          "minLength": 1
+        },
+        "outputs": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
+    },
+    "scope": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "mode",
+        "read_paths",
+        "write_paths",
+        "rewrite"
+      ],
+      "properties": {
+        "mode": {
+          "const": "narrow_analysis"
+        },
+        "read_paths": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 32,
+          "items": {
+            "type": "string",
+            "pattern": "^(?!\\.{1,2}$)(?!/)(?!.*\\.\\.(?:/|$))(?!.*[*?\\[\\]\\\\])(?!.*(?:^|/)\\.env(?:\\..*)?(?:/|$))(?!.*(?:^|/)(?:artifacts?|third_party/unreal-engine|\\.git)(?:/|$))(?!.*(?:^|/)(?:id_(?:rsa|ecdsa|ed25519)|private|secrets?)(?:/|$))(?!.*\\.(?:pem|key|p12|pfx)(?:/|$))(?!.*\\/$).+$"
+          }
+        },
+        "write_paths": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 16,
+          "items": {
+            "type": "string",
+            "pattern": "^(?=docs/)(?!.*\\.\\.(?:/|$))(?!.*[*?\\[\\]\\\\])(?!.*(?:^|/)\\.env(?:\\..*)?(?:/|$))(?!.*(?:^|/)(?:artifacts?|third_party|\\.git|system|etc|usr|var|driver|drivers|modprobe|nvidia|ld\\.so|ld-linux|sysctl)(?:/|$))(?!.*\\/$).+$"
+          }
+        },
+        "rewrite": {
+          "const": false
+        }
+      }
+    },
+    "controls": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "analysis_only",
+        "execute_craft_anything",
+        "execute_carla",
+        "execute_unreal",
+        "execute_vulkan",
+        "use_gpu",
+        "global_ld_preload",
+        "change_driver",
+        "install_dependencies",
+        "network_access",
+        "modify_system_loader",
+        "modify_third_party"
+      ],
+      "properties": {
+        "analysis_only": {
+          "const": true
+        },
+        "execute_craft_anything": {
+          "const": false
+        },
+        "execute_carla": {
+          "const": false
+        },
+        "execute_unreal": {
+          "const": false
+        },
+        "execute_vulkan": {
+          "const": false
+        },
+        "use_gpu": {
+          "const": false
+        },
+        "global_ld_preload": {
+          "const": false
+        },
+        "change_driver": {
+          "const": false
+        },
+        "install_dependencies": {
+          "const": false
+        },
+        "network_access": {
+          "const": false
+        },
+        "modify_system_loader": {
+          "const": false
+        },
+        "modify_third_party": {
+          "const": false
+        }
+      }
+    },
+    "commands": {
+      "const": []
+    },
+    "environment": {
+      "const": {}
+    },
+    "evidence": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 32,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "path",
+          "sha256"
+        ],
+        "properties": {
+          "path": {
+            "type": "string",
+            "pattern": "^(?!\\.{1,2}$)(?!/)(?!.*\\.\\.(?:/|$))(?!.*[*?\\[\\]\\\\])(?!.*(?:^|/)\\.env(?:\\..*)?(?:/|$))(?!.*(?:^|/)(?:artifacts?|third_party/unreal-engine|\\.git)(?:/|$))(?!.*(?:^|/)(?:id_(?:rsa|ecdsa|ed25519)|private|secrets?)(?:/|$))(?!.*\\.(?:pem|key|p12|pfx)(?:/|$))(?!.*\\/$).+$"
+          },
+          "sha256": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          }
+        }
+      }
+    }
+  }
+}

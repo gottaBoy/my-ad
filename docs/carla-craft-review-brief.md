@@ -42,3 +42,26 @@
 CPU fixture 是 CPU fixture；历史 evidence 是历史 evidence；
 `Ready`、自测、编译成功和产品验收必须分开。
 如果无法提出有判别力的实验，报告未知，不制造修复。
+
+## 清单门禁
+
+每个交给 Craft 或其它编码工具的请求都必须先写成
+`config/carla/craft-task-20261130.json`，并通过标准库验证器：
+
+```bash
+python3 scripts/carla/validate_craft_task.py \
+  config/carla/craft-task-20261130.json --root .
+```
+
+验证器要求每个输入都是单独列出的相对文件，并且每个
+`scope.read_paths` 都有对应的 evidence SHA-256；它拒绝无限制或递归范围、
+私密/第三方/正式 artifact 路径、非 docs 报告写入、全局 `LD_PRELOAD`、
+驱动或系统加载器修改，以及任何非空命令或环境变量。清单格式见
+`config/carla/craft-task.schema.json`。
+
+不带 `--root` 时，输出 `DECLARATION_VALID`，只检查清单结构、路径政策和
+哈希格式，不读取或验证文件内容。带 `--root` 时，输出 `VERIFIED`，额外
+检查所有输入是 root 内的普通文件、没有最终或祖先 symlink、没有超出小型
+证据的数量/大小上限、哈希与内容相符，并检查已有报告路径没有 symlink
+穿越。验证器不执行清单命令，也不提供操作系统权限边界；外部工具、GPU、
+驱动和安装仍须由独立的审核流程禁止。
