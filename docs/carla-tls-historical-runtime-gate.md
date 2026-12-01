@@ -1,5 +1,12 @@
 # Historical TLS Runtime Gate
 
+Subsequent coordinator update: the rootfs was not available during the static
+review below. The exact cached image was later found, a complete never-started
+filesystem snapshot was verified, and a separately reviewed CPU-only launcher
+completed nine fixture cases. See [the CPU result record](carla-tls-cpu-results-20261201.md).
+This static checker still never launches code or opens its own execution gate;
+matching files alone remain insufficient. CARLA/GPU acceptance remains absent.
+
 ## Current Decision
 
 S3 is split into **S3a: static identity comparison** and **S3b: isolated CPU

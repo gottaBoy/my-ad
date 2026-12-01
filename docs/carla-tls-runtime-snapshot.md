@@ -1,5 +1,14 @@
 # Historical TLS Runtime Snapshot Preparation
 
+Coordinator integration update: real preparation and independent revalidation
+have since succeeded. The exact run, tar hash, stopped-container observations,
+earlier failed attempts and guarded cleanup are recorded in
+[the compatibility task log](carla-compat-todo.md).
+The snapshot stage itself did not execute the historical CPU fixture.
+A later separately reviewed launcher has now completed the
+[historical CPU comparison](carla-tls-cpu-results-20261201.md); CARLA remains unaccepted.
+The worker-only verification statements below describe its earlier test pass.
+
 `scripts/carla/prepare_tls_runtime.py` prepares provenance for the pinned
 historical Linux/arm64 Docker image without starting any container:
 

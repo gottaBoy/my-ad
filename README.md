@@ -60,6 +60,8 @@ docs/                      # 方案和验证文档
 审查 Craft 源码和运行自建 CPU TLS 探针，不恢复 GPU 实验，也未重写或修复 CARLA。
 多 Agent 交付、剩余阻塞与统一检查见[局部兼容待办](docs/carla-compat-todo.md)，
 运行 `make test-carla-compat` 可检查已合并的 CPU/静态模块。
+原 ARM64 镜像内的[CPU TLS 对照](docs/carla-tls-cpu-results-20261201.md)
+已完成 9/9；它没有加载 NVIDIA 或复现原故障，不代表 CARLA 修复。
 CARLA 历史构建和诊断仍保存在 [`docs/carla-dgx-audit.md`](docs/carla-dgx-audit.md)，
 不作为 Waymax 的前置条件。sensing、localization、perception、fusion、
 planning、control 的其它学习路线见

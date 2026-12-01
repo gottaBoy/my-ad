@@ -1,5 +1,13 @@
 # Historical CPU TLS Comparison
 
+Coordinator update: this launcher has been reviewed, merged as `98f34cd`, and
+executed in the exact historical image. All nine cases passed with pinned
+loader/libc identities, independently verified dependencies, zero container
+exit, and successful cleanup. The host baseline also passed all nine cases.
+See [the December 1 results](carla-tls-cpu-results-20261201.md) for actual run paths
+and the limits of this negative fault-reproduction result. CARLA, UE, Craft and
+NVIDIA/GPU code were not run; no CARLA fix is claimed.
+
 `scripts/carla/run_tls_historical_cpu.py` implements the S3 CPU-only
 comparison launcher, subject to coordinator review before execution. It runs a
 self-built AArch64 TLS fixture in the pinned
