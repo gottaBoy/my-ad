@@ -102,6 +102,8 @@ class SnapshotTest(unittest.TestCase):
         self.fail_export = False
         self.fail_create = False
         self.fail_remove = False
+        self.image_error = None
+        self.remove_error = None
         test = self
 
         class FakeDocker:
@@ -113,6 +115,8 @@ class SnapshotTest(unittest.TestCase):
                 if args[0] == "info":
                     return b'{"DefaultRuntime":"runc","OSType":"linux"}'
                 if args[:2] == ["image", "inspect"]:
+                    if test.image_error is not None:
+                        raise test.image_error
                     return json.dumps(test.image).encode()
                 if args[:2] == ["container", "create"]:
                     if test.fail_create:
@@ -129,6 +133,8 @@ class SnapshotTest(unittest.TestCase):
                     return {"path": "rootfs.tar", "bytes": len(test.tar),
                             "sha256": hashlib.sha256(test.tar).hexdigest()}
                 if args[:2] == ["container", "rm"]:
+                    if test.remove_error is not None:
+                        raise test.remove_error
                     if test.fail_remove:
                         raise ValueError("mocked remove failure")
                     return (CONTAINER_ID + "\n").encode()
@@ -221,6 +227,94 @@ class SnapshotTest(unittest.TestCase):
                 self.commands.clear()
                 self.assert_failed(self.prepare())
                 self.assertFalse(any(args[:2] == ["container", "create"] for args in self.commands))
+
+    def test_omitted_and_empty_optional_image_config_fields_are_accepted(self):
+        optional = {"User": "", "Entrypoint": [], "Volumes": {},
+                    "Healthcheck": {}, "OnBuild": []}
+        for field, empty in optional.items():
+            for form in ("omitted", "null", "empty"):
+                with self.subTest(field=field, form=form):
+                    self.image = image_config()
+                    self.image["Config"].pop(field)
+                    if form != "omitted":
+                        self.image["Config"][field] = None if form == "null" else empty
+                    result = self.prepare()
+                    self.assertEqual("RUNTIME_SNAPSHOT_VERIFIED", result["status"], result)
+        self.image = image_config()
+        for field in optional:
+            self.image["Config"].pop(field)
+        result = self.prepare()
+        self.assertEqual("RUNTIME_SNAPSHOT_VERIFIED", result["status"], result)
+
+    def test_required_image_config_and_identity_fields_cannot_be_omitted(self):
+        for section, field in ((None, "Id"), (None, "Os"), (None, "Architecture"),
+                               (None, "RootFS"), ("Config", "WorkingDir"),
+                               ("Config", "Cmd"), ("RootFS", "Layers")):
+            with self.subTest(section=section, field=field):
+                self.image = image_config()
+                target = self.image if section is None else self.image[section]
+                target.pop(field)
+                self.commands.clear()
+                self.assert_failed(self.prepare())
+                self.assertFalse(any(args[:2] == ["container", "create"] for args in self.commands))
+
+    def test_wrong_optional_image_config_types_are_rejected(self):
+        for field, value in (("User", False), ("User", 0), ("Entrypoint", {}),
+                             ("Volumes", []), ("Healthcheck", []), ("OnBuild", {})):
+            with self.subTest(field=field, value=value):
+                self.image = image_config()
+                self.image["Config"][field] = value
+                self.commands.clear()
+                self.assert_failed(self.prepare())
+                self.assertFalse(any(args[:2] == ["container", "create"] for args in self.commands))
+
+    def test_optional_container_config_omission_and_empty_fields_are_accepted(self):
+        for form in ("omitted", "null", "empty"):
+            with self.subTest(form=form):
+                def omit_optional(config, _):
+                    for field in ("Volumes", "Healthcheck"):
+                        config["Config"].pop(field)
+                        if form != "omitted":
+                            config["Config"][field] = None if form == "null" else {}
+                self.mutation = omit_optional
+                result = self.prepare()
+                self.assertEqual("RUNTIME_SNAPSHOT_VERIFIED", result["status"], result)
+
+    def test_required_container_config_isolation_and_state_cannot_be_omitted(self):
+        fields = [("Config", key) for key in (
+            "Image", "User", "WorkingDir", "Entrypoint", "Cmd", "Labels")]
+        fields += [("HostConfig", key) for key in (
+            "Runtime", "Privileged", "ReadonlyRootfs", "NetworkMode", "CapDrop",
+            "SecurityOpt", "PidMode", "IpcMode", "UTSMode", "UsernsMode", "CgroupnsMode")]
+        fields += [("State", key) for key in ("Status", "Running", "Pid", "StartedAt")]
+        for section, field in fields:
+            with self.subTest(section=section, field=field):
+                self.commands.clear()
+                self.mutation = lambda c, _, s=section, f=field: c[s].pop(f)
+                result = self.prepare()
+                self.assert_failed(result)
+                self.assertFalse(result["source_container_removed"])
+                self.assertFalse(any(args[1] in ("export", "rm") for args in self.commands
+                                     if args[0] == "container"))
+
+    def test_nonzero_docker_diagnostics_are_retained_without_creating_container(self):
+        self.image_error = snapshot.DockerCommandError(
+            "image inspect", 64, "INSPECT_TEMPLATE_ERROR")
+        result = self.prepare()
+        self.assert_failed(result)
+        self.assertEqual({"operation": "image inspect", "exit_code": 64,
+                          "classification": "INSPECT_TEMPLATE_ERROR"}, result["docker_error"])
+        self.assertIn("exit_code=64", result["error"])
+        self.assertFalse(any(args[:2] == ["container", "create"] for args in self.commands))
+
+    def test_cleanup_nonzero_docker_diagnostics_are_retained(self):
+        self.remove_error = snapshot.DockerCommandError(
+            "container rm", 1, "PERMISSION_DENIED")
+        result = self.prepare()
+        self.assert_failed(result)
+        self.assertEqual({"operation": "container rm", "exit_code": 1,
+                          "classification": "PERMISSION_DENIED"}, result["cleanup_docker_error"])
+        self.assertFalse(result["source_container_removed"])
 
     def test_effective_isolation_mismatches_block_export_and_cleanup(self):
         changes = {
@@ -648,6 +742,51 @@ class DockerTransportTest(unittest.TestCase):
                 self.assertRaisesRegex(ValueError, "timed out"):
             self.docker.call(["info"], timeout=1)
         self.assertTrue(process.killed)
+
+    def test_nonzero_transport_errors_have_fixed_classification_and_no_raw_output(self):
+        cases = [
+            (["image", "inspect"], b'template parsing error: template: :1: executing ""',
+             64, "INSPECT_TEMPLATE_ERROR"),
+            (["container", "inspect"], b'template: :1: executing "" at <.Config.Volumes>',
+             64, "INSPECT_TEMPLATE_ERROR"),
+            (["info"], b"Cannot connect to the Docker daemon", 1, "DAEMON_UNAVAILABLE"),
+            (["info"], b"permission denied", 1, "PERMISSION_DENIED"),
+            (["image", "inspect"], b"No such image: private-reference", 1, "IMAGE_NOT_FOUND"),
+            (["container", "inspect"], b"No such container: private-name",
+             1, "CONTAINER_NOT_FOUND"),
+            (["container", "create"], b"unknown flag: --private", 125, "UNSUPPORTED_OPTION"),
+            (["container", "export"], b"arbitrary daemon error", 23, "DOCKER_COMMAND_FAILED"),
+            (["container", "rm"], b"arbitrary signal error", -9, "PROCESS_SIGNAL"),
+        ]
+        private = b"\nConfig.Env=[PRIVATE_ENV=do-not-publish]\n"
+        for args, stderr, code, category in cases:
+            with self.subTest(operation=args, category=category):
+                process = PipeProcess(stdout=b"PRIVATE_STDOUT", stderr=stderr + private,
+                                      returncode=code)
+                with patch.object(snapshot.subprocess, "Popen", return_value=process), \
+                        self.assertRaises(snapshot.DockerCommandError) as raised:
+                    self.docker.call(args)
+                self.assertEqual({"operation": " ".join(args), "exit_code": code,
+                                  "classification": category}, raised.exception.diagnostic)
+                public = str(raised.exception) + json.dumps(raised.exception.diagnostic)
+                for secret in ("PRIVATE_ENV", "PRIVATE_STDOUT", "private-reference",
+                               "private-name", "--private", "arbitrary", "Config.Env"):
+                    self.assertNotIn(secret, public)
+
+    def test_optional_projection_fields_use_safe_index_and_required_fields_stay_required(self):
+        for field in ("User", "Entrypoint", "Volumes", "Healthcheck", "OnBuild"):
+            self.assertIn('{{json (index .Config "' + field + '")}}', snapshot.IMAGE_FORMAT)
+            self.assertNotIn("{{json .Config." + field + "}}", snapshot.IMAGE_FORMAT)
+        for field in ("Volumes", "Healthcheck"):
+            self.assertIn('{{json (index .Config "' + field + '")}}', snapshot.CONTAINER_FORMAT)
+            self.assertNotIn("{{json .Config." + field + "}}", snapshot.CONTAINER_FORMAT)
+        for field in ("WorkingDir", "Cmd"):
+            self.assertIn("{{json .Config." + field + "}}", snapshot.IMAGE_FORMAT)
+        for field in ("Image", "User", "WorkingDir", "Entrypoint", "Cmd", "Labels"):
+            self.assertIn("{{json .Config." + field + "}}", snapshot.CONTAINER_FORMAT)
+        for template in (snapshot.IMAGE_FORMAT, snapshot.CONTAINER_FORMAT):
+            self.assertNotIn("{{json .Config}}", template)
+            self.assertNotIn("Config.Env", template)
 
     def test_export_transport_hashes_bounded_bytes_and_checks_disk_reserve(self):
         with tempfile.TemporaryFile() as output:

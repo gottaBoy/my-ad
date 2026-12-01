@@ -65,7 +65,14 @@ It checks the exact image ID, Linux/arm64 identity, bounded image size and
 RootFS layer diff IDs. Unexpected image user, working directory, command,
 entrypoint, volumes, healthcheck or on-build configuration blocks creation.
 Docker inspect uses explicit JSON projections; private image `Config.Env`
-is never published. Raw Docker stdout/stderr diagnostics are not persisted.
+is never published. Optional image config fields (`User`, `Entrypoint`,
+`Volumes`, `Healthcheck`, `OnBuild`) and optional container config fields
+(`Volumes`, `Healthcheck`) use map indexing in the projection because Docker
+API responses may omit empty keys. Absent/null/defined empty forms are
+accepted; nonempty surprises and incorrect types are rejected. Image ID,
+Linux/arm64, working directory, command and layers remain required, as do
+the container's user, entrypoint, labels and effective isolation settings.
+Raw Docker stdout/stderr diagnostics are not persisted.
 
 The only created container is fresh, named and labelled with a random run ID
 and owner uid. Creation uses `--pull=never`, explicit `runc`, entrypoint
@@ -146,6 +153,15 @@ also produce structured failure JSON on stdout. A failed receipt is not
 launchable. An uncertain container start state is `null`, never a claim that
 an unverified container remained stopped.
 
+Nonzero Docker calls include a sanitized `docker_error` object with
+`operation`, numeric `exit_code` and a fixed `classification`, plus those
+same details in the error message. Cleanup uses `cleanup_docker_error`.
+Categories distinguish inspect-template failures, denied access, unavailable
+daemon, missing image/container, unsupported option, signal termination and
+unclassified command failure. At most 64 KiB of stderr is held privately to
+choose a category; arbitrary daemon output, command arguments and environment
+values are never copied into public diagnostics.
+
 The stable interface consumed by the separate CPU launcher is:
 
 ```json
@@ -212,6 +228,11 @@ are created only in temporary user-owned test directories. Coverage includes
 the successful receipt/revalidation contract, unique runs, isolation and
 identity mismatches, never-started state, guarded cleanup, bounded transport,
 disk/timeout/output failures, unsafe archives and file/path mutations.
-Local results: 35 snapshot tests and the existing 24 static-gate tests passed;
+Local results: 44 snapshot tests and the existing 24 static-gate tests passed;
 Python compile checks and whitespace checks passed.
+Read-only image/info inspection with the same local socket, empty Docker
+configuration and minimal subprocess environment succeeded against the pinned
+image: Linux/arm64, 12 RootFS layers, all five optional image config fields
+projected as null and default runtime `runc`. This verifies the actual image
+template without creating a container; container omission tests use mocks.
 No real preparation run or historical runtime comparison is claimed.

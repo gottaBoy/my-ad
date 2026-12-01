@@ -48,10 +48,11 @@ FIELDS = ("st_dev", "st_ino", "st_mode", "st_uid", "st_gid", "st_size",
 IMAGE_FORMAT = (
     '{"Id":{{json .Id}},"Os":{{json .Os}},"Architecture":{{json .Architecture}},'
     '"Size":{{json .Size}},"RootFS":{{json .RootFS}},"Config":{'
-    '"User":{{json .Config.User}},"WorkingDir":{{json .Config.WorkingDir}},'
-    '"Entrypoint":{{json .Config.Entrypoint}},"Cmd":{{json .Config.Cmd}},'
-    '"Volumes":{{json .Config.Volumes}},"Healthcheck":{{json .Config.Healthcheck}},'
-    '"OnBuild":{{json .Config.OnBuild}}}}'
+    '"User":{{json (index .Config "User")}},"WorkingDir":{{json .Config.WorkingDir}},'
+    '"Entrypoint":{{json (index .Config "Entrypoint")}},"Cmd":{{json .Config.Cmd}},'
+    '"Volumes":{{json (index .Config "Volumes")}},'
+    '"Healthcheck":{{json (index .Config "Healthcheck")}},'
+    '"OnBuild":{{json (index .Config "OnBuild")}}}}'
 )
 CONTAINER_FORMAT = (
     '{"Id":{{json .Id}},"Name":{{json .Name}},"Image":{{json .Image}},'
@@ -61,7 +62,8 @@ CONTAINER_FORMAT = (
     '"Image":{{json .Config.Image}},"User":{{json .Config.User}},'
     '"WorkingDir":{{json .Config.WorkingDir}},'
     '"Entrypoint":{{json .Config.Entrypoint}},"Cmd":{{json .Config.Cmd}},'
-    '"Volumes":{{json .Config.Volumes}},"Healthcheck":{{json .Config.Healthcheck}},'
+    '"Volumes":{{json (index .Config "Volumes")}},'
+    '"Healthcheck":{{json (index .Config "Healthcheck")}},'
     '"Labels":{{json .Config.Labels}}}}'
 )
 
@@ -300,6 +302,41 @@ def validate_prepared_snapshot(path):
     return receipt
 
 
+class DockerCommandError(ValueError):
+    """Only fixed operation/category labels and a numeric exit code are public."""
+
+    def __init__(self, operation, exit_code, classification):
+        self.diagnostic = {
+            "operation": operation, "exit_code": exit_code,
+            "classification": classification,
+        }
+        super().__init__(
+            f"Docker {operation} failed: exit_code={exit_code}, "
+            f"classification={classification} (raw diagnostics withheld)")
+
+
+def classify_docker_error(operation, exit_code, stderr):
+    """Classify bounded private stderr without returning any of its content."""
+    message = bytes(stderr).lower()
+    if operation in ("image inspect", "container inspect") and (
+            b"template parsing error" in message
+            or b"template:" in message and b"executing" in message):
+        return "INSPECT_TEMPLATE_ERROR"
+    if b"permission denied" in message:
+        return "PERMISSION_DENIED"
+    if (b"cannot connect to the docker daemon" in message
+            or b"is the docker daemon running" in message
+            or b"error during connect" in message):
+        return "DAEMON_UNAVAILABLE"
+    if operation == "image inspect" and b"no such image" in message:
+        return "IMAGE_NOT_FOUND"
+    if operation == "container inspect" and b"no such container" in message:
+        return "CONTAINER_NOT_FOUND"
+    if b"unknown flag:" in message or b"unknown shorthand flag:" in message:
+        return "UNSUPPORTED_OPTION"
+    return "PROCESS_SIGNAL" if exit_code < 0 else "DOCKER_COMMAND_FAILED"
+
+
 class Docker:
     """Bounded, local-only Docker CLI transport; never invokes a shell."""
 
@@ -315,8 +352,9 @@ class Docker:
                    ("container", "inspect"), ("container", "export"), ("container", "rm")}
         require(tuple(args[:1]) in allowed or tuple(args[:2]) in allowed,
                 "Docker operation is outside preparation scope")
+        operation = " ".join(args[:1] if args[0] == "info" else args[:2])
         deadline = time.monotonic() + timeout
-        result, stderr_bytes, total = bytearray(), 0, 0
+        result, stderr, total = bytearray(), bytearray(), 0
         digest = hashlib.sha256()
         with subprocess.Popen(
                 self.prefix + args, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
@@ -334,8 +372,9 @@ class Docker:
                                 selector.unregister(key.fileobj)
                                 continue
                             if key.data == "stderr":
-                                stderr_bytes += len(block)
-                                require(stderr_bytes <= 65536, "Docker diagnostics exceed bound")
+                                require(len(stderr) + len(block) <= 65536,
+                                        "Docker diagnostics exceed bound")
+                                stderr.extend(block)
                                 continue
                             total += len(block)
                             require(total <= limit, "Docker output exceeds byte bound")
@@ -348,8 +387,10 @@ class Docker:
                                 output.write(block)
                                 digest.update(block)
                 remaining = max(0.001, deadline - time.monotonic())
-                require(process.wait(timeout=remaining) == 0,
-                        "Docker command failed (raw diagnostics withheld)")
+                exit_code = process.wait(timeout=remaining)
+                if exit_code != 0:
+                    raise DockerCommandError(
+                        operation, exit_code, classify_docker_error(operation, exit_code, stderr))
             except BaseException:
                 process.kill()
                 process.wait(timeout=5)
@@ -369,10 +410,13 @@ def validate_image(image):
     require(type(image["Size"]) is int and 0 < image["Size"] <= MAX_EXPORT,
             "image size exceeds preparation bound")
     config = image["Config"]
-    require(config["User"] == "" and config["WorkingDir"] == "/workspace"
+    require(isinstance(config, dict), "malformed image config")
+    require(config.get("User") in (None, "") and config["WorkingDir"] == "/workspace"
             and config["Cmd"] == ["bash"], "historical image config differs")
-    require(not config["Entrypoint"] and not config["Volumes"]
-            and not config["Healthcheck"] and not config["OnBuild"],
+    require(config.get("Entrypoint") in (None, [])
+            and config.get("Volumes") in (None, {})
+            and config.get("Healthcheck") in (None, {})
+            and config.get("OnBuild") in (None, []),
             "image has entrypoint/volume/healthcheck/on-build surprises")
     layers = image["RootFS"]
     require(layers["Type"] == "layers" and isinstance(layers["Layers"], list)
@@ -398,8 +442,8 @@ def validate_container(container, container_id, token, uid, gid):
             and config["WorkingDir"] == "/"
             and config["Entrypoint"] == ["/usr/bin/false"] and config["Cmd"] == ["bash"]
             and container["Path"] == "/usr/bin/false" and container["Args"] == ["bash"]
-            and not config["Volumes"]
-            and config.get("Healthcheck") in (None, {"Test": ["NONE"]}),
+            and config.get("Volumes") in (None, {})
+            and config.get("Healthcheck") in (None, {}, {"Test": ["NONE"]}),
             "effective container process config differs")
     require(state["Status"] == "created" and state["Running"] is False
             and state["Paused"] is False and state["Restarting"] is False
@@ -567,6 +611,8 @@ def prepare(max_export_bytes=DEFAULT_EXPORT, export_timeout=600):
             tarfile.TarError, subprocess.SubprocessError) as error:
         # Do not publish arbitrary Docker output, private config or archived data.
         receipt["error"] = str(error)[:1024]
+        if isinstance(error, DockerCommandError):
+            receipt["docker_error"] = error.diagnostic
     finally:
         if container_id is not None and docker is not None:
             try:
@@ -581,6 +627,8 @@ def prepare(max_export_bytes=DEFAULT_EXPORT, export_timeout=600):
                     subprocess.SubprocessError) as error:
                 receipt["source_container_started"] = None
                 receipt["cleanup_error"] = str(error)[:1024]
+                if isinstance(error, DockerCommandError):
+                    receipt["cleanup_docker_error"] = error.diagnostic
         try:
             with identity.ReadOnlyTree(run, owned=True) as current:
                 require((os.fstat(current.fd).st_dev, os.fstat(current.fd).st_ino)
@@ -614,6 +662,8 @@ def main(argv=None):
         report = {"schema_version": 1, "status": "RUNTIME_SNAPSHOT_FAILED",
                   "error": str(error)[:1024], "historical_container_runtime_tested": False,
                   "carla_runtime_accepted": False}
+        if isinstance(error, DockerCommandError):
+            report["docker_error"] = error.diagnostic
     print(json.dumps(report, indent=2))
     return 0 if report["status"] == "RUNTIME_SNAPSHOT_VERIFIED" else 2
 
