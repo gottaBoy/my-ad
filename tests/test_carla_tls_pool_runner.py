@@ -234,8 +234,14 @@ class PoolContractTest(unittest.TestCase):
         with mock.patch.object(runner.resource, "getrlimit", return_value=(-1, -1)), \
                 mock.patch.object(runner.resource, "setrlimit") as set_limit:
             runner.host_resource_limits()
-        self.assertIn(mock.call(runner.resource.RLIMIT_AS, (1024**3, 1024**3)), set_limit.call_args_list)
-        self.assertIn(mock.call(runner.resource.RLIMIT_NPROC, (64, 64)), set_limit.call_args_list)
+        self.assertEqual([
+            mock.call(runner.resource.RLIMIT_AS, (1024**3, 1024**3)),
+            mock.call(runner.resource.RLIMIT_CPU, (180, 180)),
+            mock.call(runner.resource.RLIMIT_FSIZE, (4 * 1024**2, 4 * 1024**2)),
+            mock.call(runner.resource.RLIMIT_CORE, (0, 0)),
+        ], set_limit.call_args_list)
+        self.assertFalse(any(call.args[0] == runner.resource.RLIMIT_NPROC
+                             for call in set_limit.call_args_list))
         with mock.patch.dict(os.environ, {"LD_PRELOAD": "bad", "GLIBC_TUNABLES": "bad"}):
             self.assertEqual(
                 {"PATH", "LANG", "LC_ALL", "CUDA_VISIBLE_DEVICES", "NVIDIA_VISIBLE_DEVICES"},
@@ -262,6 +268,31 @@ class PoolLauncherTest(unittest.TestCase):
         return launcher.validate_runner_result(
             report, output, original_hashes, self.preparation, "module-pool"
         )
+
+    def test_historical_pid_cgroup_limit_remains_exactly_64_for_both_profiles(self):
+        for profile, fake_type in (("loader-order", baseline.FakeDocker),
+                                   ("module-pool", PoolFakeDocker)):
+            fake = fake_type()
+            fake.name = "owned"
+            fake.input_dir, fake.output_dir = self.root / "input", self.root / "output"
+            args = launcher.create_arguments(
+                fake.name, fake.input_dir, fake.output_dir, profile=profile
+            )
+            self.assertEqual("64", args[args.index("--pids-limit") + 1])
+            observed = fake._inspect()
+            launcher.validate_container_inspect(
+                observed, fake.name, fake.container_id, fake.input_dir, fake.output_dir,
+                profile=profile,
+            )
+            for wrong in (None, 0, -1, 63, 65, 64.0, "64", True):
+                changed = copy.deepcopy(observed)
+                changed["HostConfig"]["PidsLimit"] = wrong
+                with self.subTest(profile=profile, pids=wrong), \
+                        self.assertRaisesRegex(ValueError, "PidsLimit"):
+                    launcher.validate_container_inspect(
+                        changed, fake.name, fake.container_id, fake.input_dir, fake.output_dir,
+                        profile=profile,
+                    )
 
     def test_pool_plan_and_snapshot_pin_only_the_selected_profile(self):
         with mock.patch.object(launcher, "DockerCLI", side_effect=AssertionError("real Docker")):
@@ -523,6 +554,16 @@ class PoolHostEntryTest(unittest.TestCase):
         self.assertEqual("module-pool", result["profile"])
         self.assertEqual(9, len(result["cases"]))
         self.assertEqual({"pool_module.cpp", "pool_probe.cpp"}, set(result["source_sha256"]))
+        self.assertEqual(
+            {"container_task.py": host.digest(Path(runner.__file__))},
+            result["controller_source_sha256"],
+        )
+        self.assertNotIn("pids_limit", result)
+        self.assertEqual(4, result["worker_threads"])
+        self.assertEqual(
+            "fixed reviewed commands, sequential compilation; no host-wide NPROC quota",
+            result["child_process_policy"],
+        )
         self.assertTrue(all(call.kwargs["host_limits"] for call in run_command.call_args_list))
         self.assertFalse(result["historical_container_runtime_tested"])
         self.assertFalse(result["fault_reproduced"])
@@ -543,6 +584,24 @@ class PoolHostEntryTest(unittest.TestCase):
                    for path in self.root.glob("artifacts/carla-tls-offline/*/result.json")]
         self.assertTrue(any("child limit setup failed" in report.get("error", "")
                             for report in reports))
+
+    def test_host_controller_source_drift_fails_without_changing_native_manifest(self):
+        controller = self.root / "container_task.py"
+        controller.write_text("test-only controller source\n")
+        original_hash = host.digest(controller)
+
+        def drift(*args, **kwargs):
+            controller.write_text("changed test-only controller source\n")
+            raise ValueError("stop before compilation")
+
+        with mock.patch.object(runner, "__file__", str(controller)), \
+                mock.patch.object(runner, "run_command", side_effect=drift), \
+                mock.patch("builtins.print"):
+            self.assertEqual(2, host.run_probe(profile="module-pool"))
+        result = self.report()
+        self.assertEqual("fixture controller source changed during probe", result["error"])
+        self.assertEqual({"container_task.py": original_hash}, result["controller_source_sha256"])
+        self.assertEqual({"pool_module.cpp", "pool_probe.cpp"}, set(result["source_sha256"]))
 
 
 @unittest.skipUnless(

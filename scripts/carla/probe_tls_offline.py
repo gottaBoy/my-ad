@@ -87,7 +87,10 @@ def run_probe(repetitions=3, threads=4, iterations=1000, profile="loader-order")
         report.update(
             profile=profile, rounds=20, repetitions=3, threads=4, iterations=1000,
             fault_reproduced=False, wall_time_seconds=180,
-            memory_bytes=1024 * 1024 * 1024, pids_limit=64,
+            memory_bytes=1024 * 1024 * 1024, worker_threads=4,
+            child_process_policy=(
+                "fixed reviewed commands, sequential compilation; no host-wide NPROC quota"
+            ),
         )
 
     def source_digest(path):
@@ -113,6 +116,10 @@ def run_probe(repetitions=3, threads=4, iterations=1000, profile="loader-order")
         return completed.stdout
 
     try:
+        if helpers is not None:
+            report["controller_source_sha256"] = {
+                "container_task.py": source_digest(Path(helpers.__file__))
+            }
         snapshot = run / "source"
         snapshot.mkdir()
         names = (helpers.source_names(profile) if helpers is not None
@@ -154,6 +161,13 @@ def run_probe(repetitions=3, threads=4, iterations=1000, profile="loader-order")
                     helpers is not None and source_digest(SOURCE / name) != expected
                 ):
                     report.update(status="FAIL", error="fixture source changed during probe")
+            except (OSError, ValueError) as error:
+                report.update(status="FAIL", error=str(error))
+        if helpers is not None and "controller_source_sha256" in report:
+            try:
+                expected_controller = report["controller_source_sha256"]["container_task.py"]
+                if source_digest(Path(helpers.__file__)) != expected_controller:
+                    report.update(status="FAIL", error="fixture controller source changed during probe")
             except (OSError, ValueError) as error:
                 report.update(status="FAIL", error=str(error))
         (run / "result.json").write_text(json.dumps(report, indent=2) + "\n")

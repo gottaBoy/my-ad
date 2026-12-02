@@ -24,6 +24,9 @@ the existing `/usr/bin/env -i ... /usr/bin/python3 -I -B -S` entry point and add
 only `--profile module-pool`. Image configuration, effective container
 configuration, snapshot receipts, full rootfs tar, dependency identities,
 container exit, and identity-bound cleanup use the existing historical gate.
+Host reports keep the two native hashes in `source_sha256` and separately
+record the compile/validation helper's `container_task.py` hash in
+`controller_source_sha256`; controller source drift during the run fails.
 
 Both runners compile the same native sources with existing GCC tools.
 `pool_module.cpp` is compiled twice with `TLS_POOL_ID=1` and `TLS_POOL_ID=2`,
@@ -48,11 +51,15 @@ The wall-time bound is 180 seconds with at most two affinity CPUs. The
 historical container retains the two-CPU quota, 1 GiB memory/no extra swap,
 64 PIDs, no network/devices, read-only rootfs, dropped capabilities, and
 no-new-privileges. Host pool subprocesses receive inherited hard/soft limits
-of at most 1 GiB address space, 64 user processes/threads, 180 CPU seconds,
+of at most 1 GiB address space, 180 CPU seconds,
 4 MiB per output file, and no core dumps; existing tighter hard limits win.
-Linux counts the process limit across the invoking UID, so a busy account may
-fail closed at process/thread creation. The host process affinity follows
-the existing host runner behavior.
+The host runs fixed reviewed commands, compiles sequentially, and starts at
+most four native worker threads per fixture process. Host reports record
+`worker_threads=4` and this `child_process_policy`, without a `pids_limit`
+claim. The runner does not modify `RLIMIT_NPROC`, which counts unrelated
+tasks across the invoking UID, or configure a host PID cgroup. The historical
+Docker cgroup still requires exactly `PidsLimit=64`. The host process affinity
+follows the existing host runner behavior.
 
 Every success JSON object must exactly contain the native pool contract:
 `POOL_FIXTURE_PASS`, matching mode, fixed counts, matching module load/close/

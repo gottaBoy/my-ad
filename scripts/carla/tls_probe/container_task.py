@@ -244,7 +244,6 @@ def clean_environment(module: Path | None = None) -> dict[str, str]:
 def host_resource_limits() -> None:
     for kind, maximum in (
         (resource.RLIMIT_AS, 1024 * 1024 * 1024),
-        (resource.RLIMIT_NPROC, 64),
         (resource.RLIMIT_CPU, MAX_WALL_SECONDS),
         (resource.RLIMIT_FSIZE, MAX_LOG_BYTES),
         (resource.RLIMIT_CORE, 0),
