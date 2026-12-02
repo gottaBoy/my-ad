@@ -39,6 +39,9 @@ MAX_PIDS = 64
 MAX_MEMORY = 1024 * 1024 * 1024
 TMPFS_SIZE = 256 * 1024 * 1024
 SOURCE_NAMES = ("CMakeLists.txt", "module.cpp", "probe.cpp", "container_task.py")
+POOL_SOURCE_NAMES = ("pool_module.cpp", "pool_probe.cpp", "container_task.py")
+PROFILES = ("loader-order", "module-pool")
+POOL_MODES = ("pool-reuse", "pool-reload", "thread-recreate")
 REQUIRED_RECEIPT_FIELDS = (
     "schema_version", "status", "image_id", "os", "architecture", "image_layers",
     "snapshot", "libraries", "source_container_started", "source_container_removed",
@@ -60,6 +63,18 @@ ZERO_TIME = "0001-01-01T00:00:00Z"
 MAX_FILE_BYTES = 8 * 1024 * 1024
 MAX_JSON_BYTES = 2 * 1024 * 1024
 MAX_LOG_BYTES = 16 * 1024 * 1024
+
+
+def source_names(profile: str) -> tuple[str, ...]:
+    if profile not in PROFILES:
+        raise ValueError("unknown TLS fixture profile")
+    return POOL_SOURCE_NAMES if profile == "module-pool" else SOURCE_NAMES
+
+
+def pass_status(profile: str) -> str:
+    source_names(profile)
+    return ("HISTORICAL_CPU_POOL_FIXTURE_PASS" if profile == "module-pool"
+            else "HISTORICAL_CPU_FIXTURE_PASS")
 
 
 def current_identity() -> tuple[int, int, str]:
@@ -128,7 +143,7 @@ def directory_fd(path: Path):
         yield fd
 
 
-def regular_bytes(path: Path, limit: int, owned: bool = True) -> bytes:
+def regular_bytes(path: Path, limit: int, owned: bool = True, with_metadata: bool = False):
     """Pin a bounded regular inode without opening a swapped device or symlink."""
     with directory_fd(path.parent) as parent, ExitStack() as stack:
         pin = os.open(path.name, os.O_PATH | os.O_NOFOLLOW, dir_fd=parent)
@@ -156,7 +171,7 @@ def regular_bytes(path: Path, limit: int, owned: bool = True) -> bytes:
             or getattr(before, field) != getattr(current, field) for field in fields
         ):
             raise ValueError(f"input changed during read: {path.name}")
-        return bytes(chunks)
+        return (bytes(chunks), before) if with_metadata else bytes(chunks)
 
 
 def write_new(path: Path, data: bytes, mode: int = 0o600) -> None:
@@ -169,7 +184,7 @@ def write_new(path: Path, data: bytes, mode: int = 0o600) -> None:
             stream.write(data)
 
 
-def json_object(value: str, label: str) -> object:
+def json_object(value: str, label: str, allow_object_list: bool = True) -> object:
     def unique(pairs):
         result = {}
         for key, item in pairs:
@@ -185,7 +200,7 @@ def json_object(value: str, label: str) -> object:
     except (json.JSONDecodeError, RecursionError) as error:
         raise ValueError(f"{label} did not return JSON: {error}") from error
     if isinstance(parsed, list):
-        if len(parsed) != 1:
+        if not allow_object_list or len(parsed) != 1:
             raise ValueError(f"{label} returned an unexpected object list")
         parsed = parsed[0]
     if not isinstance(parsed, dict):
@@ -432,7 +447,10 @@ def validate_limits(repetitions: int, threads: int, iterations: int) -> None:
         raise ValueError("historical comparison counts are fixed at repetitions=3, threads=4, iterations=1000")
 
 
-def copy_snapshot(source_dir: Path, run_dir: Path) -> tuple[Path, dict[str, str]]:
+def copy_snapshot(
+    source_dir: Path, run_dir: Path, profile: str = "loader-order"
+) -> tuple[Path, dict[str, str]]:
+    names = source_names(profile)
     if not source_dir.is_absolute() or ".." in source_dir.parts:
         raise ValueError("fixture source must be absolute without traversal")
     if not source_dir.is_dir():
@@ -444,7 +462,7 @@ def copy_snapshot(source_dir: Path, run_dir: Path) -> tuple[Path, dict[str, str]
         os.mkdir("input", mode=0o700, dir_fd=parent)
     require_user_owned(input_dir, "input snapshot", private=True)
     hashes: dict[str, str] = {}
-    for name in SOURCE_NAMES:
+    for name in names:
         source = source_dir / name
         data = regular_bytes(source, MAX_FILE_BYTES)
         source_hash = hashlib.sha256(data).hexdigest()
@@ -454,23 +472,38 @@ def copy_snapshot(source_dir: Path, run_dir: Path) -> tuple[Path, dict[str, str]
             raise ValueError(f"fixture source changed while copying: {source}")
         hashes[name] = source_hash
     manifest = input_dir / "manifest.json"
-    write_new(manifest, (json.dumps({"schema_version": 1, "files": hashes}, indent=2) + "\n").encode())
+    manifest_value = {"schema_version": 1, "files": hashes}
+    if profile == "module-pool":
+        manifest_value["profile"] = profile
+    write_new(manifest, (json.dumps(manifest_value, indent=2) + "\n").encode())
     return input_dir, hashes
 
 
-def verify_snapshot_hashes(input_dir: Path, expected: dict[str, str]) -> None:
+def verify_snapshot_hashes(
+    input_dir: Path, expected: dict[str, str], profile: str = "loader-order"
+) -> None:
+    if set(expected) != set(source_names(profile)):
+        raise ValueError("reviewed source snapshot has an unexpected profile file set")
     for name, value in expected.items():
         path = input_dir / name
         if digest(path) != value:
             raise ValueError(f"reviewed source snapshot changed during execution: {name}")
-    manifest = json_object(regular_bytes(input_dir / "manifest.json", MAX_FILE_BYTES).decode(),
-                           "source manifest")
-    if manifest != {"schema_version": 1, "files": expected}:
+    manifest = json_object(
+        regular_bytes(input_dir / "manifest.json", MAX_FILE_BYTES).decode(),
+        "source manifest", allow_object_list=profile == "loader-order",
+    )
+    wanted = {"schema_version": 1, "files": expected}
+    if profile == "module-pool":
+        wanted["profile"] = profile
+    if manifest != wanted or type(manifest.get("schema_version")) is not int:
         raise ValueError("reviewed source manifest changed during execution")
 
 
-def planned_command(input_dir: Path, output_dir: Path) -> list[str]:
-    return [
+def planned_command(
+    input_dir: Path, output_dir: Path, profile: str = "loader-order"
+) -> list[str]:
+    source_names(profile)
+    command = [
         "/usr/bin/env", "-i", "PATH=/usr/bin:/bin", "LANG=C", "LC_ALL=C",
         "CUDA_VISIBLE_DEVICES=-1", "NVIDIA_VISIBLE_DEVICES=void",
         "/usr/bin/python3", "-I", "-B", "-S", "/input/container_task.py",
@@ -478,15 +511,19 @@ def planned_command(input_dir: Path, output_dir: Path) -> list[str]:
         "--output", "/output", "--repetitions", "3", "--threads", "4",
         "--iterations", "1000", "--uid", str(os.geteuid()), "--gid", str(os.getegid()),
     ]
+    if profile == "module-pool":
+        command.extend(("--profile", profile))
+    return command
 
 
 def create_arguments(
     name: str, input_dir: Path, output_dir: Path, uid: int | None = None,
     gid: int | None = None, cpuset: str | None = None,
+    profile: str = "loader-order",
 ) -> list[str]:
     if uid is None or gid is None or cpuset is None:
         uid, gid, cpuset = current_identity()
-    command = planned_command(input_dir, output_dir)
+    command = planned_command(input_dir, output_dir, profile)
     return [
         "container", "create", "--pull=never",
         "--name", name,
@@ -536,6 +573,7 @@ def validate_container_inspect(
     uid: int | None = None,
     gid: int | None = None,
     cpuset: str | None = None,
+    profile: str = "loader-order",
 ) -> None:
     if uid is None or gid is None or cpuset is None:
         uid, gid, cpuset = current_identity()
@@ -565,10 +603,10 @@ def validate_container_inspect(
         raise ValueError("container entrypoint is not /usr/bin/env")
     if config.get("LoaderEnvironmentSafe") is not True:
         raise ValueError("container initial loader environment is unsafe")
-    expected_command = planned_command(input_dir, output_dir)[1:]
+    expected_command = planned_command(input_dir, output_dir, profile)[1:]
     if config.get("Cmd") != expected_command:
         raise ValueError("container command differs from the reviewed runner command")
-    expected_args = planned_command(input_dir, output_dir)[1:]
+    expected_args = expected_command
     if config.get("User") != f"{uid}:{gid}":
         raise ValueError("container user differs from invoking user")
     if config.get("WorkingDir") != "/output":
@@ -855,6 +893,7 @@ def validate_dependency_identity(path, identity, mapped):
     if (
         not isinstance(identity, dict) or identity.get("resolved_path") != path
         or any(identity.get(field) != mapped[field] for field in ("inode", "device"))
+        or any(type(identity.get(field)) is not int for field in ("inode", "device"))
         or type(identity.get("bytes")) is not int
         or not 0 < identity["bytes"] <= 128 * 1024 * 1024
         or not re.fullmatch(r"[0-9a-f]{64}", str(identity.get("sha256", "")))
@@ -865,11 +904,21 @@ def validate_dependency_identity(path, identity, mapped):
 def validate_runner_result(
     result: object, output_dir: Path, source_hashes: dict[str, str],
     preparation_dir: Path,
+    profile: str = "loader-order",
 ) -> dict[str, object]:
+    names = source_names(profile)
     if not isinstance(result, dict):
         raise ValueError("historical runner result is not an object")
-    if result.get("status") != "HISTORICAL_CPU_FIXTURE_PASS":
+    if result.get("status") != pass_status(profile):
         raise ValueError("historical runner did not report a fixture pass")
+    if result.get("profile", "loader-order") != profile:
+        raise ValueError("historical runner profile differs from the requested profile")
+    if profile == "module-pool" and (
+        set(source_hashes) != set(names)
+        or type(result.get("rounds")) is not int or result["rounds"] != 20
+        or result.get("scope") != "Historical CPU-only synthetic TLS fixture; no CARLA/NVIDIA execution"
+    ):
+        raise ValueError("historical module-pool source/rounds/scope evidence differs")
     if type(result.get("schema_version")) is not int or result["schema_version"] != 1 \
             or result.get("historical_container_runtime_tested") is not True:
         raise ValueError("historical runner execution evidence is incomplete")
@@ -898,14 +947,25 @@ def validate_runner_result(
     cases = result.get("cases")
     if not isinstance(cases, list) or len(cases) != 9:
         raise ValueError("historical runner did not produce all nine cases")
-    expected_modes = {(repeat, mode) for repeat in range(1, 4)
-                      for mode in ("early", "late", "preload")}
+    modes = POOL_MODES if profile == "module-pool" else ("early", "late", "preload")
+    expected_modes = {(repeat, mode) for repeat in range(1, 4) for mode in modes}
     helpers = runner_helpers()
     binary_hashes = result.get("binary_sha256")
-    expected_binary_hashes = {
-        "module": digest(output_dir / "build/libtls_fixture.so"),
-        "probe": digest(output_dir / "build/tls_probe"),
-    }
+    if profile == "module-pool":
+        expected_binary_hashes = {
+            name: digest(output_dir / "build" / name)
+            for name in ("libtls_pool_1.so", "libtls_pool_2.so", "tls_pool_probe")
+        }
+    else:
+        expected_binary_hashes = {
+            "module": digest(output_dir / "build/libtls_fixture.so"),
+            "probe": digest(output_dir / "build/tls_probe"),
+        }
+    required_binaries = (
+        {f"/output/build/{name}" for name in expected_binary_hashes}
+        if profile == "module-pool"
+        else {"/output/build/tls_probe", "/output/build/libtls_fixture.so"}
+    )
     if binary_hashes != expected_binary_hashes:
         raise ValueError("retained fixture binary hashes differ")
     if result.get("tlsdesc_relocation_verified") is not True:
@@ -935,15 +995,23 @@ def validate_runner_result(
             "iterations": 1000, "unique_tls_addresses": 4,
             "gpu_libraries_mapped": False, "carla_runtime_accepted": False,
         }
-        if parsed != expected_result or any(type(parsed[key]) is not type(value)
-                                            for key, value in expected_result.items()):
+        if profile == "module-pool":
+            helpers.validate_pool_result(parsed, mode)
+        elif parsed != expected_result or any(type(parsed[key]) is not type(value)
+                                             for key, value in expected_result.items()):
             raise ValueError("historical runner case result is incomplete")
         maps = case.get("maps")
         case_name = f"{key[0]}-{key[1]}"
-        if case.get("command") != [
+        expected_command = [
             "/output/build/tls_probe", key[1], "/output/build/libtls_fixture.so",
             "4", "1000", f"/output/maps/{case_name}.maps",
-        ]:
+        ]
+        if profile == "module-pool":
+            expected_command = [
+                "/output/build/tls_pool_probe", mode, "/output/build", "4", "20", "1000",
+                f"/output/maps/{case_name}.maps", f"/output/traces/{case_name}.jsonl",
+            ]
+        if case.get("command") != expected_command:
             raise ValueError("historical runner fixture command differs")
         if maps != f"maps/{case_name}.maps":
             raise ValueError("historical runner case maps are missing")
@@ -952,18 +1020,32 @@ def validate_runner_result(
         stdout_path, stderr_path = f"processes/{case_name}.stdout", f"processes/{case_name}.stderr"
         if case.get("stdout") != stdout_path or case.get("stderr") != stderr_path:
             raise ValueError("historical runner case process logs are missing")
-        if json_object(regular_bytes(output_dir / stdout_path, MAX_LOG_BYTES).decode(),
-                       "probe stdout") != parsed:
+        stdout_data = regular_bytes(output_dir / stdout_path, MAX_LOG_BYTES)
+        raw_result = (helpers.strict_json(stdout_data) if profile == "module-pool"
+                      else json_object(stdout_data.decode(), "probe stdout"))
+        if profile == "module-pool":
+            helpers.validate_pool_result(raw_result, mode)
+        if raw_result != parsed:
             raise ValueError("historical runner stdout disagrees with the recorded result")
         if regular_bytes(output_dir / stderr_path, MAX_LOG_BYTES):
             raise ValueError("successful fixture process emitted unexpected stderr")
+        if profile == "module-pool":
+            if regular_bytes(output_dir / f"processes/{case_name}.exit", 32) != b"0\n":
+                raise ValueError("module-pool process exit evidence differs")
+            trace_path = f"traces/{case_name}.jsonl"
+            if case.get("trace") != trace_path:
+                raise ValueError("module-pool trace path differs")
+            summary = helpers.validate_pool_trace(
+                regular_bytes(output_dir / trace_path, helpers.MAX_TRACE_BYTES), mode
+            )
+            if case.get("trace_summary") != summary or any(
+                type(case["trace_summary"][key]) is not int for key in summary
+            ):
+                raise ValueError("module-pool trace summary differs")
         dependencies = case.get("dependencies")
         if not isinstance(dependencies, dict) or set(dependencies) != set(parsed_maps):
             raise ValueError("historical runner dependency identities are missing")
-        required = {
-            "/output/build/tls_probe", "/output/build/libtls_fixture.so",
-            helpers.EXPECTED_LOADER["path"], helpers.EXPECTED_LIBC["path"],
-        }
+        required = required_binaries | {helpers.EXPECTED_LOADER["path"], helpers.EXPECTED_LIBC["path"]}
         if not required <= set(dependencies):
             raise ValueError("historical runner is missing required fixture/runtime mappings")
         for path, identity in dependencies.items():
@@ -971,11 +1053,19 @@ def validate_runner_result(
             if path in dependencies_all and dependencies_all[path] != identity:
                 raise ValueError("historical dependencies changed between processes")
             if path.startswith("/output/"):
-                if path not in ("/output/build/tls_probe", "/output/build/libtls_fixture.so"):
+                if path not in required_binaries:
                     raise ValueError("unexpected mapped output artifact")
                 local = output_dir / path.removeprefix("/output/")
-                if digest(local) != identity["sha256"] or local.stat().st_size != identity["bytes"]:
+                data, metadata = regular_bytes(
+                    local, 128 * 1024 * 1024, with_metadata=True
+                )
+                if hashlib.sha256(data).hexdigest() != identity["sha256"] \
+                        or metadata.st_size != identity["bytes"]:
                     raise ValueError("mapped output artifact hash/size differs")
+                if profile == "module-pool" and (
+                    metadata.st_dev != identity["device"] or metadata.st_ino != identity["inode"]
+                ):
+                    raise ValueError("mapped output artifact device/inode differs")
             dependencies_all[path] = identity
         for label, expected in (("loader", HISTORICAL_LIBRARIES["ld-linux-aarch64.so.1"]),
                                 ("libc", HISTORICAL_LIBRARIES["libc.so.6"])):
@@ -987,26 +1077,64 @@ def validate_runner_result(
                 raise ValueError(f"historical runner {label} identity is not pinned")
     if seen != expected_modes:
         raise ValueError("historical runner mode/repetition set is incomplete")
-    for name in ("compile-module", "compile-probe", "readelf-relocations"):
+    build_steps = ("compile-module", "compile-probe", "readelf-relocations")
+    relocation_steps = ("readelf-relocations",)
+    if profile == "module-pool":
+        build_steps = ("compile-module-1", "compile-module-2", "compile-probe",
+                       "readelf-relocations-1", "readelf-relocations-2")
+        relocation_steps = ("readelf-relocations-1", "readelf-relocations-2")
+        validate_pool_build_commands(output_dir)
+    for name in build_steps:
         if regular_bytes(output_dir / f"build-logs/{name}.exit", 32) != b"0\n":
             raise ValueError("historical fixture build/relocation exit evidence is missing")
         regular_bytes(output_dir / f"build-logs/{name}.stderr", MAX_LOG_BYTES)
-    relocations = regular_bytes(output_dir / "build-logs/readelf-relocations.stdout", MAX_LOG_BYTES)
-    if b"R_AARCH64_TLSDESC" not in relocations:
-        raise ValueError("historical fixture relocation evidence is missing")
+        regular_bytes(output_dir / f"build-logs/{name}.stdout", MAX_LOG_BYTES)
+    for name in relocation_steps:
+        relocations = regular_bytes(output_dir / f"build-logs/{name}.stdout", MAX_LOG_BYTES)
+        if b"R_AARCH64_TLSDESC" not in relocations:
+            raise ValueError("historical fixture relocation evidence is missing")
     verify_snapshot_dependencies(preparation_dir, dependencies_all)
     return result
 
 
-def plan(receipt: dict[str, object], source_dir: Path, output_dir: Path) -> dict[str, object]:
+def validate_pool_build_commands(output_dir: Path) -> None:
+    expected = {}
+    for number in (1, 2):
+        module = f"/output/build/libtls_pool_{number}.so"
+        expected[f"compile-module-{number}"] = [
+            "/usr/bin/g++", "-std=c++17", "-O2", "-g", "-DNDEBUG", "-fPIC", "-shared",
+            "-Wall", "-Wextra", "-Werror", "-fvisibility=hidden",
+            "-ftls-model=global-dynamic", "-mtls-dialect=desc", f"-DTLS_POOL_ID={number}",
+            "/input/pool_module.cpp", "-o", module,
+        ]
+        expected[f"readelf-relocations-{number}"] = ["/usr/bin/readelf", "-rW", module]
+    expected["compile-probe"] = [
+        "/usr/bin/g++", "-std=c++17", "-O2", "-g", "-DNDEBUG", "-Wall", "-Wextra", "-Werror",
+        "/input/pool_probe.cpp", "-pthread", "-ldl", "-o", "/output/build/tls_pool_probe",
+    ]
+    for name, command in expected.items():
+        data = regular_bytes(output_dir / f"build-logs/{name}.command.json", MAX_FILE_BYTES)
+        try:
+            recorded = json.loads(data)
+        except (ValueError, RecursionError) as error:
+            raise ValueError(f"module-pool build command is malformed: {error}") from error
+        if recorded != command:
+            raise ValueError("module-pool build command differs from reviewed command")
+
+
+def plan(
+    receipt: dict[str, object], source_dir: Path, output_dir: Path,
+    profile: str = "loader-order",
+) -> dict[str, object]:
+    names = source_names(profile)
     uid, gid, cpuset = current_identity()
     if not source_dir.is_absolute() or not output_dir.is_absolute() \
             or ".." in source_dir.parts or ".." in output_dir.parts:
         raise ValueError("plan source/output paths must be absolute without traversal")
-    source_hashes = {name: digest(source_dir / name) for name in SOURCE_NAMES}
-    if any(source_hashes[name] != digest(TLS_SOURCE / name) for name in SOURCE_NAMES):
+    source_hashes = {name: digest(source_dir / name) for name in names}
+    if any(source_hashes[name] != digest(TLS_SOURCE / name) for name in names):
         raise ValueError("plan source differs from the reviewed fixture")
-    return {
+    result = {
         "schema_version": 1,
         "status": "PLAN_ONLY",
         "historical_container_runtime_tested": False,
@@ -1033,21 +1161,26 @@ def plan(receipt: dict[str, object], source_dir: Path, output_dir: Path) -> dict
         "tmpfs": f"/tmp:rw,nosuid,nodev,noexec,size={TMPFS_SIZE}",
         "binds": [{"target": "/input", "readonly": True},
                   {"target": "/output", "readonly": False}],
-        "command": planned_command(source_dir, output_dir),
-        "source_files": list(SOURCE_NAMES),
-        "modes": ["early", "late", "preload"],
+        "command": planned_command(source_dir, output_dir, profile),
+        "source_files": list(names),
+        "modes": list(POOL_MODES) if profile == "module-pool" else ["early", "late", "preload"],
         "repetitions": 3,
         "threads": 4,
         "iterations": 1000,
         "carla_runtime_accepted": False,
         "fault_reproduced": False,
     }
+    if profile == "module-pool":
+        result.update(profile=profile, rounds=20)
+    return result
 
 
 def execute(
     receipt: dict[str, object], source_dir: Path, output_root: Path,
     preparation_dir: Path,
+    profile: str = "loader-order",
 ) -> dict[str, object]:
+    names = source_names(profile)
     uid, gid, cpuset = current_identity()
     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     output_root = ensure_private_directory(output_root, "output root")
@@ -1079,11 +1212,13 @@ def execute(
         "container_start_attempted": False,
         "receipt": receipt,
     }
+    if profile == "module-pool":
+        report.update(profile=profile, rounds=20)
     docker: DockerCLI | None = None
     try:
-        input_dir, source_hashes = copy_snapshot(source_dir, run_dir)
+        input_dir, source_hashes = copy_snapshot(source_dir, run_dir, profile)
         report["source_sha256"] = source_hashes
-        if any(source_hashes[name] != digest(TLS_SOURCE / name) for name in SOURCE_NAMES):
+        if any(source_hashes[name] != digest(TLS_SOURCE / name) for name in names):
             raise ValueError("source override differs from the reviewed fixture source")
         docker = DockerCLI(run_dir)
         image = docker.image_inspect()
@@ -1091,11 +1226,13 @@ def execute(
         image_layers = validate_image(image, receipt["image_layers"])
         report["image_layers"] = image_layers
         create_attempted = True
-        container_id = docker.create(create_arguments(name, input_dir, output_dir))
+        container_id = docker.create(create_arguments(name, input_dir, output_dir, profile=profile))
         report["container_id"] = container_id
         pre = docker.inspect(container_id)
         (run_dir / "container-inspect-pre.json").write_text(json.dumps(pre, indent=2) + "\n")
-        validate_container_inspect(pre, name, container_id, input_dir, output_dir, uid, gid, cpuset)
+        validate_container_inspect(
+            pre, name, container_id, input_dir, output_dir, uid, gid, cpuset, profile
+        )
         with (run_dir / "container.stdout").open("w", encoding="utf-8") as stdout, (
             run_dir / "container.stderr"
         ).open("w", encoding="utf-8") as stderr:
@@ -1107,15 +1244,18 @@ def execute(
                 raise ValueError(f"{log_name} exceeds output bound")
         post = docker.inspect(container_id)
         (run_dir / "container-inspect-post.json").write_text(json.dumps(post, indent=2) + "\n")
-        verify_snapshot_hashes(input_dir, source_hashes)
+        verify_snapshot_hashes(input_dir, source_hashes, profile)
         report["historical_container_runtime_tested"] = start_attempted
         report["container_exit"] = exit_code
         result_path = output_dir / "result.json"
         if not result_path.is_file():
             raise ValueError("historical runner did not produce result.json")
-        result = json_object(regular_bytes(result_path, MAX_JSON_BYTES).decode(), "runner result")
+        result = json_object(
+            regular_bytes(result_path, MAX_JSON_BYTES).decode(), "runner result",
+            allow_object_list=profile == "loader-order",
+        )
         report["runner_result"] = result
-        validate_runner_result(result, output_dir, source_hashes, preparation_dir)
+        validate_runner_result(result, output_dir, source_hashes, preparation_dir, profile)
         if validate_preparation_receipt(preparation_dir) != receipt:
             raise ValueError("preparation receipt changed during the comparison")
         if exit_code != 0:
@@ -1130,7 +1270,7 @@ def execute(
                 or post_state.get("FinishedAt") in (None, ZERO_TIME) \
                 or post.get("RestartCount") != 0:
             raise ValueError("historical container exit state is not a clean zero exit")
-        report["status"] = "HISTORICAL_CPU_FIXTURE_PASS"
+        report["status"] = pass_status(profile)
     except (OSError, ValueError, subprocess.SubprocessError, KeyError, TypeError,
             IndexError, UnicodeError, tarfile.TarError) as error:
         report.update(
@@ -1147,7 +1287,7 @@ def execute(
                 if not isinstance(candidate_id, str) or not re.fullmatch(r"[0-9a-f]{64}", candidate_id):
                     raise ValueError("cannot recover a valid fresh container identity")
                 validate_container_inspect(
-                    candidate, name, candidate_id, input_dir, output_dir, uid, gid, cpuset
+                    candidate, name, candidate_id, input_dir, output_dir, uid, gid, cpuset, profile
                 )
                 container_id = candidate_id
                 report["container_id"] = container_id
@@ -1167,7 +1307,7 @@ def execute(
             cleanup = cleanup_container(docker, container_id, name, uid)
         report["cleanup"] = cleanup
         report["container_cleaned"] = bool(cleanup.get("removed"))
-        if report["status"] == "HISTORICAL_CPU_FIXTURE_PASS" and not cleanup.get("removed"):
+        if report["status"] == pass_status(profile) and not cleanup.get("removed"):
             report["status"] = "HISTORICAL_CPU_FIXTURE_FAIL"
             report["error"] = "container cleanup did not complete"
         (run_dir / "launcher-result.json").write_text(json.dumps(report, indent=2) + "\n")
@@ -1187,16 +1327,17 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--repetitions", type=int, default=3)
     parser.add_argument("--threads", type=int, default=4)
     parser.add_argument("--iterations", type=int, default=1000)
+    parser.add_argument("--profile", choices=PROFILES, default="loader-order")
     args = parser.parse_args(argv)
     try:
         validate_limits(args.repetitions, args.threads, args.iterations)
         receipt = validate_preparation_receipt(args.preparation_dir)
         if not args.execute:
-            print(json.dumps(plan(receipt, args.source_dir, args.output_dir), indent=2))
+            print(json.dumps(plan(receipt, args.source_dir, args.output_dir, args.profile), indent=2))
             return 0
-        result = execute(receipt, args.source_dir, args.output_dir, args.preparation_dir)
+        result = execute(receipt, args.source_dir, args.output_dir, args.preparation_dir, args.profile)
         print(json.dumps(result, indent=2))
-        return 0 if result["status"] == "HISTORICAL_CPU_FIXTURE_PASS" else 2
+        return 0 if result["status"] == pass_status(args.profile) else 2
     except (OSError, ValueError, subprocess.TimeoutExpired) as error:
         print(json.dumps({
             "schema_version": 1, "status": "BLOCKED", "error": str(error),

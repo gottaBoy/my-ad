@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Run the historical CPU-only TLS fixture inside the reviewed image.
 
-This file is deliberately self-contained.  The launcher binds this file and the
-three small fixture sources read-only at ``/input`` and gives this process only a
+This file is deliberately self-contained. The launcher binds this file and the
+selected fixture sources read-only at ``/input`` and gives this process only a
 user-owned ``/output`` directory for reports.
 """
 
@@ -15,6 +15,7 @@ import json
 import os
 from pathlib import Path
 import re
+import resource
 import shutil
 import stat
 import subprocess
@@ -33,6 +34,10 @@ EXPECTED_LIBC = {
     "sha256": "79fd4ecae5fb5fab4e17ec4f145d2b79026559dce52f01a478b0a04fef3dff06",
 }
 SOURCE_NAMES = ("CMakeLists.txt", "module.cpp", "probe.cpp")
+POOL_SOURCE_NAMES = ("pool_module.cpp", "pool_probe.cpp")
+PROFILES = ("loader-order", "module-pool")
+POOL_MODES = ("pool-reuse", "pool-reload", "thread-recreate")
+POOL_ROUNDS = 20
 GPU_WORDS = (
     "nvidia", "vulkan", "cuda", "libdrm", "opencl", "libegl", "libglx",
     "libgldispatch", "libgl.so", "libopengl", "libgles", "/dri/", "gallium",
@@ -42,6 +47,86 @@ MAX_MAPS_BYTES = 4 * 1024 * 1024
 MAX_MAPPED_FILE_BYTES = 128 * 1024 * 1024
 MAX_INPUT_BYTES = 8 * 1024 * 1024
 MAX_LOG_BYTES = 4 * 1024 * 1024
+MAX_TRACE_BYTES = 128 * 1024
+
+
+def source_names(profile: str) -> tuple[str, ...]:
+    if profile not in PROFILES:
+        fail("unknown TLS fixture profile")
+    return POOL_SOURCE_NAMES if profile == "module-pool" else SOURCE_NAMES
+
+
+def strict_json(data: str | bytes) -> dict[str, object]:
+    def unique(pairs):
+        result = {}
+        for key, value in pairs:
+            if key in result:
+                fail("duplicate JSON field")
+            result[key] = value
+        return result
+
+    try:
+        result = json.loads(data, object_pairs_hook=unique)
+    except (ValueError, RecursionError) as error:
+        fail(f"invalid fixture JSON: {error}")
+    if not isinstance(result, dict):
+        fail("fixture JSON must be an object")
+    return result
+
+
+def pool_result(mode: str) -> dict[str, object]:
+    if mode not in POOL_MODES:
+        fail("unknown module-pool mode")
+    loads = 2 if mode == "pool-reuse" else 40
+    return {
+        "status": "POOL_FIXTURE_PASS", "mode": mode, "threads": 4,
+        "rounds": POOL_ROUNDS, "iterations": 1000, "modules": 2,
+        "jobs_completed": 80, "module_loads": loads, "module_closes": loads,
+        "unload_checks": loads, "gpu_libraries_mapped": False,
+        "carla_runtime_accepted": False, "fault_reproduced": False,
+    }
+
+
+def validate_pool_result(result: object, mode: str) -> None:
+    expected = pool_result(mode)
+    if result != expected or any(type(result[key]) is not type(value)
+                                 for key, value in expected.items()):
+        fail("incomplete or inconsistent module-pool fixture result")
+
+
+def validate_pool_trace(data: bytes, mode: str) -> dict[str, int]:
+    """Require the complete, ordered load/work/quiescent-unload transcript."""
+    pool_result(mode)
+    if not 0 < len(data) <= MAX_TRACE_BYTES or not data.endswith(b"\n"):
+        fail("module-pool trace is missing, partial, or exceeds bound")
+    expected = []
+    for round_number in range(1, POOL_ROUNDS + 1):
+        if mode != "pool-reuse" or round_number == 1:
+            expected.extend(
+                {"event": "module_load", "round": round_number, "module": module}
+                for module in (1, 2)
+            )
+        expected.append({
+            "event": "round_complete", "round": round_number,
+            "jobs": 4, "tls_isolation_verified": True,
+        })
+        if mode != "pool-reuse" or round_number == POOL_ROUNDS:
+            expected.extend(
+                {"event": "module_unload", "round": round_number,
+                 "module": module, "unmapped": True}
+                for module in (1, 2)
+            )
+    lines = data.splitlines()
+    if len(lines) != len(expected):
+        fail("module-pool trace event count differs")
+    for line, event in zip(lines, expected):
+        actual = strict_json(line)
+        if actual != event or any(type(actual[key]) is not type(value)
+                                 for key, value in event.items()):
+            fail("module-pool trace event, round, module, or ordering differs")
+    loads = 2 if mode == "pool-reuse" else 40
+    return {"rounds_completed": POOL_ROUNDS, "jobs_completed": 80,
+            "module_loads": loads, "module_closes": loads, "unload_checks": loads}
 
 
 def bounded_read(path: Path, limit: int, with_metadata: bool = False):
@@ -156,13 +241,27 @@ def clean_environment(module: Path | None = None) -> dict[str, str]:
     return environment
 
 
-def run_logged(command, environment, name: str, log_dir: Path, timeout):
+def host_resource_limits() -> None:
+    for kind, maximum in (
+        (resource.RLIMIT_AS, 1024 * 1024 * 1024),
+        (resource.RLIMIT_NPROC, 64),
+        (resource.RLIMIT_CPU, MAX_WALL_SECONDS),
+        (resource.RLIMIT_FSIZE, MAX_LOG_BYTES),
+        (resource.RLIMIT_CORE, 0),
+    ):
+        _, hard = resource.getrlimit(kind)
+        bound = maximum if hard == resource.RLIM_INFINITY else min(maximum, hard)
+        resource.setrlimit(kind, (bound, bound))
+
+
+def run_logged(command, environment, name: str, log_dir: Path, timeout, host_limits=False):
     stdout_path, stderr_path = log_dir / f"{name}.stdout", log_dir / f"{name}.stderr"
     with stdout_path.open("wb") as stdout, stderr_path.open("wb") as stderr:
         try:
+            options = {"preexec_fn": host_resource_limits} if host_limits else {}
             completed = subprocess.run(
                 command, env=environment, stdout=stdout, stderr=stderr,
-                timeout=timeout, check=False,
+                timeout=timeout, check=False, **options,
             )
         except subprocess.TimeoutExpired as error:
             if error.stdout:
@@ -171,7 +270,7 @@ def run_logged(command, environment, name: str, log_dir: Path, timeout):
                 stderr.write(output_text(error.stderr).encode("utf-8"))
             (log_dir / f"{name}.exit").write_text("TIMEOUT\n", encoding="ascii")
             raise
-        except OSError:
+        except (OSError, subprocess.SubprocessError):
             (log_dir / f"{name}.exit").write_text("NOT_STARTED\n", encoding="ascii")
             raise
     (log_dir / f"{name}.exit").write_text(str(completed.returncode) + "\n", encoding="ascii")
@@ -183,7 +282,8 @@ def run_logged(command, environment, name: str, log_dir: Path, timeout):
 
 
 def run_command(
-    command: list[str], name: str, log_dir: Path, deadline: float, timeout: int = 30
+    command: list[str], name: str, log_dir: Path, deadline: float, timeout: int = 30,
+    host_limits: bool = False,
 ) -> str:
     remaining = deadline - time.monotonic()
     if remaining <= 0:
@@ -191,7 +291,8 @@ def run_command(
     (log_dir / f"{name}.command.json").write_text(json.dumps(command) + "\n")
     try:
         completed = run_logged(
-            command, clean_environment(), name, log_dir, min(timeout, remaining)
+            command, clean_environment(), name, log_dir, min(timeout, remaining),
+            **({"host_limits": True} if host_limits else {}),
         )
     except subprocess.TimeoutExpired:
         (log_dir / f"{name}.exit").write_text("TIMEOUT\n", encoding="ascii")
@@ -202,17 +303,22 @@ def run_command(
     return completed.stdout
 
 
-def validate_input(input_dir: Path) -> dict[str, str]:
+def validate_input(input_dir: Path, profile: str = "loader-order") -> dict[str, str]:
     manifest_path = input_dir / "manifest.json"
     if not manifest_path.is_file() or manifest_path.is_symlink():
         fail("reviewed source manifest is missing")
     try:
-        manifest = json.loads(bounded_read(manifest_path, MAX_INPUT_BYTES))
+        manifest = strict_json(bounded_read(manifest_path, MAX_INPUT_BYTES))
         expected = manifest["files"]
     except (OSError, ValueError, KeyError, TypeError) as error:
         fail(f"invalid reviewed source manifest: {error}")
-    if not isinstance(expected, dict) or set(expected) != set(SOURCE_NAMES) | {"container_task.py"}:
+    if not isinstance(expected, dict) or set(expected) != set(source_names(profile)) | {"container_task.py"}:
         fail("reviewed source manifest has an unexpected file set")
+    wanted_manifest = {"schema_version": 1, "files": expected}
+    if profile == "module-pool":
+        wanted_manifest["profile"] = profile
+    if manifest != wanted_manifest or type(manifest["schema_version"]) is not int:
+        fail("reviewed source manifest profile/schema differs")
     observed: dict[str, str] = {}
     for name in expected:
         path = input_dir / name
@@ -301,17 +407,22 @@ def check_expected_identity(
 
 
 def validate_required_mappings(
-    identities: dict[str, dict[str, object]], executable: Path, module: Path
+    identities: dict[str, dict[str, object]], executable: Path, module: Path,
+    extra_modules: tuple[Path, ...] = (), historical: bool = True,
 ) -> None:
-    required = {
-        str(executable), str(module), EXPECTED_LOADER["path"], EXPECTED_LIBC["path"],
-    }
+    binaries = (executable, module, *extra_modules)
+    required = {str(path) for path in binaries}
+    if historical:
+        required.update((EXPECTED_LOADER["path"], EXPECTED_LIBC["path"]))
     missing = sorted(required - set(identities))
     if missing:
         fail("required process mappings are missing: " + ", ".join(missing))
-    for binary in (executable, module):
+    for binary in binaries:
         if identities[str(binary)]["sha256"] != digest(binary):
             fail(f"mapped fixture binary identity differs: {binary}")
+    build_dir = executable.parent
+    if any(Path(path).is_relative_to(build_dir) and path not in required for path in identities):
+        fail("unexpected mapped fixture build artifact")
 
 
 def validate_initial_maps(output_dir: Path) -> dict[str, dict[str, object]]:
@@ -379,6 +490,39 @@ def compile_fixture(
     }
 
 
+def compile_pool_fixture(
+    input_dir: Path, build_dir: Path, logs: Path, deadline: float,
+    host_limits: bool = False,
+) -> tuple[tuple[Path, Path], Path, dict[str, str]]:
+    tool_path = clean_environment()["PATH"]
+    gxx, readelf = shutil.which("g++", path=tool_path), shutil.which("readelf", path=tool_path)
+    if not gxx or not readelf:
+        fail("module-pool fixture requires existing g++ and readelf")
+    modules = tuple(build_dir / f"libtls_pool_{number}.so" for number in (1, 2))
+    executable = build_dir / "tls_pool_probe"
+    for number, module in enumerate(modules, 1):
+        run_command([
+            gxx, "-std=c++17", "-O2", "-g", "-DNDEBUG", "-fPIC", "-shared",
+            "-Wall", "-Wextra", "-Werror", "-fvisibility=hidden",
+            "-ftls-model=global-dynamic", "-mtls-dialect=desc",
+            f"-DTLS_POOL_ID={number}", str(input_dir / "pool_module.cpp"),
+            "-o", str(module),
+        ], f"compile-module-{number}", logs, deadline, host_limits=host_limits)
+        relocations = run_command(
+            [readelf, "-rW", str(module)], f"readelf-relocations-{number}", logs, deadline,
+            host_limits=host_limits,
+        )
+        if "R_AARCH64_TLSDESC" not in relocations:
+            fail("module-pool fixture does not exercise the required TLSDESC relocation")
+    run_command([
+        gxx, "-std=c++17", "-O2", "-g", "-DNDEBUG", "-Wall", "-Wextra", "-Werror",
+        str(input_dir / "pool_probe.cpp"), "-pthread", "-ldl", "-o", str(executable),
+    ], "compile-probe", logs, deadline, host_limits=host_limits)
+    return modules, executable, {
+        path.name: digest(path) for path in (*modules, executable)
+    }
+
+
 def run_fixture(
     executable: Path,
     module: Path,
@@ -388,21 +532,35 @@ def run_fixture(
     iterations: int,
     deadline: float,
     cases: list[dict[str, object]] | None = None,
+    profile: str = "loader-order",
+    historical: bool = True,
+    host_limits: bool = False,
 ) -> list[dict[str, object]]:
+    source_names(profile)
+    if profile == "module-pool" and (repetitions, threads, iterations) != (3, 4, 1000):
+        fail("module-pool counts are fixed at repetitions=3, threads=4, iterations=1000")
     if cases is None:
         cases = []
     maps_dir = output_dir / "maps"
     logs_dir = output_dir / "processes"
     maps_dir.mkdir()
     logs_dir.mkdir()
+    if profile == "module-pool":
+        (output_dir / "traces").mkdir()
     for repeat in range(1, repetitions + 1):
-        for mode in ("early", "late", "preload"):
+        for mode in POOL_MODES if profile == "module-pool" else ("early", "late", "preload"):
             remaining = deadline - time.monotonic()
             if remaining <= 0:
                 fail("historical fixture wall-time limit exceeded")
             name = f"{repeat}-{mode}"
             maps_path = maps_dir / f"{name}.maps"
             command = [str(executable), mode, str(module), str(threads), str(iterations), str(maps_path)]
+            if profile == "module-pool":
+                trace_path = output_dir / "traces" / f"{name}.jsonl"
+                command = [
+                    str(executable), mode, str(executable.parent), str(threads),
+                    str(POOL_ROUNDS), str(iterations), str(maps_path), str(trace_path),
+                ]
             started = time.monotonic()
             record: dict[str, object] = {
                 "repeat": repeat,
@@ -415,35 +573,56 @@ def run_fixture(
                 "maps": f"maps/{name}.maps",
             }
             cases.append(record)
+            if profile == "module-pool":
+                record["trace"] = f"traces/{name}.jsonl"
             (output_dir / "cases.json").write_text(json.dumps(cases, indent=2) + "\n")
             try:
                 completed = run_logged(
                     command, clean_environment(module if mode == "preload" else None),
                     name, logs_dir, min(30, remaining),
+                    **({"host_limits": True} if host_limits else {}),
                 )
                 record["exit"] = completed.returncode
                 if completed.returncode:
                     raise ValueError(f"{name} failed with exit {completed.returncode}")
-                parsed = json.loads(completed.stdout)
+                parsed = strict_json(completed.stdout)
+                if completed.stderr:
+                    fail("successful fixture process emitted unexpected stderr")
                 record["elapsed_seconds"] = round(time.monotonic() - started, 6)
             except subprocess.TimeoutExpired as error:
                 record["exit"] = None
                 record["timeout"] = True
                 record["error"] = str(error)
+                (output_dir / "cases.json").write_text(json.dumps(cases, indent=2) + "\n")
                 raise FixtureFailure(f"{name} timed out", cases) from error
-            except (OSError, ValueError) as error:
+            except (OSError, ValueError, subprocess.SubprocessError) as error:
                 record["error"] = str(error)
+                (output_dir / "cases.json").write_text(json.dumps(cases, indent=2) + "\n")
                 raise FixtureFailure(f"{name} failed: {error}", cases) from error
             try:
-                validate_probe_result(parsed, mode, threads, iterations)
+                if profile == "module-pool":
+                    validate_pool_result(parsed, mode)
+                    record["trace_summary"] = validate_pool_trace(
+                        bounded_read(trace_path, MAX_TRACE_BYTES), mode
+                    )
+                else:
+                    validate_probe_result(parsed, mode, threads, iterations)
                 deps = mapped_dependencies(maps_path)
-                validate_required_mappings(deps, executable, module)
+                if profile == "module-pool":
+                    validate_required_mappings(
+                        deps, executable, executable.parent / "libtls_pool_1.so",
+                        (executable.parent / "libtls_pool_2.so",), historical=historical,
+                    )
+                else:
+                    validate_required_mappings(deps, executable, module)
                 record["result"] = parsed
                 record["dependencies"] = deps
-                record["loader"] = check_expected_identity(deps, EXPECTED_LOADER, "loader")
-                record["libc"] = check_expected_identity(deps, EXPECTED_LIBC, "libc")
-            except ValueError as error:
+                if historical:
+                    record["loader"] = check_expected_identity(deps, EXPECTED_LOADER, "loader")
+                    record["libc"] = check_expected_identity(deps, EXPECTED_LIBC, "libc")
+            except (OSError, ValueError) as error:
                 record["error"] = str(error)
+                (output_dir / "cases.json").write_text(json.dumps(cases, indent=2) + "\n")
                 raise FixtureFailure(f"{name} maps failed: {error}", cases) from error
             (output_dir / "cases.json").write_text(json.dumps(cases, indent=2) + "\n")
     return cases
@@ -457,6 +636,7 @@ def run(
     iterations: int = 1000,
     uid: int | None = None,
     gid: int | None = None,
+    profile: str = "loader-order",
 ) -> int:
     report: dict[str, object] = {
         "schema_version": 1,
@@ -471,7 +651,10 @@ def run(
         "cases": [],
         "compile_parallel": 1,
     }
+    if profile == "module-pool":
+        report.update(profile=profile, rounds=POOL_ROUNDS)
     try:
+        source_names(profile)
         if repetitions != 3 or threads != 4 or iterations != 1000:
             fail("historical fixture counts are fixed at repetitions=3, threads=4, iterations=1000")
         if not (sys.flags.isolated and sys.flags.no_site and sys.dont_write_bytecode):
@@ -481,21 +664,28 @@ def run(
         deadline = time.monotonic() + MAX_WALL_SECONDS
         report["process_sandbox"] = validate_process_sandbox(uid, gid)
         report["initial_dependencies"] = validate_initial_maps(output_dir)
-        report["source_sha256"] = validate_input(input_dir)
+        report["source_sha256"] = validate_input(input_dir, profile)
         build_dir = output_dir / "build"
         build_dir.mkdir()
         logs_dir = output_dir / "build-logs"
         logs_dir.mkdir()
-        module, executable, binaries = compile_fixture(
-            input_dir, build_dir, logs_dir, deadline
-        )
+        if profile == "module-pool":
+            modules, executable, binaries = compile_pool_fixture(
+                input_dir, build_dir, logs_dir, deadline
+            )
+            module = modules[0]
+        else:
+            module, executable, binaries = compile_fixture(
+                input_dir, build_dir, logs_dir, deadline
+            )
         report["binary_sha256"] = binaries
         report["tlsdesc_relocation_verified"] = True
         report["cases"] = run_fixture(
             executable, module, output_dir, repetitions, threads, iterations,
-            deadline, report["cases"],
+            deadline, report["cases"], profile=profile,
         )
-        report["status"] = "HISTORICAL_CPU_FIXTURE_PASS"
+        report["status"] = ("HISTORICAL_CPU_POOL_FIXTURE_PASS" if profile == "module-pool"
+                            else "HISTORICAL_CPU_FIXTURE_PASS")
         (output_dir / "result.json").write_text(json.dumps(report, indent=2) + "\n")
         return 0
     except FixtureFailure as error:
@@ -517,10 +707,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--iterations", type=int, choices=(1000,), default=1000)
     parser.add_argument("--uid", type=int, required=True)
     parser.add_argument("--gid", type=int, required=True)
+    parser.add_argument("--profile", choices=PROFILES, default="loader-order")
     args = parser.parse_args(argv)
     try:
         return run(args.input, args.output, args.repetitions, args.threads,
-                   args.iterations, args.uid, args.gid)
+                   args.iterations, args.uid, args.gid, args.profile)
     except (OSError, ValueError) as error:
         print(json.dumps({"status": "HISTORICAL_CPU_FIXTURE_FAIL", "error": str(error)}))
         return 2
