@@ -92,19 +92,28 @@ class TlsPoolNativeTest(unittest.TestCase):
         )
 
     def invoke(self, mode, build_dir=None, threads="4", rounds="2", iterations="17",
-               maps_output=None, trace_output=None, file_limit=None):
+               maps_output=None, trace_output=None, file_limit=None,
+               executable=None):
         output_dir = Path(tempfile.mkdtemp(prefix="run-", dir=self.root))
         maps = Path(maps_output) if maps_output is not None else output_dir / "maps"
         trace = (Path(trace_output) if trace_output is not None
                  else output_dir / "trace.jsonl")
         result = native_command(
             [
-                str(self.executable), mode, str(build_dir or self.modules),
+                str(executable or self.executable), mode,
+                str(build_dir or self.modules),
                 str(threads), str(rounds), str(iterations), str(maps), str(trace),
             ],
             file_limit=file_limit,
         )
         return result, maps, trace
+
+    def combined_build(self):
+        directory = Path(tempfile.mkdtemp(prefix="combined-", dir=self.root))
+        for name in ("libtls_pool_1.so", "libtls_pool_2.so"):
+            shutil.copy2(self.modules / name, directory / name)
+        shutil.copy2(self.executable, directory / "tls_pool_probe")
+        return directory
 
     def broken_modules(self, source=None, flags=()):
         directory = Path(tempfile.mkdtemp(prefix="broken-", dir=self.root))
@@ -207,6 +216,110 @@ class TlsPoolNativeTest(unittest.TestCase):
                     self.assertEqual(closes, payload["unload_checks"])
                     self.assertEqual(rounds + 2 * closes,
                                      len(trace.read_text().splitlines()))
+
+    def test_combined_runner_layout_accepts_running_executable_in_all_modes(self):
+        directory = self.combined_build()
+        executable = directory / "tls_pool_probe"
+        for mode in ("pool-reuse", "pool-reload", "thread-recreate"):
+            with self.subTest(mode=mode):
+                result, maps, trace = self.invoke(
+                    mode, build_dir=directory, executable=executable,
+                    threads=4, rounds=20, iterations=1000)
+                self.assertEqual(0, result.returncode, result.stderr)
+                self.assertEqual("", result.stderr)
+                closes = 2 if mode == "pool-reuse" else 40
+                self.assertEqual(
+                    {
+                        "status": "POOL_FIXTURE_PASS", "mode": mode,
+                        "threads": 4, "rounds": 20, "iterations": 1000,
+                        "modules": 2, "jobs_completed": 80,
+                        "module_loads": closes, "module_closes": closes,
+                        "unload_checks": closes, "gpu_libraries_mapped": False,
+                        "carla_runtime_accepted": False, "fault_reproduced": False,
+                    },
+                    json.loads(result.stdout),
+                )
+                records = [json.loads(line) for line in trace.read_text().splitlines()]
+                self.assertEqual(20 + 2 * closes, len(records))
+                self.assertEqual(20, sum(item["event"] == "round_complete"
+                                         for item in records))
+                self.assertEqual(
+                    closes,
+                    sum(item["event"] == "module_unload" and item["unmapped"]
+                        for item in records),
+                )
+                maps_text = maps.read_text()
+                for name in ("libtls_pool_1.so", "libtls_pool_2.so",
+                             "tls_pool_probe"):
+                    self.assertIn(str(directory / name), maps_text)
+
+    def test_different_file_named_probe_is_rejected_before_loading(self):
+        for kind in ("copied-probe", "text"):
+            with self.subTest(kind=kind):
+                directory = self.combined_build()
+                if kind == "text":
+                    (directory / "tls_pool_probe").write_text("not the running probe")
+                result, maps, trace = self.invoke("pool-reload", build_dir=directory)
+                self.assertEqual(2, result.returncode)
+                self.assertEqual("", result.stdout)
+                self.assertIn("must be the running executable", result.stderr)
+                self.assertFalse(maps.exists())
+                self.assertFalse(trace.exists())
+
+    def test_symlinked_probe_is_rejected_even_when_it_is_running(self):
+        directory = Path(tempfile.mkdtemp(prefix="probe-symlink-", dir=self.root))
+        for name in ("libtls_pool_1.so", "libtls_pool_2.so"):
+            shutil.copy2(self.modules / name, directory / name)
+        executable = directory / "tls_pool_probe"
+        executable.symlink_to(self.executable)
+        result, maps, trace = self.invoke(
+            "pool-reload", build_dir=directory, executable=executable)
+        self.assertEqual(2, result.returncode)
+        self.assertEqual("", result.stdout)
+        self.assertIn("regular nonsymlink path", result.stderr)
+        self.assertFalse(maps.exists())
+        self.assertFalse(trace.exists())
+
+    def test_combined_layout_rejects_any_additional_entry(self):
+        for kind in ("file", "directory", "renamed-probe"):
+            with self.subTest(kind=kind):
+                directory = self.combined_build()
+                extra = directory / "unexpected"
+                if kind == "directory":
+                    extra.mkdir()
+                elif kind == "renamed-probe":
+                    os.link(directory / "tls_pool_probe", extra)
+                else:
+                    extra.write_text("unexpected entry")
+                result, maps, trace = self.invoke(
+                    "pool-reload", build_dir=directory,
+                    executable=directory / "tls_pool_probe")
+                self.assertEqual(2, result.returncode)
+                self.assertEqual("", result.stdout)
+                self.assertIn("unexpected entry", result.stderr)
+                self.assertFalse(maps.exists())
+                self.assertFalse(trace.exists())
+
+    def test_observer_paths_cannot_alias_running_probe(self):
+        directory = self.combined_build()
+        executable = directory / "tls_pool_probe"
+        alias = self.root / "probe-observer-alias"
+        os.link(executable, alias)
+        original = executable.read_bytes()
+        for output in ("maps_output", "trace_output"):
+            for path in (executable, alias):
+                with self.subTest(output=output, path=path):
+                    result, _, _ = self.invoke(
+                        "pool-reuse", build_dir=directory, executable=executable,
+                        **{output: path})
+                    self.assertEqual(2, result.returncode)
+                    self.assertEqual("", result.stdout)
+                    self.assertIn(
+                        "outside BUILD_DIR" if path == executable
+                        else "must not overwrite the running executable",
+                        result.stderr,
+                    )
+                    self.assertEqual(original, executable.read_bytes())
 
     def test_invalid_inputs_and_module_directory_fail_before_success(self):
         cases = [

@@ -167,9 +167,21 @@ std::filesystem::path canonical_directory(const char* argument) {
 void validate_build_directory(const std::filesystem::path& directory) {
   const std::array<std::string, kModuleCount> names = {
       "libtls_pool_1.so", "libtls_pool_2.so"};
-  int entries = 0;
+  int module_entries = 0;
   for (const auto& entry : std::filesystem::directory_iterator(directory)) {
-    ++entries;
+    if (entry.path().filename() == "tls_pool_probe") {
+      std::error_code error;
+      if (!std::filesystem::is_regular_file(entry.symlink_status()) ||
+          std::filesystem::canonical(entry.path(), error) != entry.path() ||
+          error ||
+          !std::filesystem::equivalent(entry.path(), "/proc/self/exe", error) ||
+          error) {
+        throw std::invalid_argument(
+            "BUILD_DIR tls_pool_probe must be the running executable, "
+            "with a canonical regular nonsymlink path");
+      }
+      continue;
+    }
     bool expected = false;
     for (const auto& name : names) {
       expected = expected || entry.path().filename() == name;
@@ -177,11 +189,15 @@ void validate_build_directory(const std::filesystem::path& directory) {
     if (!expected) {
       throw std::invalid_argument("BUILD_DIR contains an unexpected entry");
     }
+    ++module_entries;
+    if (std::filesystem::is_symlink(entry.symlink_status())) {
+      throw std::invalid_argument("pool module path is not canonical");
+    }
     if (!std::filesystem::is_regular_file(entry.path())) {
       throw std::invalid_argument("pool module is not a regular file");
     }
   }
-  if (entries != kModuleCount) {
+  if (module_entries != kModuleCount) {
     throw std::invalid_argument("BUILD_DIR must contain exactly two pool modules");
   }
   for (const auto& name : names) {
@@ -225,6 +241,10 @@ Config parse_arguments(int argc, char** argv) {
         (std::filesystem::exists(path) &&
          !std::filesystem::is_regular_file(path))) {
       throw std::invalid_argument("output must be a regular file outside BUILD_DIR");
+    }
+    if (std::filesystem::exists(path) &&
+        std::filesystem::equivalent(path, "/proc/self/exe")) {
+      throw std::invalid_argument("output must not overwrite the running executable");
     }
     for (int id = 1; id <= kModuleCount; ++id) {
       if (std::filesystem::exists(path) &&

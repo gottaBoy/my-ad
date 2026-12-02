@@ -35,9 +35,15 @@ tls_pool_probe MODE BUILD_DIR THREADS ROUNDS ITERATIONS MAPS_OUTPUT TRACE_OUTPUT
 
 `MODE` is `pool-reuse`, `pool-reload`, or `thread-recreate`. The native bounds
 are threads `1..4`, rounds `1..20`, and iterations `1..1000`. `BUILD_DIR` must
-be canonical and contain exactly the canonical files `libtls_pool_1.so` and
-`libtls_pool_2.so`; keep the executable, sources, and observer files outside
-that directory. Each accessor is checked with `dladdr` before it is used.
+be canonical and contain both canonical regular nonsymlink files
+`libtls_pool_1.so` and `libtls_pool_2.so`. One optional entry named
+`tls_pool_probe` is allowed only if it is a canonical regular nonsymlink file
+equivalent to `/proc/self/exe`, the very running executable. Both a directory
+containing only the two DSOs and the runner's combined three-file build
+directory are supported. No other entry is allowed. Keep sources and observer
+files outside that directory; observer paths must not overwrite a DSO or alias
+the running executable. Each accessor is checked with `dladdr` before it is
+used.
 
 `pool-reuse` loads both modules once, runs a persistent pool through all rounds,
 and checks that each worker retains its own value in both modules. `pool-reload`
@@ -72,8 +78,11 @@ all three scenarios at minimum and default bounds. Compiler and probe child
 processes have at most two affinity CPUs and finite timeouts. Negative cases
 include malformed inputs, incomplete/extra/symlink/wrong-identity modules,
 inherited accessors, broken initial/retained TLS values and guards, observer
-errors, and a deliberately `NODELETE` test module. Child-only output-size
-limits force maps and trace write failures after jobs have started, checking
+errors, and a deliberately `NODELETE` test module. The runner's combined
+three-file layout is also tested at default bounds, with different-file and
+symlink executable impostors, additional entries, and observer aliases rejected.
+Child-only output-size limits force maps and trace write failures after jobs
+have started, checking
 cleanup without success output. Only temporary self-built fixture variants
 are loaded.
 
