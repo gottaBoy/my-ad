@@ -97,7 +97,7 @@ test-carla-tls-offline:
 		-u LD_AUDIT -u LD_PRELOAD PYTHONDONTWRITEBYTECODE=1 \
 		python3 -m unittest discover -s tests -p 'test_carla_tls_offline.py' -v
 
-.PHONY: carla-bridge-cpu test-carla-bridge-cpu
+.PHONY: carla-bridge-cpu test-carla-bridge-cpu carla-bridge-source-audit test-carla-bridge-source-audit
 
 test-carla-compat:
 	env -u LD_LIBRARY_PATH -u LD_DEBUG -u LD_DEBUG_OUTPUT \
@@ -107,7 +107,8 @@ test-carla-compat:
 			tests.test_carla_tls_historical_cpu tests.test_carla_tls_pool_native \
 			tests.test_carla_tls_pool_runner tests.test_carla_craft_task \
 			tests.test_carla_vulkan_bridge_design tests.test_carla_bridge_cpu_native \
-			tests.test_carla_bridge_cpu_runner tests.test_carla_worker
+			tests.test_carla_bridge_cpu_runner tests.test_carla_bridge_source_audit \
+			tests.test_carla_worker
 
 test-carla-bridge-cpu:
 	env -u LD_LIBRARY_PATH -u LD_DEBUG -u LD_DEBUG_OUTPUT \
@@ -119,6 +120,16 @@ carla-bridge-cpu:
 	env -u LD_LIBRARY_PATH -u LD_DEBUG -u LD_DEBUG_OUTPUT \
 		-u LD_AUDIT -u LD_PRELOAD PYTHONDONTWRITEBYTECODE=1 \
 		python3 -B scripts/carla/run_bridge_cpu_mock.py
+
+test-carla-bridge-source-audit:
+	env -u LD_LIBRARY_PATH -u LD_DEBUG -u LD_DEBUG_OUTPUT \
+		-u LD_AUDIT -u LD_PRELOAD PYTHONDONTWRITEBYTECODE=1 \
+		python3 -B -m unittest -v tests.test_carla_bridge_source_audit
+
+carla-bridge-source-audit:
+	env -u LD_LIBRARY_PATH -u LD_DEBUG -u LD_DEBUG_OUTPUT \
+		-u LD_AUDIT -u LD_PRELOAD PYTHONDONTWRITEBYTECODE=1 \
+		python3 -B scripts/carla/check_bridge_source_audit.py
 
 carla-tls-offline:
 	env -u LD_LIBRARY_PATH -u LD_DEBUG -u LD_DEBUG_OUTPUT \

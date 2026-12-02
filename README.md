@@ -67,6 +67,9 @@ docs/                      # 方案和验证文档
 独立的[bridge CPU mock](docs/carla-bridge-cpu-results-20261202.md)
 已完成 17 场景与资源生命周期负测；`make carla-bridge-cpu` 可重放。
 它使用 fake backend，没有接入真实 UE/Vulkan，也不代表 CARLA 修复。
+真实 UE 的[owner/cache 接入前提审计](docs/carla-bridge-source-audit-results-20261202.md)
+已完成独立审查及 27 个文件、181 次行区间校验；
+`make carla-bridge-source-audit` 可复核，本轮仍未证明真实 bridge 可安全启用。
 CARLA 历史构建和诊断仍保存在 [`docs/carla-dgx-audit.md`](docs/carla-dgx-audit.md)，
 不作为 Waymax 的前置条件。sensing、localization、perception、fusion、
 planning、control 的其它学习路线见

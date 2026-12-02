@@ -10,6 +10,11 @@ Follow-up on 2026-12-02: a standalone portable
 and tests the modeled lifecycle. It uses a fake backend and does not implement
 the actual UE/Vulkan bridge described here; runtime gates remain unchanged.
 
+The subsequent [read-only source audits](carla-bridge-source-audit-results-20261202.md)
+map actual owner/teardown and cache/callback paths, with independently checked
+byte receipts. They retain unresolved admission, shutdown, callback and build
+identity requirements; no actual bridge hook or runtime acceptance is added.
+
 ## Evidence And Scope
 
 Read with `carla-vulkan-bridge-rea-20261107.md`. A dedicated same-process thread

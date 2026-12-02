@@ -399,17 +399,63 @@ ThreadSanitizer 仍不可用，不计通过；目录 close 失败未单独注入
 
 用户要求“列出待办项，继续”。本阶段采用
 [只读源码审计契约](carla-bridge-source-audit-contract.md)，按以下顺序推进：
+表内前三项为本阶段最终交付状态，后文保留启动、合并和复核过程。
 
 | 顺序 | 剩余待办 | 状态与验收 |
 | --- | --- | --- |
-| 1 | owner/teardown 的真实 admission、stop、join 边界 | DISPATCH_PENDING：追踪 manager/device/module/layout 的实际调用和销毁 |
-| 2 | cache 全部使用方、flags、锁和 callback 前提 | DISPATCH_PENDING：compute/graphics/merge/query/destroy 与重入约束 |
-| 3 | 独立的源码证据校验器 | DISPATCH_PENDING：逐文件和行区间 hash、严格 JSON、路径/漂移负测 |
+| 1 | owner/teardown 的真实 admission、stop、join 边界 | REVIEWED：`f0707df`，报告、区间校验与独立语义审查完成；真实实施 safety gate 仍 UNKNOWN |
+| 2 | cache 全部使用方、flags、锁和 callback 前提 | REVIEWED：`03dcf0e`，独立审查未发现实质问题，仍保留运行配置/重入等 unknown |
+| 3 | 独立的源码证据校验器 | BYTE_VERIFIED：`52c5fdc`，40 项合成负测通过；双报告 27 文件/181 次区间真实校验通过 |
 | 4 | sanitizer 与缺失 CPU fault injection | OPEN：TSan 不能启动不计通过，不默默放宽限额 |
 | 5 | 默认关闭的真实 bridge 接入提案 | OPEN：受 1/2 的真实 owner/cache/callback 证据约束；未修改引擎 |
 | 6 | GPU 受控 A/B/A 与故障根因判别 | PAUSED：本阶段不执行 |
 | 7 | CARLA RPC、tick、RGB/LiDAR、帧对齐与持续运行验收 | NOT_ACCEPTED：不可由 CPU/静态结果替代 |
 
 前两项以只读真实源码报告交付，第三项只确认报告引用的字节是否与本地文件
-一致，不自动证明推理正确、线程安全或原故障已修复。计划提交后再从 `main`
+一致，不自动证明推理正确、线程安全或原故障已修复。计划提交后已从 `main`
 建立独立 agent 工作树；已有 CPU mock 代码与证据保持可重放。
+
+计划提交 `76d4ae6` 后，三个独立工作树均启动成功：
+owner 审计 `ctx_21aa30f6cf06`、cache/callback 审计 `ctx_1c4bc77e0462`、
+证据校验器 `ctx_feded4d41d56`。当时只读审计与实现正在进行，尚无通过结论。
+
+cache agent 交付 `72c61be`，主线以 `03dcf0e` 合并，收录 14 个源码文件、
+17 项 findings、78 次证据区间引用、8 项 unknowns 和 3 项未实施提案。
+已读创建点的 cache flags 为 0，但 Shared guard 不能替代 owner admission；
+真实 allocator/debug callback 的重入、共享可变状态与运行配置仍有未知项。
+详细结论见[cache/callback 审计](carla-bridge-cache-audit-20261202.md)。
+
+校验器 agent 交付 `5cbc53b`，主线以 `52c5fdc` 合并。主工作区
+`tests.test_carla_bridge_source_audit` 的 40 项合成测试通过，无 skip。
+统一测试已加入该模块，新增 `make carla-bridge-source-audit` 和
+`make test-carla-bridge-source-audit`，分别用于真实双报告校验与合成负测。
+当时 owner 报告尚未交付，真实双报告校验为 `NOT_RUN`；
+已交付的代码和 cache 报告先进入独立审查，没有提前标作源码/运行验收通过。
+
+随后 owner agent 交付 `61a3112`，主线以 `f0707df` 合并：18 个文件、
+24 项 findings、103 次区间引用、8 项 unknowns、4 个未实施候选。
+关键是 layout 先于 cache Exclusive guard 销毁，bindless layout 另有 owner，
+device 析构还可绕过 Prepare；只在 wrapper 加队列不能证明 outer admission。
+owner 的实施 safety gate 仍为 `UNKNOWN`，不是通过。
+
+主工作区 `make carla-bridge-source-audit` 实测返回 `SOURCE_AUDIT_VERIFIED`：
+两份报告、27 个去重文件、181 次区间引用。原始输出留在
+`artifacts/carla-bridge-source-audit-20261202/source-verification-FONTNlyW.json`。
+组合回归 283 项、Waymax 44 项均通过，无 skip，Craft manifest 为 `VERIFIED`。
+独立 reviewer 已复核校验器与 cache 报告，无实质问题；owner 报告进入最后
+语义审查，期间不修改 UE、不启用 bridge 或 GPU。概念解释、输入 hash、
+校验结果及未决条件见[本轮学习记录](carla-bridge-source-audit-results-20261202.md)。
+
+### 最终独立审查与交付
+
+owner reviewer 最后复算 18 个文件、103 次区间引用（68 个不同区间），
+并独立运行双报告入口得到 `SOURCE_AUDIT_VERIFIED`、27 文件/181 次区间；
+未发现需要修正的语义问题。cache/校验器审查也无实质问题。
+主工作区 283 项兼容测试和 44 项 Waymax 测试均通过，无 skip，Craft
+manifest 通过；文档、Makefile、报告和校验器在本阶段收尾时统一提交推送。
+
+本阶段完成的是只读审计、证据校验与记录。8 项 owner unknowns、8 项 cache
+unknowns 和 7 项未实施提案仍保留，真实接入安全 gate 不升级为通过。
+下一步应优先具体化稳定 outer admission 状态及 producer 停止协议、
+closed/stale/poison 的真实 UE 失败语义和 callback/caller-held lock 关系，
+再评估默认关闭的接入提案；GPU 复测仍暂停，CARLA 验收仍未通过。

@@ -80,3 +80,10 @@ integration test. In a worker checkout missing either fixed report or the UE
 checkout, record that real validation was `NOT_RUN`, with the missing inputs.
 The coordinator must run the entry point against the delivered reports and the
 existing local checkout before accepting the real receipts.
+
+The [completed main-workspace record](carla-bridge-source-audit-results-20261202.md)
+verified both delivered reports against 27 distinct files and 181 evidence
+occurrences. Independent owner, cache and validator reviews requested no fixes.
+`make carla-bridge-source-audit` rechecks the real receipts;
+`make test-carla-bridge-source-audit` runs only the synthetic fixture suite.
+The ownership, callback, build-identity and runtime safety gates remain open.
