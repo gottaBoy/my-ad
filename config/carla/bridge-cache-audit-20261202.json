@@ -1,0 +1,331 @@
+{
+  "schema_version": 1,
+  "audit_kind": "cache-callbacks",
+  "scope": {
+    "read_only": true,
+    "engine_integration": false,
+    "gpu_runtime_tested": false,
+    "carla_runtime_accepted": false,
+    "fault_reproduced": false
+  },
+  "source_files": [
+    {
+      "path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanPipeline.cpp",
+      "bytes": 139283,
+      "sha256": "63500c0b2c096ba808cce1de0ca527cb4510b5e81b962b87762bcc58b0570952"
+    },
+    {
+      "path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanPipeline.h",
+      "bytes": 22959,
+      "sha256": "b522f53f92ac8d858958f34f9a3fb3a52c4900a6a2a1a7629c072a83f184d593"
+    },
+    {
+      "path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanChunkedPipelineCache.cpp",
+      "bytes": 48203,
+      "sha256": "977cebdeb1860f5dd80e020e02ad0ed029494bcaa7a35cde2b193ec8ca4f12c1"
+    },
+    {
+      "path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanChunkedPipelineCache.h",
+      "bytes": 1929,
+      "sha256": "08e1780763cd511888539b131e5d548c5e2d1099b162dc88f63c48632863b786"
+    },
+    {
+      "path": "Engine/Source/Runtime/VulkanRHI/Public/VulkanConfiguration.h",
+      "bytes": 8099,
+      "sha256": "6d689ab03baf5fff1145b8ddc76df2d20b192747398c5b2c2bf86c222878dacb"
+    },
+    {
+      "path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanMemory.cpp",
+      "bytes": 192128,
+      "sha256": "bf985e30f46377d8693f49aabf1fe82ba6f95f24bcd4c5428e143f47fd7d93a9"
+    },
+    {
+      "path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanDebug.cpp",
+      "bytes": 169810,
+      "sha256": "e3f74ff5c5d132e396b7ec822bea0482fe0bf00b8b657e9373c2fe0a378fd254"
+    },
+    {
+      "path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanLayers.cpp",
+      "bytes": 17460,
+      "sha256": "de4325dfe9b4836947e0b0c2a58b6da938e23b460d2666101eb1c59937a5a359"
+    },
+    {
+      "path": "Engine/Source/Runtime/VulkanRHI/Private/Linux/VulkanLinuxPlatform.h",
+      "bytes": 2111,
+      "sha256": "afc095f49fa42deecf4b104bb015017f710452f52e42c09028644e9864dd0a03"
+    },
+    {
+      "path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanCommandWrappers.h",
+      "bytes": 129658,
+      "sha256": "f48aac5067168bc7ea6209535742fd0fec771d27aa92106414537e63bfee1bdf"
+    },
+    {
+      "path": "Engine/Source/Runtime/VulkanRHI/Public/VulkanCommon.h",
+      "bytes": 4083,
+      "sha256": "7bd29379d8396793562c412b60ccacffc9778cf2f45f795628ca49d2d97a8d01"
+    },
+    {
+      "path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanRHI.cpp",
+      "bytes": 88265,
+      "sha256": "4f8725d209b81d479d8d8e60e2655710f3e6afb6f7ca840c414bac8f9a5474fd"
+    },
+    {
+      "path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanResources.h",
+      "bytes": 41105,
+      "sha256": "0656ea5a4a74717bd1f20996e540cc04aad56ab443d3ea3e193dbf88823c65d9"
+    },
+    {
+      "path": "Engine/Source/Runtime/VulkanRHI/Private/Android/VulkanAndroidPlatform.cpp",
+      "bytes": 76938,
+      "sha256": "c83e3a7b4b5e416c636b42343be3b0222ac9979e5e483fa2e8f0012b2129674a"
+    }
+  ],
+  "findings": [
+    {
+      "id": "cache-001",
+      "summary": "GlobalPSOCache / CurrentPrecompilingPSOCache 的文件加载、临时 merge-source、lazy init、precompile open、save-error 重建都使用 ZeroVulkanStruct，之后未设置 cache flags，故这些创建点 flags=0。VulkanCommon.h 的 helper 设置 sType 后清零其余字节。按既有 design 的初始 profile，这满足 internally synchronized cache creation 的静态前提，未选择 EXTERNALLY_SYNCHRONIZED；并非目标二进制或所有 cache 操作已安全的运行证明。",
+      "evidence": [
+        {"path": "Engine/Source/Runtime/VulkanRHI/Public/VulkanCommon.h", "line_start": 126, "line_end": 136, "sha256": "0726d5626bd87233cbab0c2bb8dc0a349192fef611039b1867f165b283109c35"},
+        {"path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanPipeline.cpp", "line_start": 1229, "line_end": 1262, "sha256": "7f3839d68407d727cc356e1ce13b8d23e3deb564c9c9acd8563c91bc844fdabb"},
+        {"path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanPipeline.cpp", "line_start": 1316, "line_end": 1324, "sha256": "d469c73ea853636e78c90884863756a697760b53ae0f9580cb5db5880d54fed1"},
+        {"path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanPipeline.cpp", "line_start": 1327, "line_end": 1373, "sha256": "983c16037e51c85c0fb048cc3ffababdf69dd9c282882841dcc991a04482bd41"},
+        {"path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanPipeline.cpp", "line_start": 1417, "line_end": 1424, "sha256": "9833c2617dedaab083abaf43f5ef9c4fa9e8e17fa622bcf61d9054781addea0d"},
+        {"path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanPipeline.cpp", "line_start": 1507, "line_end": 1549, "sha256": "fae56e1f4f2663983ac6bbb523dd2e096624deac790756ea0fa10fab8aa96c97"}
+      ]
+    },
+    {
+      "id": "cache-002",
+      "summary": "每次 graphics LRU size 测量的 LocalPipelineCache、新建 chunk 和从 bytes 恢复 chunk 同样零 flags。Android remote compile 返回 blob 的本地 cache 显式 flags=0；这是枚举到的平台分支，不表示本机 Linux 执行了它。上述 cache-create flags 与 graphics probe 的 VK_PIPELINE_CREATE_FAIL_ON_PIPELINE_COMPILE_REQUIRED_BIT_EXT、compute descriptor-buffer pipeline flags 是不同字段。",
+      "evidence": [
+        {"path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanPipeline.cpp", "line_start": 2494, "line_end": 2529, "sha256": "bf4258e6f8b274ec328868374c89991092dfe8582d4f67bbbad784730b5b6661"},
+        {"path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanChunkedPipelineCache.cpp", "line_start": 443, "line_end": 471, "sha256": "fcc64e01642b4293c30a97aef094a00579bffcdbab9a4fb59deaa70e5d181199"},
+        {"path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanChunkedPipelineCache.cpp", "line_start": 741, "line_end": 767, "sha256": "833333ff704aa9bb91a61ec17d166f84b2da1c272a2f02facdc8ad9da0f1de64"},
+        {"path": "Engine/Source/Runtime/VulkanRHI/Private/Android/VulkanAndroidPlatform.cpp", "line_start": 1654, "line_end": 1665, "sha256": "bee4c8f018c7909ed27e97913abcd09b5b6541f1e74da21951897e0ae9dc4abe"},
+        {"path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanPipeline.cpp", "line_start": 2356, "line_end": 2418, "sha256": "39ce6615938b680f97791ca332bb411b74417c1878bd2f8bbfc84eb72b65307f"},
+        {"path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanPipeline.cpp", "line_start": 3209, "line_end": 3267, "sha256": "07f37f29c3a6e99022de311ec80d57efd2919bf1012f6dc0dd32c1bf2cdbba9e"}
+      ]
+    },
+    {
+      "id": "cache-003",
+      "summary": "FScopedRWAccessor 构造/析构在同一对象 FRWLock 上取得/释放 read 或 write guard；Get 返回受保护 VkPipelineCache 的引用。Shared 容许多个创建者同时进入，能排斥同一 cache 的 Exclusive replace/merge/save/destroy 临界区；它不拥有 manager/device/layout，也不是 creator 串行化。Global 与 Current 各有自己的 PipelineCacheLock，ComputePipelineLock 与 LayoutMapCS 为独立成员。",
+      "evidence": [
+        {"path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanPipeline.h", "line_start": 550, "line_end": 593, "sha256": "f9ab4d91e8817ac424869fc623875ae00e1f9fb060121d2682254f85c7838433"}
+      ]
+    },
+    {
+      "id": "cache-004",
+      "summary": "真实 compute 构建始终取 GlobalPSOCache Shared，外层保留 shader-module 引用、layout handle 和栈 entry/subgroup。CarlaVulkanShaderDiagnostics 的两次 GetData 在 compute wrapper 之前，仍处于 Shared scope；3330 的创建与3331结果记录也在该 scope 内。候选 wrapper-entry bridge 只会迁移创建 body，不能把这些原线程 queries 或全部 cache 用户纳入队列。",
+      "evidence": [
+        {"path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanPipeline.cpp", "line_start": 3209, "line_end": 3267, "sha256": "07f37f29c3a6e99022de311ec80d57efd2919bf1012f6dc0dd32c1bf2cdbba9e"},
+        {"path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanPipeline.cpp", "line_start": 3301, "line_end": 3349, "sha256": "ef18de958b59f4b3fff967dd6c6c582c75fb791f9deee4cdf6dd04910a8d5383"}
+      ]
+    },
+    {
+      "id": "cache-005",
+      "summary": "非 chunk graphics 按 bIsPrecompileJob 选择 CurrentPrecompilingPSOCache 或 GlobalPSOCache；普通创建取 Shared。size-measure 路径创建私有局部 cache，创建后 GetData，随后取目标 cache Exclusive，merge 局部 cache 并 destroy 它。局部 cache 的顺序使用来自函数内所有权，不是 Global Shared guard；这些 graphics/query/merge/destroy 均不属于候选 compute 队列。",
+      "evidence": [
+        {"path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanPipeline.cpp", "line_start": 2421, "line_end": 2428, "sha256": "6fee661d0b63b67f6c10111caa0fa831ac1edf42912e648acb90dcda50577b99"},
+        {"path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanPipeline.cpp", "line_start": 2494, "line_end": 2529, "sha256": "bf4258e6f8b274ec328868374c89991092dfe8582d4f67bbbad784730b5b6661"},
+        {"path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanPipeline.cpp", "line_start": 2532, "line_end": 2572, "sha256": "6203119a3ebd4e9c2c6eefecd46fded7e152f112a5b3130a7e66efeaff466dbc"}
+      ]
+    },
+    {
+      "id": "cache-006",
+      "summary": "Load 在目标 cache Exclusive 下建立/merge 临时 source 后销毁临时 handle。precompile completion 先可 Save Current，再按 Global Exclusive -> Current Exclusive 的顺序 merge、destroy Current、置 null。SavePSOCache 持 cache Exclusive -> GraphicsPSOLockedCS -> LRUCS 做两次 GetData；VK_INCOMPLETE / OUT_OF_HOST_MEMORY 分支 destroy/recreate cache。manager 析构在各自 Exclusive 下 destroy 两个 cache，但先已 DestroyCache 并删除 layouts，因此这些 cache 锁不能替代 outer owner/teardown admission。",
+      "evidence": [
+        {"path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanPipeline.cpp", "line_start": 1229, "line_end": 1262, "sha256": "7f3839d68407d727cc356e1ce13b8d23e3deb564c9c9acd8563c91bc844fdabb"},
+        {"path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanPipeline.cpp", "line_start": 1471, "line_end": 1505, "sha256": "a56463e3c03528944e803e8511782c7c2bf4a44278b3be963acbb87913d54dd9"},
+        {"path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanPipeline.cpp", "line_start": 1507, "line_end": 1549, "sha256": "fae56e1f4f2663983ac6bbb523dd2e096624deac790756ea0fa10fab8aa96c97"},
+        {"path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanPipeline.cpp", "line_start": 1190, "line_end": 1227, "sha256": "c2e43516309e80dab47f52d7e0e56d06114c7a0886ecab3a2971ff9f0c0370d8"}
+      ]
+    },
+    {
+      "id": "cache-007",
+      "summary": "chunk graphics callback 的 CreateIfPresent 与实际 CreateAndStorePSO 都在 Params.DestPipelineCacheLock ReadOnly 下进入 graphics wrapper；前者在 pipeline flags 加 FAIL_ON_PIPELINE_COMPILE_REQUIRED 并真实尝试创建。Params 只保存 cache handle 值和 lock 引用，不是 lifetime lease。chunk 的 PipelineCacheObjLock Write 保护 InitNewCache、Unload、Load 和 Touch 的 reinstate，CacheStateLock 保护状态；源码明确让多个 PSO 创建依赖 driver 内部同步。",
+      "evidence": [
+        {"path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanPipeline.cpp", "line_start": 2356, "line_end": 2418, "sha256": "39ce6615938b680f97791ca332bb411b74417c1878bd2f8bbfc84eb72b65307f"},
+        {"path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanChunkedPipelineCache.h", "line_start": 25, "line_end": 46, "sha256": "c7c4281c247632ccf36656f914fe3c6a0401ef51baa279867f8ca58f0a2ffff0"},
+        {"path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanChunkedPipelineCache.cpp", "line_start": 443, "line_end": 471, "sha256": "fcc64e01642b4293c30a97aef094a00579bffcdbab9a4fb59deaa70e5d181199"},
+        {"path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanChunkedPipelineCache.cpp", "line_start": 474, "line_end": 495, "sha256": "1c643142a908b8b3fd2e10b0261dcbd91599dac4b8c77b6b4d56f5fbe0cbd009"},
+        {"path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanChunkedPipelineCache.cpp", "line_start": 504, "line_end": 554, "sha256": "17524c06e0fdab1487bfd6353c6f728ccbf8c218482f08101a2d66f255d14bfc"},
+        {"path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanChunkedPipelineCache.cpp", "line_start": 651, "line_end": 690, "sha256": "7e636169beee62c6fcc2bf5f7c14a1c4f62137ba96ade04bd8496a99307b4d57"}
+      ]
+    },
+    {
+      "id": "cache-008",
+      "summary": "chunk 最后一个 PendingAddToCompiles 在 CacheStateLock Write 内触发 SavePSOCacheInternal；无参保存另取 ArchiveMutex，两次 GetData 及写 archive 在下层函数，那里未取得 PipelineCacheObjLock Exclusive。其注释允许 cache 同时增加。ChunkedPipelineCacheLock 只保护 manager map，CreatePSO 放开它后使用 Chunk，并用注释要求 shutdown 时没有 PSO tasks；Shutdown 重置 impl，chunk 析构直接 destroy handle 未在析构体取锁。这是依赖外部 quiescence 的源码事实，未证明实际竞态发生或被排除。",
+      "evidence": [
+        {"path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanChunkedPipelineCache.cpp", "line_start": 562, "line_end": 588, "sha256": "2c6a28062f509a6c9473408459aed9058505aef9f1d7d813e09472faeb3ab40b"},
+        {"path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanChunkedPipelineCache.cpp", "line_start": 741, "line_end": 767, "sha256": "833333ff704aa9bb91a61ec17d166f84b2da1c272a2f02facdc8ad9da0f1de64"},
+        {"path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanChunkedPipelineCache.cpp", "line_start": 834, "line_end": 877, "sha256": "50dd4de525fee3ac88ff0da24a504f25f2512ac52720574f506dda6b2b3ab57c"},
+        {"path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanChunkedPipelineCache.cpp", "line_start": 884, "line_end": 909, "sha256": "32f0456a7ab4b1b0be4452dfe55e14627a00a1a1a0aa62217f6a7d9feb0813da"},
+        {"path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanChunkedPipelineCache.cpp", "line_start": 918, "line_end": 934, "sha256": "7a232b9165813d982f8ac898ca4f5d9737fdf8befab10f5947e6b6582fbf911d"},
+        {"path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanChunkedPipelineCache.cpp", "line_start": 1197, "line_end": 1238, "sha256": "3d008241a67aacf87e1495a661593f986a812d61ffdcb9a7218dbceb73c1e2f0"},
+        {"path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanChunkedPipelineCache.cpp", "line_start": 443, "line_end": 471, "sha256": "fcc64e01642b4293c30a97aef094a00579bffcdbab9a4fb59deaa70e5d181199"}
+      ]
+    },
+    {
+      "id": "cache-009",
+      "summary": "非 shipping graphics wrapper 在 SerializeGraphicsPipelineCreation / SerializeMixedPipelineCreation / SerializeDriverCalls 任一触发时取 GraphicsCreateLock；compute 只在 Mixed 或 DriverCalls 时取同一锁，否则直接调用。diagnostic branch 用 SubmittedCache，可由 SubmitNullPipelineCache 替换为 null，allocator 保留 VULKAN_CPU_ALLOCATOR。GraphicsCacheSnapshot 的两次 GetData 发生在 graphics diagnostic 锁内；这不覆盖 wrapper 外 queries、merge、save、destroy，不能据此满足 externally synchronized cache 的全用户共同排他要求。",
+      "evidence": [
+        {"path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanPipeline.cpp", "line_start": 69, "line_end": 145, "sha256": "692607091ac1f1dc2f7cfb22da0bb8b9f97361fba0124bfa98f0c2236ab6c931"},
+        {"path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanPipeline.cpp", "line_start": 310, "line_end": 332, "sha256": "b6ed2aeab8fd9c0f410a77ff24b2f83d996e3e93d6d85adc02c05bb5e450543f"},
+        {"path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanPipeline.cpp", "line_start": 364, "line_end": 411, "sha256": "80d05b6b2f614dd79767bfc97ebe3b33c09b158ae13b2f3c5284d3ef38137d2f"},
+        {"path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanPipeline.cpp", "line_start": 423, "line_end": 480, "sha256": "ebda5930303bed0b5ce5645b54acd224cba49b7bca60c0d7b2e6603af4b1acb6"}
+      ]
+    },
+    {
+      "id": "cache-010",
+      "summary": "ComputePipelineLock 默认只在 ComputePipelineEntries 的查找/插入/删除时使用，默认创建在 map 锁之外。CarlaVulkanSerializeComputePipelineCreation 使 Write guard 覆盖整个 CreateComputePipelineFromShader 和插入，故候选 synchronous worker 等待会保留该 caller 锁；它仍不覆盖 graphics/merge/query。worker callback 若等待 caller 的该锁、cache Exclusive 或自身 queue，可形成等待环；已读 callback body 未见直接提交 bridge，传递调用及运行配置尚未证明无环。",
+      "evidence": [
+        {"path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanPipeline.cpp", "line_start": 3160, "line_end": 3207, "sha256": "d71530a9d98a97508a582a1a62efb52073db5a8b65e5c2a2ce2c9c2d4ced004a"},
+        {"path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanPipeline.cpp", "line_start": 3359, "line_end": 3367, "sha256": "bc9c865eccc4713cfa61dd7b16cccb544f9ee0d6b5b0d4916b52751d0d6460df"},
+        {"path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanPipeline.cpp", "line_start": 3209, "line_end": 3267, "sha256": "07f37f29c3a6e99022de311ec80d57efd2919bf1012f6dc0dd32c1bf2cdbba9e"}
+      ]
+    },
+    {
+      "id": "cache-011",
+      "summary": "DriverCallLock 是 CarlaDriverSerialization::FDriverCallScope 的独立可选锁；CarlaCacheLifecycle 只在 Merge/GetData 实例化该 scope，Create/Destroy 不取它。compute/graphics wrapper 的 DriverCalls 开关令其取 GraphicsCreateLock，已审 body 没有实例化 FDriverCallScope。EventLock 只包一次 lifecycle 文本记录，并在 API 调用前释放、调用后重新取得；日志连续或 event 序号递增不能证明 driver 调用不重叠。Shipping 的 FDriverCallScope 为空实现。",
+      "evidence": [
+        {"path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanPipeline.cpp", "line_start": 69, "line_end": 145, "sha256": "692607091ac1f1dc2f7cfb22da0bb8b9f97361fba0124bfa98f0c2236ab6c931"},
+        {"path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanPipeline.cpp", "line_start": 867, "line_end": 900, "sha256": "f78d67671f17c5d5422f7b682bded8aba34a43243432016862236649f2b81347"},
+        {"path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanPipeline.cpp", "line_start": 908, "line_end": 948, "sha256": "001e9152f5bfdd088d349d3834e67b886195b15d12cea6945174436096ad7075"},
+        {"path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanPipeline.cpp", "line_start": 310, "line_end": 332, "sha256": "b6ed2aeab8fd9c0f410a77ff24b2f83d996e3e93d6d85adc02c05bb5e450543f"},
+        {"path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanPipeline.cpp", "line_start": 423, "line_end": 480, "sha256": "ebda5930303bed0b5ce5645b54acd224cba49b7bca60c0d7b2e6603af4b1acb6"},
+        {"path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanResources.h", "line_start": 93, "line_end": 119, "sha256": "fe79d2ba5d33cb75a563a5fe1dc6e670cf4fef2d37d7cb8168f26c1b45a838f4"}
+      ]
+    },
+    {
+      "id": "cache-012",
+      "summary": "VULKAN_CPU_ALLOCATOR 的条件是真实宏 VULKAN_CUSTOM_MEMORY_MANAGER_ENABLED：关闭时 nullptr，开启时 GetMemoryAllocator(nullptr) 返回 &GAllocationCallbacks。该宏默认 VULKAN_USE_LLM，后者默认 ENABLE_LOW_LEVEL_MEM_TRACKER && VULKAN_SHOULD_USE_LLM，SHOULD_USE_LLM 默认0，均有 ifndef override。因未审实际编译定义，不能从默认值断言目标 binary 无 allocator callback，也不能用 mock 的 nullptr 代替这项检查。",
+      "evidence": [
+        {"path": "Engine/Source/Runtime/VulkanRHI/Public/VulkanConfiguration.h", "line_start": 22, "line_end": 85, "sha256": "faea99faa0704d4bbb5813f9f16d8476f57742e75889775fa2fde5f0485d681b"},
+        {"path": "Engine/Source/Runtime/VulkanRHI/Public/VulkanConfiguration.h", "line_start": 255, "line_end": 287, "sha256": "564e5b81eedd9d906a4523992eea7d12d51399fc5eeb85f7383e4c4c13d9883b"}
+      ]
+    },
+    {
+      "id": "cache-013",
+      "summary": "custom-memory 分支注册 Alloc/Realloc/Free 和两项 internal notifications，pUserData=null 不表示 callback 不存在；前三者进入 LLM/FMemory 并持 GMemMgrCS 修改全局统计，internal notifications 执行 check。现有 pipeline destructor 将 handle 交 deferred deletion，后者最终 vkDestroyPipeline 继续传 VULKAN_CPU_ALLOCATOR。创建 job 结束不是 allocator 状态寿命终点；GMemMgrCS 只保护该分支内分配账本，不证明 FMemory/logging/LLM 的传递重入安全。",
+      "evidence": [
+        {"path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanMemory.cpp", "line_start": 5165, "line_end": 5251, "sha256": "87413f0d93da1c91acafa1fb76c1cbe58274c7501f8810618b344bb47d01c33e"},
+        {"path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanPipeline.cpp", "line_start": 1104, "line_end": 1129, "sha256": "246638ed05332363603cbfd19ef3e55dab2304fd559dbf9c14c55ba9ca09059d"},
+        {"path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanMemory.cpp", "line_start": 4847, "line_end": 4868, "sha256": "6cb9277c7a6e18c4cb46b54fb3a4597caf7658855ed563a7dccf627d4a807f1a"}
+      ]
+    },
+    {
+      "id": "cache-014",
+      "summary": "validation/debug 与 allocator 独立：VULKAN_HAS_DEBUGGING_ENABLED 取决于 build macros；Linux Development 默认支持 debugging/draw markers，validation CVar/命令行及外部 layers 可改变配置。SetupDebugLayerCallback 在 ActiveDebugLayerExtension 为 DebugUtils 时注册 DebugUtilsCallback，CreateInfo 零初始化使 pUserData=null；vkCreateDebugUtilsMessengerEXT 的 allocator nullptr 只说明 messenger allocation 参数。RHI 创建 instance 后 setup，device 销毁后、instance 销毁前 remove，不能推论 pipeline call 没有 validation callback。",
+      "evidence": [
+        {"path": "Engine/Source/Runtime/VulkanRHI/Public/VulkanConfiguration.h", "line_start": 22, "line_end": 85, "sha256": "faea99faa0704d4bbb5813f9f16d8476f57742e75889775fa2fde5f0485d681b"},
+        {"path": "Engine/Source/Runtime/VulkanRHI/Private/Linux/VulkanLinuxPlatform.h", "line_start": 8, "line_end": 22, "sha256": "a65625261317fb8444c8d67eb8803d912b26c0724ad2e13ab92aa9ee2e818297"},
+        {"path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanLayers.cpp", "line_start": 281, "line_end": 334, "sha256": "9d7f8debbf8fdffebc5ebd9ca353c8d51ac0f5319ea5ba0a7ce7df9ec5d391e5"},
+        {"path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanLayers.cpp", "line_start": 387, "line_end": 450, "sha256": "f48bd14e3d197eeca95b0904284836a4fe401048dbcf0aac1cb4d846fcf6fd14"},
+        {"path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanDebug.cpp", "line_start": 204, "line_end": 236, "sha256": "c15755ad522532e97a935eb8c441412a52d2fdada2955f940a32ee94ada904a6"},
+        {"path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanRHI.cpp", "line_start": 824, "line_end": 826, "sha256": "7bae11ee31e1a0d05a13fb44b37cf291f9566ac1440f5b55709b0e72f32ceaf5"},
+        {"path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanRHI.cpp", "line_start": 641, "line_end": 660, "sha256": "684dcd1987d66560e60374bc45ab1f7df179ee688b37ca6db3594f6bdc12988a"}
+      ]
+    },
+    {
+      "id": "cache-015",
+      "summary": "DebugUtilsCallback 执行 UE_LOG/LowLevelOutputDebugString/ensure；unique-message filtering 默认1，SeenCodes 是 static TStaticArray<TSet>，Contains/Add 周围未见 callback 本地锁。非 shipping 的 CarlaStackTracePattern / bCarlaStackTraceResolved 也有无本地锁的延迟读写，匹配后 DumpStackTraceToLog。若多线程 callback 同时到达这些可变状态，存在条件性并发风险；是否实际重叠、日志 sinks 是否等待 caller/queue 未证明。源码注释称 messenger 在 issuing thread 上运行，不能替代 runtime thread/reentry 证据。",
+      "evidence": [
+        {"path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanDebug.cpp", "line_start": 9, "line_end": 39, "sha256": "28191caaf8f47dad67cf862ddb41bd23bda5b6f7738a788178ba0207791c09e2"},
+        {"path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanDebug.cpp", "line_start": 112, "line_end": 116, "sha256": "f36ef0eecf9c2833cbed0c2033b81ac0abfe5603310721e94ed47fd26fb85875"},
+        {"path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanDebug.cpp", "line_start": 158, "line_end": 202, "sha256": "83348bf98b73d8e50136577d68b1c8d8ab10f2277aa7ad481662e72c71322502"}
+      ]
+    },
+    {
+      "id": "cache-016",
+      "summary": "API dispatch 有条件路径：command wrappers 关闭且 dynamically loaded 时 VulkanRHI 使用 VulkanDynamicAPI 函数；开启时调用前后执行 FWrapLayer，再转发原 cache/info/allocator/result。shipping 的 pipeline-history inline wrappers 直接 create，未含诊断锁。故只审 non-shipping compute wrapper 不能覆盖 shipping、loader/layers 的未知行为；应保留现有 UE dispatch 与所有参数，不另行查找 Vulkan symbol 或绕开回调。",
+      "evidence": [
+        {"path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanCommandWrappers.h", "line_start": 13, "line_end": 42, "sha256": "edf93e9e4e8d8ff6d14b2348d716e3bac3291eb5eb81e21f33ad1da1f219a27c"},
+        {"path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanCommandWrappers.h", "line_start": 773, "line_end": 825, "sha256": "e1294a4bc03c133cd3f7ef828f5d9aaaa6eca790a732e3816dd7339fd9e82b17"},
+        {"path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanPipeline.cpp", "line_start": 817, "line_end": 839, "sha256": "ab39f9d53364ee11d704e9012ac287bf891876baef800f67f95fd29918d47484"}
+      ]
+    },
+    {
+      "id": "cache-017",
+      "summary": "Android-only CreatePSOWithExternalService 的可选 initial GetData 与返回 cache merge 取传入 PipelineLock Write，局部 source 随后 destroy；此路径由 chunk graphics callback 条件调用。它与 Linux 的 compute bridge 候选无执行等价关系，但显示 bounded 枚举内仍有独立 host cache 用户和平台回退，不能声称一个 compute FIFO 是全 UE cache serialization。",
+      "evidence": [
+        {"path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanPipeline.cpp", "line_start": 2310, "line_end": 2354, "sha256": "a894f6d78ff150998558aad5047717ba19c1cb248f7a201a0323bf48a0f69349"},
+        {"path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanPipeline.cpp", "line_start": 2356, "line_end": 2418, "sha256": "39ce6615938b680f97791ca332bb411b74417c1878bd2f8bbfc84eb72b65307f"},
+        {"path": "Engine/Source/Runtime/VulkanRHI/Private/Android/VulkanAndroidPlatform.cpp", "line_start": 1654, "line_end": 1665, "sha256": "bee4c8f018c7909ed27e97913abcd09b5b6541f1e74da21951897e0ae9dc4abe"}
+      ]
+    }
+  ],
+  "unknowns": [
+    {
+      "id": "cache-open-001",
+      "summary": "已读字节的 flags=0 与默认 allocator 宏尚未绑定到实际目标 binary；HEAD 不包括本地修改或编译定义。",
+      "required_evidence": "在另行授权的实现阶段固定实际 UE binary/build provenance、逐文件 hash、编译宏与启用 extensions/layers/命令行/CVars，核对 cache creation flags、真实 allocator 值及 shipping/non-shipping 分支；本轮不编译或启动。"
+    },
+    {
+      "id": "cache-open-002",
+      "summary": "bounded rg 未证明全部 host users 枚举闭合，也未审允许目录之外的插件、第三方 Vulkan headers/spec、loader/driver 或生成配置。",
+      "required_evidence": "按真实 target 配置审调用图及所有取得 cache handle 的路径，核对目标 Vulkan 版本/扩展的 create/merge/query/destroy host synchronization 要求；对目录外组件另定审计权限，不能将无命中当作不存在。"
+    },
+    {
+      "id": "cache-open-003",
+      "summary": "Shared 阻止同 cache Exclusive，但不冻结两个 GetData 之间的内容，也不提供 manager/layout/device admission；chunk shutdown 依赖 no-PSO-tasks 假设。",
+      "required_evidence": "证明 outer create/admission 至结果消费与 fallback 均排除 layout/device/manager teardown，核对 precompile delegates、chunk quiescence、query/save concurrent growth 与 VK_INCOMPLETE 处理；用对应真实集成路径的 CPU gate 验证 stop/drain/join，保留 owner 审计独立结论。"
+    },
+    {
+      "id": "cache-open-004",
+      "summary": "已有 diagnostic locks 非全用户统一排他；将来若某 cache 设置 EXTERNALLY_SYNCHRONIZED，bridge FIFO 或 mixed lock 不能单独补齐。",
+      "required_evidence": "初始 enable gate 确认所有相关 cache 未选择 external-sync flags；若扩展 profile，须逐一证明所有 compute/graphics/probe/merge/query/save/replacement/destroy 使用同一排他政策及完整 lock order，再单独审查，不能静默切换 flags。"
+    },
+    {
+      "id": "cache-open-005",
+      "summary": "DebugUtilsCallback 的 SeenCodes 与诊断延迟状态缺少本地同步；实际 concurrent callback、thread affinity 和 logging/ensure/stack-trace 的传递重入仍未知。",
+      "required_evidence": "固定 callback/layer 配置，审所有 callback 与日志/诊断 sinks 的调用/等待路径，证明不会等待阻塞 caller 的 cache/map/teardown 锁或 worker queue，并解决或排除上述可变 static 的并发访问；未满足时保持该 profile 不可启用，不通过关闭 validation 改变对照输入。"
+    },
+    {
+      "id": "cache-open-006",
+      "summary": "非 null VULKAN_CPU_ALLOCATOR 的真实线程约束、GMemMgrCS 与 FMemory/LLM 传递锁顺序和 eventual-destroy 寿命未证明。",
+      "required_evidence": "初始 bridge 只接受原 allocator 已为 null 的 profile；非 null 保持原同线程路径，另审 allocation/free/notification callback 与 userdata/global state，覆盖 vkDestroyPipeline 和 cache/device teardown，不能用复制 VkAllocationCallbacks 或 pUserData=null 代替寿命证明。"
+    },
+    {
+      "id": "cache-open-007",
+      "summary": "worker hook 尚无真实实现，ComputePipelineLock optional Write 与 Shared cache guard 跨同步等待的 callback lock order 没有集成证据。",
+      "required_evidence": "候选 hook 必须在 non-shipping wrapper entry、取得 GraphicsCreateLock 之前；caller 保留自己的 guards，worker 不重取或释放，递归 submission 禁止排队且不得 callback fallback；补真实锁关系的 deterministic CPU 负测与可用 sanitizer，不能取消既有 1 GiB AS hard limit。"
+    },
+    {
+      "id": "cache-open-008",
+      "summary": "本轮没有实际 Vulkan callback/driver-thread 观测，没有证明换线程修复 TLS/DTV、device loss 或 CARLA 产品行为。",
+      "required_evidence": "先完成源码/owner/cache/callback 和 CPU gates，随后仍需独立 runtime 授权与 maintenance window 下的 disabled/enabled/disabled 对照、cache/binary/env provenance、真实调用线程、无 device loss/host fault、正常退出及 CARLA RPC/tick/RGB/LiDAR/帧对齐/持续运行验收；GPU gate 仍 PAUSED。"
+    }
+  ],
+  "proposals": [
+    {
+      "id": "cache-proposal-001",
+      "summary": "保持候选真实 bridge 默认关闭，仅在匹配审计字节的 non-shipping compute wrapper entry 提供 opt-in hook；初始 profile 要求原 cache creation flags=0、原 allocator=null、既有 mixed-call diagnostic 配置保留，拒绝 null-cache/preload/其它混合干预。caller 在原 scope 持 Global Shared，worker 仅接收原 handle 并执行现有 wrapper 一次；全局、graphics、chunk、merge/query/save/destroy 继续作为 queue 外用户审查。此提案未实施。",
+      "status": "NOT_IMPLEMENTED",
+      "evidence": [
+        {"path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanPipeline.cpp", "line_start": 423, "line_end": 480, "sha256": "ebda5930303bed0b5ce5645b54acd224cba49b7bca60c0d7b2e6603af4b1acb6"},
+        {"path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanPipeline.cpp", "line_start": 1327, "line_end": 1373, "sha256": "983c16037e51c85c0fb048cc3ffababdf69dd9c282882841dcc991a04482bd41"},
+        {"path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanPipeline.cpp", "line_start": 3209, "line_end": 3267, "sha256": "07f37f29c3a6e99022de311ec80d57efd2919bf1012f6dc0dd32c1bf2cdbba9e"}
+      ]
+    },
+    {
+      "id": "cache-proposal-002",
+      "summary": "在 enable gate 单独核对 allocator 与 validation/debug callbacks：null allocator 只排除那组 allocation hooks；实际启用的 DebugUtils/FWrapLayer/logging/ensure/stack-trace 仍需 thread/reentry 与 mutable-static 同步证据。未审 non-null callback profile 在有效 owner admission 下保持原路径，禁止 worker callback 等待 caller guards 或自身队列；不以关闭 validation 或更换 allocator 获得虚假单变量对照。此提案未实施。",
+      "status": "NOT_IMPLEMENTED",
+      "evidence": [
+        {"path": "Engine/Source/Runtime/VulkanRHI/Public/VulkanConfiguration.h", "line_start": 255, "line_end": 287, "sha256": "564e5b81eedd9d906a4523992eea7d12d51399fc5eeb85f7383e4c4c13d9883b"},
+        {"path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanDebug.cpp", "line_start": 158, "line_end": 202, "sha256": "83348bf98b73d8e50136577d68b1c8d8ab10f2277aa7ad481662e72c71322502"},
+        {"path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanDebug.cpp", "line_start": 204, "line_end": 236, "sha256": "c15755ad522532e97a935eb8c441412a52d2fdada2955f940a32ee94ada904a6"}
+      ]
+    },
+    {
+      "id": "cache-proposal-003",
+      "summary": "把 owner admission / stop-drain-join、cache host synchronization、callback reentry 设为三个独立的 implementation gates。owner 保护从 outer layout/module 使用到消费/fallback 的 device generation 与寿命；cache guards 由原线程保持；callback gate 检查阻塞 caller 所持 ComputePipelineLock 和 cache Shared 对 worker 的影响。不得由 cache hash、日志或 CPU mock PASS 推升 engine/runtime acceptance。此提案未实施。",
+      "status": "NOT_IMPLEMENTED",
+      "evidence": [
+        {"path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanPipeline.cpp", "line_start": 1190, "line_end": 1227, "sha256": "c2e43516309e80dab47f52d7e0e56d06114c7a0886ecab3a2971ff9f0c0370d8"},
+        {"path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanPipeline.cpp", "line_start": 3160, "line_end": 3207, "sha256": "d71530a9d98a97508a582a1a62efb52073db5a8b65e5c2a2ce2c9c2d4ced004a"},
+        {"path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanPipeline.h", "line_start": 550, "line_end": 593, "sha256": "f9ab4d91e8817ac424869fc623875ae00e1f9fb060121d2682254f85c7838433"}
+      ]
+    }
+  ],
+  "conclusion": "STATIC_REVIEW_ONLY"
+}
