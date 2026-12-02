@@ -102,6 +102,7 @@ class Admission {
 
 // Hooks are local deterministic test injection points. They cannot change results.
 struct Hooks {
+  std::function<void(const Input&)> after_dispatch_commit;
   std::function<void()> before_final_unlock;
   std::function<void()> on_shutdown_closed;
   std::function<void()> on_workers_joined;

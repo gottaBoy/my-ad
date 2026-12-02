@@ -45,14 +45,23 @@ no invented status or handle. Simulated device loss poisons the owner before the
 worker can enter the already queued second request; it completes that request
 with no driver result.
 
+The protected poison check in `invoke` is the irrevocable execution decision.
+A call committed before poison is already inflight and may enter or finish the
+backend after poison. Its real result and known handle still propagate exactly;
+there are no new execution decisions after poison. A supplementary test gates a
+concurrent caller fallback after this decision, lets the worker report loss,
+rejects uncommitted and queued work, then releases the committed fallback and
+checks its actual nonzero status, non-null handle, caller identity and cleanup.
+The hook waits outside the owner mutex and cannot supply a backend result.
+
 Native validation:
 
 ```text
 python3 -B -m unittest -v tests.test_carla_bridge_cpu_native
 ```
 
-On December 2, 2026, local Linux AArch64 with GCC 13.3.0 passed seven unittest methods,
-including all 17 exact scenarios and their driver/fallback counts. The tests
+On December 2, 2026, local Linux AArch64 with GCC 13.3.0 passed nine unittest
+methods, including all 17 exact scenarios and their driver/fallback counts. The tests
 really compile the implementation; missing implementation is a build failure,
 not a skip. Only missing Linux/GCC, or the optional `readelf` dependency check,
 can skip. All build and run subprocesses use at most two affinity CPUs, a 1 GiB
@@ -63,8 +72,14 @@ CV gates, not sleeps, force publication/completion visibility, spurious wait
 predicate reevaluation, running-deadline ownership retention, queued cancellation,
 outer owner shutdown, final completion access, and FIFO drain before join.
 Additional compiled unit entry points check safe unsupported-input fallback
-versus shutdown, cancellation acknowledgement before fallback, and supplied null
-cache preservation. A separate compiled variant deliberately fails an always-on
+versus shutdown, cancellation acknowledgement before fallback, committed fallback
+crossing poison, and supplied null cache preservation. The cancelled request has
+its own sentinel and destruction ledger, separate from the running request's
+owner. Its root reference is dropped before publication and the observer uses
+only an event-synchronized non-owning admission pointer. Gates check the sentinel
+through final cancellation access, caller consumption/fallback and the outer
+scope, followed by exactly one destruction on that caller.
+A separate compiled variant deliberately fails an always-on
 check under `-DNDEBUG`: exit 2, a failure reason on stderr, and no PASS output.
 These variants add no production scenario or execution option.
 
@@ -72,7 +87,13 @@ The native suite requests each scenario's own `/proc/self/maps` after its test
 threads join through the optional `CARLA_BRIDGE_MOCK_MAPS` environment variable.
 Tests check exact JSON types/fields, actual executable mapping, absent
 GPU/driver dependencies, exclusive/no-follow output creation, and maps output
-failure handling.
+failure handling. Maps output walks absolute paths from `/` and relative paths
+from an open `.` directory, opens every parent with
+`openat(O_DIRECTORY | O_NOFOLLOW)`, retains those directory descriptors through
+the write, and creates the final regular file exclusively with `O_NOFOLLOW`.
+Symlinks in any supplied parent component are rejected, as are `..` components;
+ordinary absolute/relative paths and `.` parent components work. Read, write and
+close failures, including directory descriptor close failures, fail the case.
 
 ThreadSanitizer was built separately with `-fsanitize=thread` using the same
 resource bounds. Its runtime exited 66 before scenario execution:

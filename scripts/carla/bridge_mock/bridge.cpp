@@ -223,10 +223,14 @@ Result Bridge::invoke(const Input& input) {
     if (poisoned_) {
       return {};
     }
-    // This is the irrevocable dispatch decision; shutdown retains all admitted
-    // outer owners while an already running invocation finishes.
+    // This protected decision commits the call as inflight. It may enter or
+    // finish the backend after poison; poison forbids new decisions, not work
+    // already committed. Shutdown retains its admitted outer owners.
   }
   try {
+    if (hooks_.after_dispatch_commit) {
+      hooks_.after_dispatch_commit(input);
+    }
     DriverResult result = backend_(input);
     if (result.status == device_lost ||
         (result.status == success && result.handle == 0)) {

@@ -171,6 +171,62 @@ class BridgeCpuNativeTest(unittest.TestCase):
         self.assertEqual("untouched", existing.read_text())
         self.assertTrue(symlink.is_symlink())
 
+    def test_maps_refuses_symlinked_parent_and_intermediate_components(self):
+        directory = self.directory / "parent-components"
+        real = directory / "real"
+        (real / "nested").mkdir(parents=True)
+        (directory / "parent-alias").symlink_to(real, target_is_directory=True)
+        (directory / "outer").mkdir()
+        (directory / "outer/middle-alias").symlink_to(
+            real, target_is_directory=True)
+        for absolute in (False, True):
+            for index, (parent, target_parent) in enumerate((
+                ("parent-alias", real),
+                ("parent-alias/nested", real / "nested"),
+                ("outer/middle-alias/nested", real / "nested"),
+            )):
+                with self.subTest(absolute=absolute, parent=parent):
+                    name = f"{absolute}-{index}.maps"
+                    relative = Path(parent) / name
+                    maps = directory / relative if absolute else relative
+                    result = native_command(
+                        [str(self.binary), "snapshot-move"],
+                        maps_path=maps, cwd=directory,
+                    )
+                    self.assertEqual(2, result.returncode)
+                    self.assertEqual("", result.stdout)
+                    self.assertIn("maps output parent", result.stderr)
+                    self.assertNotIn("PASS", result.stderr)
+                    self.assertFalse((target_parent / name).exists())
+
+    def test_maps_relative_directories_work_and_parent_traversal_is_rejected(self):
+        directory = self.directory / "relative-components"
+        (directory / "nested").mkdir(parents=True)
+        for path in ("nested/relative.maps", "./nested/dot.maps"):
+            with self.subTest(path=path):
+                result = native_command(
+                    [str(self.binary), "snapshot-move"],
+                    maps_path=path, cwd=directory,
+                )
+                self.assertEqual(0, result.returncode, result.stderr)
+                self.assertEqual("", result.stderr)
+                self.assertIn(str(self.binary), (directory / path).read_text())
+        for absolute in (False, True):
+            with self.subTest(traversal_absolute=absolute):
+                name = f"escape-{absolute}.maps"
+                path = Path("nested") / ".." / name
+                if absolute:
+                    path = directory / path
+                result = native_command(
+                    [str(self.binary), "snapshot-move"],
+                    maps_path=path, cwd=directory,
+                )
+                self.assertEqual(2, result.returncode)
+                self.assertEqual("", result.stdout)
+                self.assertIn("maps output path forbids parent traversal",
+                              result.stderr)
+                self.assertFalse((directory / name).exists())
+
     def test_maps_write_failure_fails_scenario(self):
         maps = self.directory / "too-small.maps"
         environment = {
@@ -199,7 +255,7 @@ class BridgeCpuNativeTest(unittest.TestCase):
         self.assertIn("forced always-on assertion failure", result.stderr)
         self.assertNotIn("PASS", result.stderr)
 
-    def test_supplementary_fallback_shutdown_cancel_ack_and_null_cache(self):
+    def test_supplementary_request_lifetime_dispatch_commit_and_null_cache(self):
         binary = self.build("supplementary_units", ["-DBRIDGE_MOCK_UNIT_TESTS"])
         result = native_command([str(binary)])
         self.assertEqual(0, result.returncode, result.stderr)

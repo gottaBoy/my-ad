@@ -107,6 +107,22 @@ struct Resources {
   const std::uint64_t layout = 104;
 };
 
+struct RequestLedger {
+  std::atomic<int> destroyed{0};
+  std::thread::id destroy_thread;
+};
+
+struct RequestOwners {
+  RequestOwners(std::shared_ptr<Resources> resources, RequestLedger& ledger)
+      : resources(std::move(resources)), ledger(ledger) {}
+  ~RequestOwners() {
+    ledger.destroy_thread = std::this_thread::get_id();
+    ++ledger.destroyed;
+  }
+  std::shared_ptr<Resources> resources;
+  RequestLedger& ledger;
+};
+
 thread_local bool caller_fallback = false;
 
 struct Seen {
@@ -715,25 +731,39 @@ Counts joined_shutdown() {
 [[maybe_unused]] void cancellation_acknowledgement_unit() {
   Gate backend;
   Gate final_cancel_access;
+  Gate outer_scope;
   Hooks hooks;
   std::atomic<std::size_t> completions{0};
   hooks.before_final_unlock = [&] {
     if (completions++ == 0) final_cancel_access.enter();
   };
   Fixture f(hooks);
+  RequestLedger cancelled_ledger;
+  std::weak_ptr<RequestOwners> cancelled_request;
   f.fake.before = [&](std::size_t index, const Input&) {
-    if (index == 0) backend.enter();
+    if (index == 0) {
+      backend.enter();
+    } else {
+      check(!cancelled_request.expired() && cancelled_ledger.destroyed == 0,
+            "cancelled request owners did not survive caller fallback");
+    }
   };
   auto first_admission = f.admit();
   Ticket first = f.submit(first_admission);
   backend.wait();
   Event ready;
   Ticket observed;
-  Admission second_admission;
+  const Admission* observed_admission = nullptr;
+  std::thread::id caller_id;
   std::atomic<bool> consumed{false};
   Thread caller([&] {
-    auto admission = f.admit();
-    second_admission = admission;
+    caller_id = std::this_thread::get_id();
+    auto owners = std::make_shared<RequestOwners>(f.resources, cancelled_ledger);
+    cancelled_request = owners;
+    auto admission = f.bridge.admit(f.bridge.generation(), owners);
+    check(static_cast<bool>(admission), "cancelled request admission rejected");
+    owners.reset();
+    observed_admission = &admission;
     Ticket second = f.submit(admission);
     observed = second;
     ready.set();
@@ -741,6 +771,8 @@ Counts joined_shutdown() {
     consumed = true;
     f.fake.take(f.fallback(admission), Outcome::Completed,
                 DriverResult{success, 1001});
+    no_result(f.fallback(admission), Outcome::Rejected);
+    outer_scope.enter();
   });
   ready.wait();
   observed.wait_for_predicate_checks(1);
@@ -749,20 +781,95 @@ Counts joined_shutdown() {
   });
   final_cancel_access.wait();
   f.resources.reset();
-  check(!consumed && f.destroyed == 0,
+  check(!consumed && !cancelled_request.expired() &&
+            cancelled_request.use_count() == 1 && cancelled_ledger.destroyed == 0,
         "cancellation consumed before final acknowledgement unlock");
-  no_result(f.fallback(second_admission), Outcome::Rejected);
+  no_result(f.fallback(*observed_admission), Outcome::Rejected);
   final_cancel_access.open();
   canceller.join();
+  outer_scope.wait();
+  check(consumed && !cancelled_request.expired() &&
+            cancelled_request.use_count() == 1 && cancelled_ledger.destroyed == 0,
+        "cancelled request owners escaped caller outer scope");
+  outer_scope.open();
   caller.join();
+  check(cancelled_request.expired() && cancelled_ledger.destroyed == 1 &&
+            cancelled_ledger.destroy_thread == caller_id,
+        "cancelled request owners were not destroyed exactly once on caller");
   backend.open();
   f.take_default(first);
-  first_admission = {};
-  // Hold resources through join even after the test intentionally drops root.
-  f.release_after_join(second_admission);
+  f.release_after_join(first_admission);
+  Counts counts = f.finish();
+  check(counts.driver == 2 && counts.fallback == 1 && f.fake.cleanups == 2,
+        "cancellation acknowledgement permitted duplicate backend entry");
+}
+
+[[maybe_unused]] void committed_fallback_crosses_poison_unit() {
+  Gate loss_backend;
+  Gate committed_fallback;
+  Gate outer_scope;
+  Hooks hooks;
+  hooks.after_dispatch_commit = [&](const Input& input) {
+    if (std::strcmp(input.name, "committed_fallback") == 0) {
+      committed_fallback.enter();
+    }
+  };
+  Fixture f(hooks);
+  f.fake.replies = {{device_lost, 1700}, {17, 1701}};
+  f.fake.before = [&](std::size_t index, const Input&) {
+    if (index == 0) loss_backend.enter();
+  };
+  auto loss_admission = f.admit();
+  auto queued_admission = f.admit();
+  auto future_admission = f.admit();
+  Ticket loss = f.submit(loss_admission);
+  loss_backend.wait();
+  Ticket queued = f.submit(queued_admission);
+  std::thread::id caller_id;
+  Thread caller([&] {
+    caller_id = std::this_thread::get_id();
+    auto admission = f.admit();
+    Input input;
+    input.name = "committed_fallback";
+    input.specialization = &f;
+    Submission declined = f.bridge.submit(admission, input);
+    check(declined.outcome == Outcome::Declined && !declined.ticket.accepted(),
+          "committed fallback did not start from a safe decline");
+    f.fake.take(f.fallback(admission, input), Outcome::Completed,
+                DriverResult{17, 1701});
+    no_result(f.fallback(admission, input), Outcome::Rejected);
+    outer_scope.enter();
+  });
+  committed_fallback.wait();
+  loss_backend.open();
+  f.fake.take(loss.consume(), Outcome::Completed, DriverResult{device_lost, 1700});
+  check(f.bridge.poisoned(), "crossing test did not observe poison");
+  no_result(queued.consume(), Outcome::Rejected);
+  check(!f.bridge.admit(f.bridge.generation(), f.resources),
+        "poison accepted new outer admission");
+  Submission future = f.bridge.submit(future_admission, Input{});
+  check(future.outcome == Outcome::Rejected && !future.ticket.accepted(),
+        "poison accepted an uncommitted execution decision");
+  no_result(f.fallback(future_admission), Outcome::Rejected);
+  check(f.fake.calls == 1 && f.fake.fallbacks == 0,
+        "queued or uncommitted work entered backend after poison");
+  committed_fallback.open();
+  outer_scope.wait();
+  check(f.fake.calls == 2 && f.fake.fallbacks == 1 &&
+            f.fake.seen[1].name == "committed_fallback" &&
+            f.fake.seen[1].thread == caller_id &&
+            f.fake.seen[1].thread != f.bridge.worker_id() &&
+            f.fake.cleanups == 2 && f.fake.live_handles.empty(),
+        "committed fallback lost its real result, handle, or caller identity");
+  no_result(f.fallback(future_admission), Outcome::Rejected);
+  loss_admission = {};
+  queued_admission = {};
+  future_admission = {};
+  outer_scope.open();
+  caller.join();
   Counts counts = f.finish();
   check(counts.driver == 2 && counts.fallback == 1,
-        "cancellation acknowledgement permitted duplicate backend entry");
+        "committed fallback crossing poison changed exact backend counts");
 }
 
 [[maybe_unused]] void null_cache_unit() {
@@ -812,10 +919,40 @@ const std::map<std::string, Counts> cases = {
 }
 
 [[maybe_unused]] void write_maps() {
-  const char* path = std::getenv("CARLA_BRIDGE_MOCK_MAPS");
-  if (!path) return;
-  int output = ::open(path, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC,
-                      S_IRUSR | S_IWUSR);
+  const char* configured_path = std::getenv("CARLA_BRIDGE_MOCK_MAPS");
+  if (!configured_path) return;
+  std::string path(configured_path);
+  check(!path.empty() && path.back() != '/',
+        "maps output path must name a file");
+  std::vector<std::string> components;
+  for (std::size_t start = 0; start < path.size();) {
+    std::size_t end = path.find('/', start);
+    if (end == std::string::npos) end = path.size();
+    if (end != start) {
+      std::string component = path.substr(start, end - start);
+      check(component != "..", "maps output path forbids parent traversal");
+      components.push_back(std::move(component));
+    }
+    start = end + 1;
+  }
+  check(!components.empty() && components.back() != ".",
+        "maps output path must name a file");
+  std::vector<int> directories;
+  int parent = ::open(path.front() == '/' ? "/" : ".",
+                      O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+  check(parent >= 0, "cannot open maps output anchor directory");
+  directories.push_back(parent);
+  for (std::size_t index = 0; index + 1 < components.size(); ++index) {
+    int directory = ::openat(parent, components[index].c_str(),
+                             O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+    check(directory >= 0,
+          "cannot open maps output parent without following symlinks");
+    directories.push_back(directory);
+    parent = directory;
+  }
+  int output = ::openat(parent, components.back().c_str(),
+                        O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC,
+                        S_IRUSR | S_IWUSR);
   check(output >= 0, "cannot exclusively create maps output");
   struct stat metadata {};
   if (::fstat(output, &metadata) != 0 || !S_ISREG(metadata.st_mode)) {
@@ -846,6 +983,10 @@ const std::map<std::string, Counts> cases = {
   }
   if (::close(source) != 0) ok = false;
   if (::close(output) != 0) ok = false;
+  for (auto directory = directories.rbegin(); directory != directories.rend();
+       ++directory) {
+    if (::close(*directory) != 0) ok = false;
+  }
   check(ok, "maps output read/write/close failed");
 }
 }  // namespace
@@ -860,6 +1001,7 @@ int main(int argc, char** argv) {
     static_cast<void>(argv);
     unsupported_fallback_shutdown_unit();
     cancellation_acknowledgement_unit();
+    committed_fallback_crosses_poison_unit();
     null_cache_unit();
     return 0;
 #else
