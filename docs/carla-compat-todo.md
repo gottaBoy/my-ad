@@ -29,7 +29,7 @@
 | bridge CPU mock 实现 | CPU_MOCK_PASS | 已实现并完成 17 场景与补充测试；真实 UE/Vulkan bridge 未实现，不代表驱动修复 |
 | GPU 受控 A/B/A 复测 S5 | PAUSED | 另行安排可中断设备/维护窗口；保留真实 UE 退出、device loss 和宿主 Xid |
 | CARLA 完整产品验收 S6 | NOT_ACCEPTED | world、同步 tick、RGB/LiDAR、帧对齐、持续运行、正常退出分别通过 |
-| 上一阶段推送已验证提交 | PUSHED | 已推送至 `a748613`，包含历史 CPU 与 pool 对照；本轮 mock 实现与实测见末节 |
+| 上一阶段推送已验证提交 | PUSHED | 已推送至 `22016c6`，包含历史 CPU、pool 与 bridge CPU mock；后续只读接入审计见末节 |
 
 ## 下一阶段：历史镜像 CPU 对照
 
@@ -295,8 +295,9 @@ carla_runtime_accepted: false
 检查为 `VERIFIED`。没有安装或执行 Craft、改驱动或启动 GPU。
 本轮代码与记录在全部验证后按用户授权统一提交、推送。
 
-仍开放：线程创建/allocator 失败注入，bridge ownership/queue CPU mock，
-完整驱动及 UE 上下文的因果定位。真实 bridge 尚未实现，GPU 复测继续暂停，
+pool 阶段结束时开放的 bridge ownership/queue CPU mock 已由下一节完成。
+仍开放 TLS pool 的线程创建/allocator 失败注入，以及完整驱动和 UE 上下文
+的因果定位。真实 bridge 尚未实现，GPU 复测继续暂停，
 不能将 CPU fixture 通过升级为 CARLA 验收。
 
 ## 下一阶段：Bridge 纯 CPU Mock
@@ -393,3 +394,22 @@ Craft manifest: VERIFIED
 ThreadSanitizer 仍不可用，不计通过；目录 close 失败未单独注入，
 未证明全部线程交错。真实 UE/Vulkan bridge 仍为设计，未改引擎或驱动，
 没有启动 Docker、CARLA、UE、Craft、Vulkan 或 GPU。
+
+## 下一阶段：真实 UE 接入前提审计
+
+用户要求“列出待办项，继续”。本阶段采用
+[只读源码审计契约](carla-bridge-source-audit-contract.md)，按以下顺序推进：
+
+| 顺序 | 剩余待办 | 状态与验收 |
+| --- | --- | --- |
+| 1 | owner/teardown 的真实 admission、stop、join 边界 | DISPATCH_PENDING：追踪 manager/device/module/layout 的实际调用和销毁 |
+| 2 | cache 全部使用方、flags、锁和 callback 前提 | DISPATCH_PENDING：compute/graphics/merge/query/destroy 与重入约束 |
+| 3 | 独立的源码证据校验器 | DISPATCH_PENDING：逐文件和行区间 hash、严格 JSON、路径/漂移负测 |
+| 4 | sanitizer 与缺失 CPU fault injection | OPEN：TSan 不能启动不计通过，不默默放宽限额 |
+| 5 | 默认关闭的真实 bridge 接入提案 | OPEN：受 1/2 的真实 owner/cache/callback 证据约束；未修改引擎 |
+| 6 | GPU 受控 A/B/A 与故障根因判别 | PAUSED：本阶段不执行 |
+| 7 | CARLA RPC、tick、RGB/LiDAR、帧对齐与持续运行验收 | NOT_ACCEPTED：不可由 CPU/静态结果替代 |
+
+前两项以只读真实源码报告交付，第三项只确认报告引用的字节是否与本地文件
+一致，不自动证明推理正确、线程安全或原故障已修复。计划提交后再从 `main`
+建立独立 agent 工作树；已有 CPU mock 代码与证据保持可重放。
