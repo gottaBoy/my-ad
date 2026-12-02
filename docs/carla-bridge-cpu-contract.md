@@ -72,9 +72,15 @@ owner admission 覆盖提交、执行和消费；generation 与 poisoned 状态�
 - `generation-poison` 在返回模拟 device loss 的任务后方预先排队另一项。
   poison 后该项必须终止且不进入 backend，总计仍只有一次 backend 调用。
   此后 disabled/unsupported 路径也不能绕过 poison 再 fallback。
+  “禁止新调用”的决定点是在 owner mutex 下检查并不可撤销地转入执行；
+  poison 后不得再作出这样的决定。已在 poison 前跨过该决定点的调用属于
+  in-flight，可能稍后进入或离开 backend，必须继续保留资源并传播真实结果，
+  不能假装取消成功。另用确定性 gate 测试并发 fallback 的这个边界。
 - worker 在完成锁内写入终态、通知；释放该锁是它最后一次访问 job 内容。
   取消确认采用同等所有权约束。通过外部 lifetime gate 检查最终 worker
   访问结束前，调用方不能返回并销毁资源；不在队列锁内取得完成锁。
+  取消场景的资源检查使用每请求独立的 sentinel，不让其它运行任务、
+  根 shared_ptr 或多余的 admission 副本掩盖被取消请求自身的寿命。
 - 用 fake owner ledger 核对真实 mock 状态码及 handle：包括 error/非空
   handle 交给既有 owner 清理且恰好一次，success/null 为 invariant-fatal，
   Declined/Fatal/unknown 不得夹带猜测的 backend result。
@@ -119,7 +125,8 @@ hard limit，不设置同 UID 累计的宿主 `RLIMIT_NPROC`。
 
 maps 通过测试程序自身的可选环境变量 `CARLA_BRIDGE_MOCK_MAPS` 指定输出，
 程序在退出前、线程已 join 后采样 `/proc/self/maps`。仅允许新建普通输出文件，
-不能覆盖已有文件或跟随符号链接；失败则整个场景失败。
+不能覆盖已有文件或跟随符号链接，包括输出父目录的任何分量；
+逐层以目录 fd 与 no-follow 标志定位再创建末端文件，失败则整个场景失败。
 独立校验记录实际可执行文件身份及映射，无需声称是系统级 sandbox。
 
 成功总状态为 `BRIDGE_CPU_MOCK_PASS`，且保留上述四个 false 的产品边界字段。

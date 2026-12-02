@@ -64,6 +64,9 @@ docs/                      # 方案和验证文档
 已完成 9/9；它没有加载 NVIDIA 或复现原故障，不代表 CARLA 修复。
 进一步的[线程池与模块装卸对照](docs/carla-tls-pool-results-20261202.md)
 也已在宿主与历史镜像各完成 9/9，原故障仍未复现。
+独立的[bridge CPU mock](docs/carla-bridge-cpu-results-20261202.md)
+已完成 17 场景与资源生命周期负测；`make carla-bridge-cpu` 可重放。
+它使用 fake backend，没有接入真实 UE/Vulkan，也不代表 CARLA 修复。
 CARLA 历史构建和诊断仍保存在 [`docs/carla-dgx-audit.md`](docs/carla-dgx-audit.md)，
 不作为 Waymax 的前置条件。sensing、localization、perception、fusion、
 planning、control 的其它学习路线见

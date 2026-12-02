@@ -5,6 +5,11 @@ Status: **DESIGN ONLY; no bridge implemented or run**.
 This change is documentation and CPU-only static tests. It makes no CARLA, UE,
 Vulkan, NVIDIA, Docker GPU, or Craft execution claim.
 
+Follow-up on 2026-12-02: a standalone portable
+[CPU ownership/queue mock](carla-bridge-cpu-results-20261202.md) now implements
+and tests the modeled lifecycle. It uses a fake backend and does not implement
+the actual UE/Vulkan bridge described here; runtime gates remain unchanged.
+
 ## Evidence And Scope
 
 Read with `carla-vulkan-bridge-rea-20261107.md`. A dedicated same-process thread

@@ -112,3 +112,9 @@ bridge implementation. The real integration test compiles and runs the
 separately delivered sources when available. Before delivery it explicitly
 skips with `NOT_RUN: reviewed native sources absent: bridge.h, bridge.cpp, probe.cpp`.
 A skip establishes no native acceptance.
+
+The [final main-workspace record](carla-bridge-cpu-results-20261202.md) includes
+the delivered native implementation, review fixes and a real 17-case pass.
+The runner's 34 tests, including native integration, passed without skips in
+that workspace. `make carla-bridge-cpu` runs the fixture and
+`make test-carla-bridge-cpu` runs both native and runner suites.

@@ -26,10 +26,10 @@
 | 历史容器 CPU 对照 S3b | FIXTURE_PASS | 已完成精确原镜像内 9/9；实际依赖与快照一致；未复现 CARLA/NVIDIA 故障 |
 | 局部装载适配提案 S4 | NOT_IMPLEMENTED | 单变量结果支持的默认关闭提案；不得把 preload 单次推进写成修复 |
 | 专用线程 bridge | DESIGN_ONLY | 先解决 owner admission / join 接入、cache 同步、callback 与参数快照问题 |
-| bridge CPU mock 实现 | NOT_IMPLEMENTED | 真实 GPU API 之外验证 once-only、取消竞争、深拷贝、停机和结果传播；不代表驱动修复 |
+| bridge CPU mock 实现 | CPU_MOCK_PASS | 已实现并完成 17 场景与补充测试；真实 UE/Vulkan bridge 未实现，不代表驱动修复 |
 | GPU 受控 A/B/A 复测 S5 | PAUSED | 另行安排可中断设备/维护窗口；保留真实 UE 退出、device loss 和宿主 Xid |
 | CARLA 完整产品验收 S6 | NOT_ACCEPTED | world、同步 tick、RGB/LiDAR、帧对齐、持续运行、正常退出分别通过 |
-| 上一阶段推送已验证提交 | PUSHED | 已推送至 `97d3cec`，包含历史 CPU 对照 `715b71c` 和本轮 pool 计划；后续实现与实测见末节 |
+| 上一阶段推送已验证提交 | PUSHED | 已推送至 `a748613`，包含历史 CPU 与 pool 对照；本轮 mock 实现与实测见末节 |
 
 ## 下一阶段：历史镜像 CPU 对照
 
@@ -210,9 +210,11 @@ CPU/静态/Interchange fixture 检查；它本身不启动 Docker 容器。
 - [受限任务说明与 manifest validator](carla-craft-review-brief.md)
 - [历史 CPU TLS 实测](carla-tls-cpu-results-20261201.md)
 - [线程池与模块代际实测](carla-tls-pool-results-20261202.md)
+- [Bridge CPU mock 实验与学习记录](carla-bridge-cpu-results-20261202.md)
 
-模块/线程池扩展已完成，见下节。当前可继续独立验证 bridge
-ownership/queue mock；尚无证据支持改动 UE 的真实驱动调用路径。
+模块/线程池扩展与 bridge ownership/queue CPU mock 已完成，见后文。
+真实 UE owner/teardown 接入和驱动根因仍开放；
+尚无证据支持改动 UE 的真实驱动调用路径。
 不得把 S3b fixture 通过升级为 GPU 或 CARLA 通过。
 
 ## 下一阶段：线程池与模块代际
@@ -301,15 +303,17 @@ carla_runtime_accepted: false
 
 用户要求继续，按[固定实施契约](carla-bridge-cpu-contract.md)分配原生实现、
 runner/校验、独立审查。工作树从已提交计划建立，GPU 暂停保持不变。
+场景解释、文件用途和审查过程见
+[实验与学习记录](carla-bridge-cpu-results-20261202.md)，已完成本轮 CPU mock 验收。
 
 | 待办 | 状态 | 可验收结果 |
 | --- | --- | --- |
-| C++ owner admission 与有界队列 | IN_PROGRESS | 原生 agent 已接收任务；补充 outer admission 覆盖同步 fallback |
-| 17 个确定性场景 | IN_PROGRESS | 保持固定命令/计数；补已排队任务 poison、最终访问和 handle ledger 验证 |
-| 有界 runner 与独立检查 | RUNNER_UNIT_PASS | `c7782f5`、`6dc75b3`；审查缺陷已修复，主工作区 33 项通过、1 项原生 integration 明确 NOT_RUN |
+| C++ owner admission 与有界队列 | CPU_MOCK_PASS | `7588eb3`、`f4a1c5a`；修复 maps 父目录 symlink，补独立取消请求寿命与 dispatch 决定点测试 |
+| 17 个确定性场景 | CPU_MOCK_PASS | 最终主工作区 17/17，23 次 fake backend/其中 5 次 fallback，所有进程 exit 0 |
+| 有界 runner 与独立检查 | PASS | `c7782f5`、`6dc75b3`；主工作区 runner 34 项通过，真实 integration 不再 skip |
 | 独立契约审查 | REVIEWED | 只读审查返回；已澄清 admission、fallback、poison、最后访问与断言要求 |
-| 独立审查与主工作区实测 | PENDING | 修复具体问题后再做真实 CPU 运行与组合回归 |
-| 记录、提交、推送 | PENDING | 区分 mock 通过和真实 UE/Vulkan bridge 尚未实现 |
+| 独立审查与主工作区实测 | DONE | 审查发现已修复；统一兼容测试 243 项、Waymax 44 项全部通过，无 skip |
+| 实验与学习记录 | DONE | 新旧 run 分开保留，记录源码/hash/限额/负测/剩余限制；本轮完成后按授权提交推送 |
 
 首次只读审查发现的是契约歧义和测试缺口，尚非已证实的实现 bug。
 已将[补充要求](carla-bridge-cpu-contract.md#独立审查补充)发给两个实现
@@ -336,3 +340,56 @@ runner agent 局部转换为校验失败，补完整失败状态/阶段及 CLI e
 新增负测验证超大 major/minor、符号链接循环均落为完整 `FAIL`，
 保留 case、阶段、错误和原始产物，CLI exit 2；不再留下 `RUNNING`。
 `git diff --check` 通过。真实 17 场景和 ThreadSanitizer 仍未运行。
+
+随后原生 agent 交付 `3c16123`，主线以 `7588eb3` 合并。其有界真实原生
+测试 7 项通过，覆盖 17 个固定场景和补充编译测试。agent 另行构建的
+ThreadSanitizer 在 1 GiB AS hard limit 下启动失败、exit 66，未运行场景，
+不能计作 sanitizer 通过，也没有放宽普通资源边界。
+
+主工作区首次真实运行：
+
+```text
+command: python3 -B scripts/carla/run_bridge_cpu_mock.py
+run: artifacts/carla-bridge-cpu/bridge-cpu-20261202T125420Z-vc739yzg
+code: 7588eb3
+status: BRIDGE_CPU_MOCK_PASS
+native_integration: PASS
+cases: 17/17
+engine_integration / gpu_runtime_tested / carla_runtime_accepted / fault_reproduced: false
+```
+
+该次记录证明 mock 入口实际跑通，不替代独立并发代码审查。
+统一入口已加入两个 mock 测试模块，并新增 `make carla-bridge-cpu` 与
+`make test-carla-bridge-cpu`，待审查完成后运行组合回归。
+
+独立原生/集成审查共 41 项测试通过，含真实 17 场景和 runner 修复回归。
+未发现已证实的锁逆序、重复执行、UAF 或已知 handle 丢失，但发现 maps
+输出的父目录 symlink 可被跟随；已要求原生 agent 用逐层目录 fd/no-follow
+定位并补拒绝测试。另补独立的取消请求资源 sentinel，避免其它 owner 引用
+掩盖寿命测试；文档和外部 gate 明确 poison 前已提交执行的 in-flight
+调用可继续，poison 后不能再作出新执行决定。修复与补证前未推送。
+
+### 最终修复与回归
+
+原生 agent 后续交付 `f41cf44`，主线以 `f4a1c5a` 合并。主工作区审查确认
+maps 逐层打开父目录且不跟随链接，保持目录 fd 至写入结束；六类父级/
+中间级链接被拒绝，普通绝对/相对路径可用，`..` 路径明确拒绝。
+取消请求使用独立 sentinel，去除掩盖它的 owner 根引用；补充 gate
+证明 poison 前的 in-flight fallback 保留真实结果，之后不接受新决定。
+
+```text
+command: make carla-bridge-cpu
+code: f4a1c5a
+run: artifacts/carla-bridge-cpu/bridge-cpu-20261202T131427Z-t083kyqd
+status: BRIDGE_CPU_MOCK_PASS
+cases: 17/17，全部 exit 0
+fake backend calls: 23，其中 caller fallback 5
+make test-carla-compat: 243 tests，通过，无 skip
+make test-waymax: 44 tests，通过，无 skip
+Craft manifest: VERIFIED
+```
+
+详情和输入/产物 hash 见[最终实验记录](carla-bridge-cpu-results-20261202.md)。
+ThreadSanitizer 仍不可用，不计通过；目录 close 失败未单独注入，
+未证明全部线程交错。真实 UE/Vulkan bridge 仍为设计，未改引擎或驱动，
+没有启动 Docker、CARLA、UE、Craft、Vulkan 或 GPU。
