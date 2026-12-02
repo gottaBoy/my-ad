@@ -1,0 +1,940 @@
+{
+  "schema_version": 1,
+  "audit_kind": "owner-lifecycle",
+  "scope": {
+    "read_only": true,
+    "engine_integration": false,
+    "gpu_runtime_tested": false,
+    "carla_runtime_accepted": false,
+    "fault_reproduced": false
+  },
+  "source_files": [
+    {
+      "path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanRHI.cpp",
+      "bytes": 88265,
+      "sha256": "4f8725d209b81d479d8d8e60e2655710f3e6afb6f7ca840c414bac8f9a5474fd"
+    },
+    {
+      "path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanDevice.cpp",
+      "bytes": 64358,
+      "sha256": "1e5fd5522e7ba12eeeac6ad5ea7a13bbe25859756701927a0102e2e0a2eaf3b7"
+    },
+    {
+      "path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanDevice.h",
+      "bytes": 17895,
+      "sha256": "5583d145d9d677d98b3b244f88cc03d019afd81dccb9f1594dd0c9ed5eff7bc1"
+    },
+    {
+      "path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanPipeline.cpp",
+      "bytes": 139283,
+      "sha256": "63500c0b2c096ba808cce1de0ca527cb4510b5e81b962b87762bcc58b0570952"
+    },
+    {
+      "path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanPipeline.h",
+      "bytes": 22959,
+      "sha256": "b522f53f92ac8d858958f34f9a3fb3a52c4900a6a2a1a7629c072a83f184d593"
+    },
+    {
+      "path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanResources.h",
+      "bytes": 41105,
+      "sha256": "0656ea5a4a74717bd1f20996e540cc04aad56ab443d3ea3e193dbf88823c65d9"
+    },
+    {
+      "path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanShaders.cpp",
+      "bytes": 31490,
+      "sha256": "0f6b4c9e84775266a6a88768ee88936b37c13b674892465a308ec4d944a3fd01"
+    },
+    {
+      "path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanDescriptorSets.h",
+      "bytes": 32238,
+      "sha256": "3ec5ab67ba71ad49f70402549a716b9bfc5deea8cef4edfdaa2bd7a0f947c51d"
+    },
+    {
+      "path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanDescriptorSets.cpp",
+      "bytes": 47250,
+      "sha256": "fd8d36b97c0e697531359a691b850fc9c4e5f77330cae0dce55f3df1c938cd8c"
+    },
+    {
+      "path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanMemory.cpp",
+      "bytes": 192128,
+      "sha256": "bf985e30f46377d8693f49aabf1fe82ba6f95f24bcd4c5428e143f47fd7d93a9"
+    },
+    {
+      "path": "Engine/Source/Runtime/RHI/Private/DynamicRHI.cpp",
+      "bytes": 34272,
+      "sha256": "bbae01d79f0474b1eac43b7164b94b8c062e19b9492c1305263b59d1850a5b5f"
+    },
+    {
+      "path": "Engine/Source/Runtime/RHI/Public/DynamicRHI.h",
+      "bytes": 67725,
+      "sha256": "9e47fb56ce09392c6de43059439f90396bd912f994fb7af342c0d95f7bf1d2a9"
+    },
+    {
+      "path": "Engine/Source/Runtime/RHI/Private/PipelineStateCache.cpp",
+      "bytes": 149906,
+      "sha256": "c79572ec0223dfb780426217bb879a02783deec8b7b4578c16a8997e19a8e5a3"
+    },
+    {
+      "path": "Engine/Source/Runtime/RHI/Public/RHIResources.h",
+      "bytes": 178441,
+      "sha256": "93f58630e86d71662ff7b55e7dde2785c83396a6e951a4a329d8695e62cfaf1a"
+    },
+    {
+      "path": "Engine/Source/Runtime/RHI/Private/RHICommandList.cpp",
+      "bytes": 79966,
+      "sha256": "8573b96b8f4a9c80b20722d0c2c07581717368f5fd72b914cb748c6baf6c2a99"
+    },
+    {
+      "path": "Engine/Source/Runtime/RenderCore/Private/RenderingThread.cpp",
+      "bytes": 58759,
+      "sha256": "81641b4892332caa22ecee27860f07b28824b97600c666396f437dba4ab1da4f"
+    },
+    {
+      "path": "Engine/Source/Runtime/RenderCore/Private/RenderResource.cpp",
+      "bytes": 18988,
+      "sha256": "c7db3d363a50962e35d9db0f80df35b8be1c3f5c133f40213ae7d040b1f6dc14"
+    },
+    {
+      "path": "Engine/Source/Runtime/RenderCore/Private/ShaderPipelineCache.cpp",
+      "bytes": 82498,
+      "sha256": "02c8e14fff7f2d20237e9e736f11d28e6f6b3cc5078612d950cbfd3ca9476b5c"
+    }
+  ],
+  "findings": [
+    {
+      "id": "owner-001",
+      "summary": "观察到的 owner 建立链是 FVulkanDynamicRHI 构造后 SelectDevice 分配 FVulkanDevice，初始化路径调用 InitGPU；InitGPU 创建 Vulkan device、bindless manager、PipelineStateCache manager，并初始化 cache。这里是 raw-pointer owner 关系，不能从指针或 handle 复制推出寿命延长。",
+      "evidence": [
+        {
+          "path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanRHI.cpp",
+          "line_start": 523,
+          "line_end": 557,
+          "sha256": "df00b3bfc489f77baa7d15d571a2bfe1fa255929054a4433ad07831e9d84e051"
+        },
+        {
+          "path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanRHI.cpp",
+          "line_start": 829,
+          "line_end": 842,
+          "sha256": "5df2335e454617876260da16b1112234ded3f2aa283cb906101e9365173fc0c0"
+        },
+        {
+          "path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanRHI.cpp",
+          "line_start": 915,
+          "line_end": 924,
+          "sha256": "8eac572242013f136505e709783bc64d33ed12439382ae89348302706f9864e2"
+        },
+        {
+          "path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanDevice.cpp",
+          "line_start": 211,
+          "line_end": 226,
+          "sha256": "d0ffc8533e333058833f9949c7500265e5b215d0ac05c9f5650c9a2a6f95e941"
+        },
+        {
+          "path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanDevice.cpp",
+          "line_start": 1170,
+          "line_end": 1177,
+          "sha256": "6260aeffe85c2788c8d8b3e5cecffb9495be600c4bd003c9fdb903c293051359"
+        },
+        {
+          "path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanDevice.cpp",
+          "line_start": 1219,
+          "line_end": 1225,
+          "sha256": "1b0d2cdd5c5df01b98f4b26dc27a2983b587778d55c48931bfcfdd9e43c1358b"
+        },
+        {
+          "path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanDevice.cpp",
+          "line_start": 1261,
+          "line_end": 1264,
+          "sha256": "c9aaf13346df544137ce6335e08c04dd9a99c9aad16311bc90b26616d7d651de"
+        }
+      ]
+    },
+    {
+      "id": "owner-002",
+      "summary": "RHICreateComputePipelineState inline 直接转发 GDynamicRHI；Vulkan 实现先解引用 Device->PipelineStateCache，manager 再取得 device 的 cache manager 并进入 GetOrCreateComputePipeline。若 admission 只放在底层 driver wrapper，manager/device 的更早访问与返回后的 map 发布都已在保护范围之外。",
+      "evidence": [
+        {
+          "path": "Engine/Source/Runtime/RHI/Public/DynamicRHI.h",
+          "line_start": 1136,
+          "line_end": 1140,
+          "sha256": "559cee9f4f617138340ce90b86682d024ed334416cd63879563b62e8414ce8eb"
+        },
+        {
+          "path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanPipeline.cpp",
+          "line_start": 3143,
+          "line_end": 3207,
+          "sha256": "a2aefee7f487a00a7a6d8fed00317b9eba6a79308f5a8d44c22092fc0d2896f4"
+        },
+        {
+          "path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanDevice.h",
+          "line_start": 483,
+          "line_end": 486,
+          "sha256": "07f244c2ce03cb88862917f3da4ba11a1565b8b38827c97882861592e6fbc02c"
+        }
+      ]
+    },
+    {
+      "id": "owner-003",
+      "summary": "普通 PSO cache miss 可同步创建，也可派发 FCompilePipelineStateTask；异步任务在 CompilePSO 中调用同一个 RHICreateComputePipelineState。普通非 file-cache 请求把 completion event 加入 command-list prerequisite，file-cache 请求并不总这样做，所以单次 RHI command flush 不能代替 PSO task drain。",
+      "evidence": [
+        {
+          "path": "Engine/Source/Runtime/RHI/Private/PipelineStateCache.cpp",
+          "line_start": 3214,
+          "line_end": 3259,
+          "sha256": "0a67aef78878c45469930a729afaf88f6249a32d83463cf3bc0e215f3d816e77"
+        },
+        {
+          "path": "Engine/Source/Runtime/RHI/Private/PipelineStateCache.cpp",
+          "line_start": 3261,
+          "line_end": 3327,
+          "sha256": "c664797a14b86b83b5462575ce3a3b437f556fdcb6fe7f7283f29a84e50ddb5f"
+        },
+        {
+          "path": "Engine/Source/Runtime/RHI/Private/PipelineStateCache.cpp",
+          "line_start": 2937,
+          "line_end": 2959,
+          "sha256": "b5682a2e982ec5157ad446480f4e7bd7bf13e722255b0da62993486ed42a977a"
+        }
+      ]
+    },
+    {
+      "id": "owner-004",
+      "summary": "PSO precache 还可用 task graph 或独立 PSOPrecacheThreadPool，也可同步调用 RHI。GetDesiredThread 对 active precache 和 compute file-cache 选择 background thread，r.pso.CreateOnRHIThread 对应的任务偏好不能证明所有 compute create 都在 RHI thread 上。",
+      "evidence": [
+        {
+          "path": "Engine/Source/Runtime/RHI/Private/PipelineStateCache.cpp",
+          "line_start": 143,
+          "line_end": 152,
+          "sha256": "3665818d88a938c819f48c7d54b19fd21567ae36225a671a8ebf2cc9bc59b46a"
+        },
+        {
+          "path": "Engine/Source/Runtime/RHI/Private/PipelineStateCache.cpp",
+          "line_start": 3957,
+          "line_end": 3999,
+          "sha256": "1971d97a0bcd4dbf8f16b2044dfd59fb27d1a8a92d441a62e181c75a7f239397"
+        },
+        {
+          "path": "Engine/Source/Runtime/RHI/Private/PipelineStateCache.cpp",
+          "line_start": 3096,
+          "line_end": 3119,
+          "sha256": "1f6dfaab429277876e6892a6ac810f158b4f21be4cdf627e1c7e716622773c80"
+        }
+      ]
+    },
+    {
+      "id": "owner-005",
+      "summary": "shader 有真实引用关系：上层 FComputePipelineState 构造 AddRef、析构 Release；FVulkanComputePipeline 初始化 FRHIComputePipelineState，后者存 TRefCountPtr<FRHIComputeShader>。这些引用保留 shader 对象，不能解释为保留 device 或 manager。",
+      "evidence": [
+        {
+          "path": "Engine/Source/Runtime/RHI/Private/PipelineStateCache.cpp",
+          "line_start": 890,
+          "line_end": 902,
+          "sha256": "f380e6a481763a2d5fd1ab12138678bceb62a29ae068651ec69c248c79d2f689"
+        },
+        {
+          "path": "Engine/Source/Runtime/RHI/Public/RHIResources.h",
+          "line_start": 1092,
+          "line_end": 1115,
+          "sha256": "288a61bd2ebf9244ee9d8be0937c3cc0fa4422686f312e2b72fb43641cd0531a"
+        },
+        {
+          "path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanPipeline.cpp",
+          "line_start": 1094,
+          "line_end": 1129,
+          "sha256": "28c9fb4b0d5bdd35d080a6aca3d08b6f849c57d64d64acc6b01427c053d6568b"
+        }
+      ]
+    },
+    {
+      "id": "owner-006",
+      "summary": "GetOrCreateHandle 在 VulkanShaderModulesMapCS 下从 module map 返回 TRefCountPtr<FVulkanShaderModule>，module 是 FThreadSafeRefCountedObject。CreateHandle 将实际 vkCreateShaderModule 结果放入 map；PurgeShaderModules 清空 map 引用。compute 外层局部 ShaderModule 是独立保留引用，应持续到 worker 最后一次使用结束，不能只复制 VkShaderModule。",
+      "evidence": [
+        {
+          "path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanResources.h",
+          "line_start": 118,
+          "line_end": 171,
+          "sha256": "b2805c33a3b1df58ddb6875ba34aa7f471cbc57c878dc1f562e5db3439bf8c4f"
+        },
+        {
+          "path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanShaders.cpp",
+          "line_start": 322,
+          "line_end": 347,
+          "sha256": "e864f99baaa1f82f5b42f7c30a5c98b1e79d809d9a129577d6591849953e860b"
+        },
+        {
+          "path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanShaders.cpp",
+          "line_start": 559,
+          "line_end": 583,
+          "sha256": "0ce3679329a25e7116597691dd0ed75f4660674e38bfa563682befa124705c5c"
+        },
+        {
+          "path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanPipeline.cpp",
+          "line_start": 3209,
+          "line_end": 3265,
+          "sha256": "417b4c7be5b82ceb0d7dedffee380e551ce3c84515c3c796b3df86b983752ba9"
+        }
+      ]
+    },
+    {
+      "id": "owner-007",
+      "summary": "module wrapper 析构仍需通过静态 raw FVulkanDevice* 将 handle 加入 deferred deletion queue；FVulkanShader 自身也存 raw Device，析构访问 shader factory。thread-safe module refcount 保护 module 对象，不自动保护这些 device 成员，也没有 generation 机制由此得到证明。",
+      "evidence": [
+        {
+          "path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanResources.h",
+          "line_start": 118,
+          "line_end": 171,
+          "sha256": "b2805c33a3b1df58ddb6875ba34aa7f471cbc57c878dc1f562e5db3439bf8c4f"
+        },
+        {
+          "path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanResources.h",
+          "line_start": 246,
+          "line_end": 279,
+          "sha256": "5012bf75d98bfad11375be4604759e459a63f7802d10aa23a2b6d488d62e65d6"
+        },
+        {
+          "path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanShaders.cpp",
+          "line_start": 257,
+          "line_end": 262,
+          "sha256": "48fbb82573037f9a66635d7059902aa186a558e4487d858b21e05343ffa5b357"
+        },
+        {
+          "path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanShaders.cpp",
+          "line_start": 559,
+          "line_end": 583,
+          "sha256": "0ce3679329a25e7116597691dd0ed75f4660674e38bfa563682befa124705c5c"
+        }
+      ]
+    },
+    {
+      "id": "owner-008",
+      "summary": "FindOrAddLayout 在 LayoutMapCS 下查找或 new/Compile layout，返回 raw pointer 后锁即离开作用域。manager 析构删除 LayoutMap 的对象和 DSetLayoutMap handles；FVulkanPipeline 明确不拥有 Layout。map 的临界区不能证明返回后的 layout 借用期间排除了 teardown。",
+      "evidence": [
+        {
+          "path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanPipeline.cpp",
+          "line_start": 2632,
+          "line_end": 2647,
+          "sha256": "8cc49e59b95e882a182d1afea1c8d0d99ad4bdd53308f5d54f4bfaf5a7095f22"
+        },
+        {
+          "path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanPipeline.cpp",
+          "line_start": 1180,
+          "line_end": 1227,
+          "sha256": "d79ccfbbbcabc1de4977dab955e0e69762b3e29ce84cd367737d6574e7445be5"
+        },
+        {
+          "path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanPipeline.cpp",
+          "line_start": 1094,
+          "line_end": 1129,
+          "sha256": "28c9fb4b0d5bdd35d080a6aca3d08b6f849c57d64d64acc6b01427c053d6568b"
+        }
+      ]
+    },
+    {
+      "id": "owner-009",
+      "summary": "non-bindless layout 在 FVulkanLayout::Compile 创建 pipeline layout，析构将其 deferred enqueue；bindless 的 GetPipelineLayout 改从 Device->GetBindlessDescriptorManager() 返回共同 layout，后者由 bindless manager 创建并在 Deinit 直接销毁。owner gate 必须同时覆盖两条真实 layout owner 路径。",
+      "evidence": [
+        {
+          "path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanShaders.cpp",
+          "line_start": 637,
+          "line_end": 675,
+          "sha256": "c7015ba0aead5d9982286321913aee769c3974a924e849eea6e554a08d92d9a5"
+        },
+        {
+          "path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanDescriptorSets.h",
+          "line_start": 928,
+          "line_end": 963,
+          "sha256": "5f3ee079f1f3bcece79de14d727416f3c3b5dfad83683eae5dacbdfc027c054e"
+        },
+        {
+          "path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanDescriptorSets.h",
+          "line_start": 866,
+          "line_end": 869,
+          "sha256": "9bbf9e44492181874e0f47032e024151821b191daa094f86b02b4aae1276b5dc"
+        },
+        {
+          "path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanDescriptorSets.cpp",
+          "line_start": 597,
+          "line_end": 617,
+          "sha256": "2445719b7ca0701fb6ab9afc92086ffd97b24ec94a0564a56e4849dc20d6f722"
+        },
+        {
+          "path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanDescriptorSets.cpp",
+          "line_start": 304,
+          "line_end": 315,
+          "sha256": "9ac8f59a7f1ee90355b73f7d2f3f731329e13b68d4b92548b67178a27607de66"
+        }
+      ]
+    },
+    {
+      "id": "owner-010",
+      "summary": "CreateComputePipelineFromShader 在 3211 分配 pipeline，3214 起读 shader，3217 用 device 完成 bindings，3218 查 layout，3221 取得 module，之后才在 3264 获取 cache shared guard、3329 调 wrapper。wrapper admission 已晚于第一次 layout/module 访问；最低限度必须在这个 outer operation 开始前取得有效 admission。",
+      "evidence": [
+        {
+          "path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanPipeline.cpp",
+          "line_start": 3209,
+          "line_end": 3265,
+          "sha256": "417b4c7be5b82ceb0d7dedffee380e551ce3c84515c3c796b3df86b983752ba9"
+        },
+        {
+          "path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanPipeline.cpp",
+          "line_start": 3329,
+          "line_end": 3357,
+          "sha256": "b9381c135b33ceb3fcf3ff0f596a97d9cf601177a9e82d8f04b95ef1af8ea52c"
+        }
+      ]
+    },
+    {
+      "id": "owner-011",
+      "summary": "原调用有栈 EntryPoint、条件 subgroup pNext、函数作用域 module ref；cache guard 覆盖 wrapper 返回及 history result record。随后仍会读 shader、SetValid(false)、赋 Pipeline->Layout、返回并发布 compute map entry。未来 worker 必须在原调用消费前停止访问 job，owner admission 还须覆盖原线程 fallback 与这些后续动作，不能只计 queued jobs。",
+      "evidence": [
+        {
+          "path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanPipeline.cpp",
+          "line_start": 3209,
+          "line_end": 3265,
+          "sha256": "417b4c7be5b82ceb0d7dedffee380e551ce3c84515c3c796b3df86b983752ba9"
+        },
+        {
+          "path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanPipeline.cpp",
+          "line_start": 3329,
+          "line_end": 3357,
+          "sha256": "b9381c135b33ceb3fcf3ff0f596a97d9cf601177a9e82d8f04b95ef1af8ea52c"
+        },
+        {
+          "path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanPipeline.cpp",
+          "line_start": 3143,
+          "line_end": 3207,
+          "sha256": "a2aefee7f487a00a7a6d8fed00317b9eba6a79308f5a8d44c22092fc0d2896f4"
+        }
+      ]
+    },
+    {
+      "id": "owner-012",
+      "summary": "当前 non-shipping compute wrapper 有原线程直接调用和持 GraphicsCreateLock 的诊断调用两支，shipping 另有 inline 直接调用。这些已读函数仍同步调用 vkCreateComputePipelines，没有实现新 bridge 的 admission/queue/join；未来分派 hook 需在 non-shipping wrapper 的任何锁之前，并保留实际 wrapper body。",
+      "evidence": [
+        {
+          "path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanPipeline.cpp",
+          "line_start": 423,
+          "line_end": 478,
+          "sha256": "be3ce60b576a5a55f8998b3b48ace385af93ce161e4926ced520043893db085a"
+        },
+        {
+          "path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanPipeline.cpp",
+          "line_start": 817,
+          "line_end": 828,
+          "sha256": "8951054f25f86662a8e466705fc8eae76c323fbd2d4790c8dba53fe9400a873a"
+        }
+      ]
+    },
+    {
+      "id": "owner-013",
+      "summary": "FScopedRWAccessor 持的是单个 cache 的 RWLock，Shared 允许并行读/API 内部同步；manager 另有 ComputePipelineLock、LayoutMapCS。manager 析构先 DestroyCache、删除 layouts/descriptor layouts，之后才取得 cache Exclusive。故 cache read lock 不能证明 owner teardown exclusion，也不能阻止 manager 析构走到 layout 删除。",
+      "evidence": [
+        {
+          "path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanPipeline.h",
+          "line_start": 542,
+          "line_end": 590,
+          "sha256": "e07c1ef5ccbfafa31bca62c23f29ca6cdf02cbcd5164688ef1c3c0c686ee9665"
+        },
+        {
+          "path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanPipeline.cpp",
+          "line_start": 1180,
+          "line_end": 1227,
+          "sha256": "d79ccfbbbcabc1de4977dab955e0e69762b3e29ce84cd367737d6574e7445be5"
+        },
+        {
+          "path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanPipeline.cpp",
+          "line_start": 3143,
+          "line_end": 3207,
+          "sha256": "a2aefee7f487a00a7a6d8fed00317b9eba6a79308f5a8d44c22092fc0d2896f4"
+        }
+      ]
+    },
+    {
+      "id": "owner-014",
+      "summary": "RHIExit 正常分支先 PipelineStateCache::Shutdown，之后 ImmediateFlush(FlushRHIThread)，最后 dynamic RHI Shutdown/delete。PSO Shutdown 先 WaitForAllTasks，清普通 caches、file cache、thread pool 和 precache caches。它是可复用的已登记 PSO 工作 drain 证据，未证明所有 producer 已关闭或未来独立 bridge thread 已 join。",
+      "evidence": [
+        {
+          "path": "Engine/Source/Runtime/RHI/Private/DynamicRHI.cpp",
+          "line_start": 423,
+          "line_end": 449,
+          "sha256": "32f819d44b1b6e3e1f1ef9b1058891c6ba7b802162a0d52296400d0c348ba801"
+        },
+        {
+          "path": "Engine/Source/Runtime/RHI/Private/PipelineStateCache.cpp",
+          "line_start": 4256,
+          "line_end": 4302,
+          "sha256": "624587107d93ddb0ff62cbaaa0970880a093bb9d8e2a63c1dd5e73446dc574bc"
+        },
+        {
+          "path": "Engine/Source/Runtime/RHI/Private/PipelineStateCache.cpp",
+          "line_start": 400,
+          "line_end": 408,
+          "sha256": "1cce93aaecec50ca46f5ddfeee23ba38ef194f160a6f7e5d713554ceb686f0bc"
+        }
+      ]
+    },
+    {
+      "id": "owner-015",
+      "summary": "普通 cache 的 WaitTasksComplete 遍历已知 maps 并 WaitCompletion，后者等 graph event 与 precompile task。precache 的等待循环释放 PrecachePSOsRWLock 后再 yield，避免阻挡其任务完成；CompilePSO 在 RHI 调用和结果处理之后才 DispatchSubsequents。因此严格同步的未来 bridge 可以保持父 task 未完成，但这仍以不提前返回、producer quiescence 和新 worker 不依赖等待方为前提。",
+      "evidence": [
+        {
+          "path": "Engine/Source/Runtime/RHI/Private/PipelineStateCache.cpp",
+          "line_start": 1491,
+          "line_end": 1557,
+          "sha256": "094b3b033788105b396ec1a7501709e8c6bdf079ba3723ddcf686527ce4bca92"
+        },
+        {
+          "path": "Engine/Source/Runtime/RHI/Private/PipelineStateCache.cpp",
+          "line_start": 811,
+          "line_end": 836,
+          "sha256": "2915a1b010ce2e91e9859fb9fb968001b74b6b5026127f04b6db8be35c887c1b"
+        },
+        {
+          "path": "Engine/Source/Runtime/RHI/Private/PipelineStateCache.cpp",
+          "line_start": 2114,
+          "line_end": 2151,
+          "sha256": "0fdb50995c484cd32726e0ee42f993d1070832c2f086c83952b2d39f806d287f"
+        },
+        {
+          "path": "Engine/Source/Runtime/RHI/Private/PipelineStateCache.cpp",
+          "line_start": 2937,
+          "line_end": 2959,
+          "sha256": "b5682a2e982ec5157ad446480f4e7bd7bf13e722255b0da62993486ed42a977a"
+        },
+        {
+          "path": "Engine/Source/Runtime/RHI/Private/PipelineStateCache.cpp",
+          "line_start": 3096,
+          "line_end": 3119,
+          "sha256": "1f6dfaab429277876e6892a6ac810f158b4f21be4cdf627e1c7e716622773c80"
+        }
+      ]
+    },
+    {
+      "id": "owner-016",
+      "summary": "ImmediateFlush 把 FlushRHIThread/DeleteResources 转成 SubmitFlags；Submit 链接 CompletionEvent 并在 flush 时等待它，再清 outstanding task list。此处观察到的是 RHI submission/task event barrier，未观察到未来 bridge 队列登记、stop flag 或 native thread join；不能把这个 flush 名称当成任意 CPU driver 调用的全局 fence。",
+      "evidence": [
+        {
+          "path": "Engine/Source/Runtime/RHI/Private/RHICommandList.cpp",
+          "line_start": 1148,
+          "line_end": 1160,
+          "sha256": "d0c6d86bb53672d77271b0490d609f1da168ff09cd880d545b20cf43798e2b57"
+        },
+        {
+          "path": "Engine/Source/Runtime/RHI/Private/RHICommandList.cpp",
+          "line_start": 1254,
+          "line_end": 1274,
+          "sha256": "906c004b4294768350bbba4b45562750733e521c4ed6fc3db91bb6e82f14171b"
+        },
+        {
+          "path": "Engine/Source/Runtime/RHI/Private/RHICommandList.cpp",
+          "line_start": 1329,
+          "line_end": 1351,
+          "sha256": "0e7d0820bc7249d024d3c270aa9dd6e686c89a40dd8b5a6c131d98997405d28d"
+        },
+        {
+          "path": "Engine/Source/Runtime/RHI/Private/RHICommandList.cpp",
+          "line_start": 1545,
+          "line_end": 1571,
+          "sha256": "3fc72c9ad0e8e375c2cd424526f7622f3cfb06f1877cf57f56fc4c47e7d4048d"
+        }
+      ]
+    },
+    {
+      "id": "owner-017",
+      "summary": "StopRenderingThread 在 game thread 执行：未启用 threaded rendering 则直接返回；否则先广播 stop delegate、FlushRenderingCommands，再删除 GRHIThread 并等待 render thread。FRHIThread 析构确实 WaitForCompletion，但只针对其自身线程；render-thread 配置切换也会调用 StopRenderingThread。该 delegate 不能单独等同 device 永久停止 admission。",
+      "evidence": [
+        {
+          "path": "Engine/Source/Runtime/RenderCore/Private/RenderingThread.cpp",
+          "line_start": 243,
+          "line_end": 252,
+          "sha256": "553085b3ee4156493081292c97f1c1395379e678c3f7b4ba9e89c2501f40dfef"
+        },
+        {
+          "path": "Engine/Source/Runtime/RenderCore/Private/RenderingThread.cpp",
+          "line_start": 709,
+          "line_end": 758,
+          "sha256": "a255a5a0fdfacd7ce7af1e4b8729d202810018094a807d9cfc5cc13671f3f8b6"
+        },
+        {
+          "path": "Engine/Source/Runtime/RenderCore/Private/RenderingThread.cpp",
+          "line_start": 778,
+          "line_end": 801,
+          "sha256": "729f6130e8d48751e13e9d1007b8314eeb31c0d97c004b0bebc1a4b35acdfcb0"
+        },
+        {
+          "path": "Engine/Source/Runtime/RenderCore/Private/RenderingThread.cpp",
+          "line_start": 803,
+          "line_end": 826,
+          "sha256": "499c5e67df4d89b9afec0546ebfd86019edba1749f51a37a951b1843128d6bcc"
+        },
+        {
+          "path": "Engine/Source/Runtime/RenderCore/Private/RenderingThread.cpp",
+          "line_start": 849,
+          "line_end": 855,
+          "sha256": "0dee0b189b2fbfcb0c02478c49fd0b3823fa2f6d6bf9cd903c623f1f484ea405"
+        },
+        {
+          "path": "Engine/Source/Runtime/RenderCore/Private/RenderingThread.cpp",
+          "line_start": 1314,
+          "line_end": 1356,
+          "sha256": "eabd718423e72971f303a47d184db08fabf600a38339b9bbe10cc1073903aa78"
+        }
+      ]
+    },
+    {
+      "id": "owner-018",
+      "summary": "FVulkanDynamicRHI::Shutdown 在 PrepareForDestroy 之前可能 SavePipelineCache，检查 game/render thread 后才准备 device；随后清缓存状态、ReleaseRHIForAllResources、flush pending deletes，再 Device->Destroy/delete，最后 destroy instance/free Vulkan library。ReleaseRHIForAllResources 会逐项调用 ReleaseRHI；新 worker 必须在这些 owner/resource 清理动作前停止访问并 join。",
+      "evidence": [
+        {
+          "path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanRHI.cpp",
+          "line_start": 603,
+          "line_end": 674,
+          "sha256": "9a4e122a2a07b9917785e24c31d5759a3419dfc57cd28e32bb8b62058bb9182c"
+        },
+        {
+          "path": "Engine/Source/Runtime/RenderCore/Private/RenderResource.cpp",
+          "line_start": 115,
+          "line_end": 120,
+          "sha256": "861cd914c0487336f821729b76943203c44ba00acf9fedcd5f7fd38714e943e4"
+        }
+      ]
+    },
+    {
+      "id": "owner-019",
+      "summary": "PrepareForDestroy 的整个函数只调用 WaitUntilIdle；后者调用 vkDeviceWaitIdle 并刷新 immediate context 的 fence status。这里没有 host admission 关闭、active outer-call 计数或 bridge thread join，因此不能用 device idle 推出 host pipeline creation 或 callback 已结束。",
+      "evidence": [
+        {
+          "path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanDevice.cpp",
+          "line_start": 1288,
+          "line_end": 1327,
+          "sha256": "c87c1698af648cde5b8af9ea53867e6dde56c39a0f5437de564aa217214f0df5"
+        },
+        {
+          "path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanDevice.cpp",
+          "line_start": 1385,
+          "line_end": 1411,
+          "sha256": "fff5502426da1534a4da521a4d5efcd28a75df20a737327c1e972e8bd3076a89"
+        }
+      ]
+    },
+    {
+      "id": "owner-020",
+      "summary": "Device::Destroy 先处理 validation cache、pending state 和 resource flush，再删 descriptor 管理对象、contexts/render pass manager、PipelineStateCache；其后 Clear deferred queue、Deinit/delete bindless manager，最后 vkDestroyDevice。只在 manager 析构或 vkDestroyDevice 前 join 已太晚，因为更早的 device 成员已开始销毁。",
+      "evidence": [
+        {
+          "path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanDevice.cpp",
+          "line_start": 1288,
+          "line_end": 1327,
+          "sha256": "c87c1698af648cde5b8af9ea53867e6dde56c39a0f5437de564aa217214f0df5"
+        },
+        {
+          "path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanDevice.cpp",
+          "line_start": 1329,
+          "line_end": 1366,
+          "sha256": "d43f427d4a42ba2a5590ff5fffcda1a18f7f923fa03f99eabda9f56ea812dd3a"
+        },
+        {
+          "path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanDevice.cpp",
+          "line_start": 1385,
+          "line_end": 1411,
+          "sha256": "fff5502426da1534a4da521a4d5efcd28a75df20a737327c1e972e8bd3076a89"
+        }
+      ]
+    },
+    {
+      "id": "owner-021",
+      "summary": "FVulkanDevice 析构在 VkDevice 非空时直接调用 Destroy，没有先调用 PrepareForDestroy；正常 VulkanRHI Shutdown 显式 Destroy 将 handle 清空后再 delete。候选 stop/join 不能只挂在 PrepareForDestroy 而遗漏析构兜底路径；这些源码还不能证明所有异常/部分初始化路径都满足新服务的前提。",
+      "evidence": [
+        {
+          "path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanDevice.cpp",
+          "line_start": 254,
+          "line_end": 261,
+          "sha256": "a29a3d009d52c751d6421d177d638f9cfa809fe4a0d9bd18dbb81470cfd27eb7"
+        },
+        {
+          "path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanRHI.cpp",
+          "line_start": 603,
+          "line_end": 674,
+          "sha256": "9a4e122a2a07b9917785e24c31d5759a3419dfc57cd28e32bb8b62058bb9182c"
+        },
+        {
+          "path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanDevice.cpp",
+          "line_start": 1385,
+          "line_end": 1411,
+          "sha256": "fff5502426da1534a4da521a4d5efcd28a75df20a737327c1e972e8bd3076a89"
+        }
+      ]
+    },
+    {
+      "id": "owner-022",
+      "summary": "pipeline/module/non-bindless layout 析构只将 handle enqueue；queue 记录 graphics command-buffer fence/frame，ReleaseResources 在 CS 下按 frame/fence 或 bDeleteImmediately 调 vkDestroy，Clear 强制 ReleaseResources(true)。这是 GPU/deferred deletion 机制，未登记新 worker 的 CPU 读取；延迟删除不能充当 worker owner admission。",
+      "evidence": [
+        {
+          "path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanDevice.h",
+          "line_start": 202,
+          "line_end": 228,
+          "sha256": "f0afce4a18efef0398c805377a9bcf394654305da1a7b1ee288ad19ec3a1c0d4"
+        },
+        {
+          "path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanMemory.cpp",
+          "line_start": 4746,
+          "line_end": 4775,
+          "sha256": "6cae3ae927e6979803c48ebb290b97431d44130acb435846d378774e74af2e1e"
+        },
+        {
+          "path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanMemory.cpp",
+          "line_start": 4833,
+          "line_end": 4877,
+          "sha256": "2fde609606e8e59ec19b281a2d2174cf50edd4b3090bc4db8d33979b5c0ee6ef"
+        },
+        {
+          "path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanPipeline.cpp",
+          "line_start": 1094,
+          "line_end": 1129,
+          "sha256": "28c9fb4b0d5bdd35d080a6aca3d08b6f849c57d64d64acc6b01427c053d6568b"
+        },
+        {
+          "path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanShaders.cpp",
+          "line_start": 257,
+          "line_end": 262,
+          "sha256": "48fbb82573037f9a66635d7059902aa186a558e4487d858b21e05343ffa5b357"
+        },
+        {
+          "path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanShaders.cpp",
+          "line_start": 637,
+          "line_end": 675,
+          "sha256": "c7015ba0aead5d9982286321913aee769c3974a924e849eea6e554a08d92d9a5"
+        }
+      ]
+    },
+    {
+      "id": "owner-023",
+      "summary": "compute pipeline 析构经 device 通知 contexts 与 cache manager，在 ComputePipelineLock 下移除 map entry；manager DestroyCache 的 compute 部分则假定 pipelines 已删除并直接 Reset map，没有取得此锁。原路径依赖上层 shutdown/quiescence，不能把 ComputePipelineLock 的局部 map 互斥解释为 manager teardown 保护。",
+      "evidence": [
+        {
+          "path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanPipeline.cpp",
+          "line_start": 1094,
+          "line_end": 1129,
+          "sha256": "28c9fb4b0d5bdd35d080a6aca3d08b6f849c57d64d64acc6b01427c053d6568b"
+        },
+        {
+          "path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanDevice.cpp",
+          "line_start": 1479,
+          "line_end": 1495,
+          "sha256": "bc352b9c1cdfbe58cca93d813094df92aa55ffb7d48c86458893dabfc8e356ee"
+        },
+        {
+          "path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanPipeline.cpp",
+          "line_start": 3359,
+          "line_end": 3367,
+          "sha256": "bc9c865eccc4713cfa61dd7b16cccb544f9ee0d6b5b0d4916b52751d0d6460df"
+        },
+        {
+          "path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanPipeline.cpp",
+          "line_start": 2581,
+          "line_end": 2609,
+          "sha256": "670751ecd6be82bca772487a91d7be39970d68c1d620bd2672131e15622fbab3"
+        }
+      ]
+    },
+    {
+      "id": "owner-024",
+      "summary": "FShaderPipelineCache::Shutdown 删除 singleton；析构假定 render tick 已停止，等待 NextPrecompileCacheTask，再 Close/Flush 文件缓存任务。ShutdownAndWait 等待的是已移交的 shader 读请求与 PSO fetch 请求，不是全局 native pipeline-create worker join，也不能替代 RHI PipelineStateCache::WaitForAllTasks。",
+      "evidence": [
+        {
+          "path": "Engine/Source/Runtime/RenderCore/Private/ShaderPipelineCache.cpp",
+          "line_start": 746,
+          "line_end": 753,
+          "sha256": "d028ece4672151f5ca25d26a8f2a81f83f266a51be6b73a826b0ceba36eab3ff"
+        },
+        {
+          "path": "Engine/Source/Runtime/RenderCore/Private/ShaderPipelineCache.cpp",
+          "line_start": 1639,
+          "line_end": 1679,
+          "sha256": "b4a9cd8a45227289055c2ee67173c119f35eabc60c75b9267a0cd164d5170ff9"
+        },
+        {
+          "path": "Engine/Source/Runtime/RenderCore/Private/ShaderPipelineCache.cpp",
+          "line_start": 1550,
+          "line_end": 1572,
+          "sha256": "d783c2e3be844c4a71dc1f6c460a5b1bc84905683ebdbcac25edff3fcdf68309"
+        },
+        {
+          "path": "Engine/Source/Runtime/RenderCore/Private/ShaderPipelineCache.cpp",
+          "line_start": 594,
+          "line_end": 618,
+          "sha256": "e357be02390083920c614bb004d7d37407f4d1df0dae1856fdf8cea6ccbd462d"
+        }
+      ]
+    }
+  ],
+  "unknowns": [
+    {
+      "id": "owner-open-001",
+      "summary": "真实 owner-admission safety gate 未闭合：尚未证明每个 compute outer operation 在第一次 device/manager/layout/module 访问前与 teardown 互斥，且覆盖 cache hit、bridge disabled/decline、原线程 fallback、结果消费与 map 发布。",
+      "required_evidence": "提供稳定、寿命长于 raw Device/manager 的 admission 控制归属和全部入口表，明确 Running->Stopping 的原子决定点、active-call 计数及释放边界；静态审查每个 return/error/直接调用，CPU latch 测试证明 stop 后不得新调用且先前 outer calls 全部退出后才能销毁，不能仅统计队列任务。"
+    },
+    {
+      "id": "owner-open-002",
+      "summary": "正常退出中 producer quiescence 的全程序保证、异常/部分初始化/直接 device 析构路径，以及 render-thread 配置切换时未来服务应如何处理，尚未得到契约内的完整证明。",
+      "required_evidence": "补齐应用退出到 ShutdownRenderingThread、file-cache stop、RHIExit 的调用方身份与关闭 producer 的契约，覆盖未启用 render thread、直接 Destroy/析构、shutdown 重入与部分初始化；若需 Launch 等目录的可验证证据，先调整审计契约，本报告不以白名单外定位关闭 gate。"
+    },
+    {
+      "id": "owner-open-003",
+      "summary": "当前 create 路径没有 owner admission 已关闭时的 bridge cancellation/fatal 接入；该情况不能落回原 driver 调用，也不能编造 VkResult 或 success/null handle 来适配现有返回签名。",
+      "required_evidence": "单独评审 UE 原有失败策略与返回值/无效 pipeline/cleanup 的真实接入，区分安全的预接受 Declined 与 owner-closed/generation-stale/poisoned Fatal；验证关闭后 disabled/unsupported/fallback 均不能绕过决定点，error/非空真实 handle 仍由既有 owner 恰好清理一次。"
+    },
+    {
+      "id": "owner-open-004",
+      "summary": "device generation 与重建模型未知；FVulkanShaderModule 使用静态 Device 指针，本次未证明旧 module/job 在 device 更换或地址复用前都已消失。",
+      "required_evidence": "明确是否只支持一次 device lifetime；否则提供真实 device 建立/退休时的 generation 归属、最后 module 引用释放顺序、旧请求拒绝和 worker join 证据，不能从 mock generation 或相同数值 handle 推导真实 device 身份。"
+    },
+    {
+      "id": "owner-open-005",
+      "summary": "真实 allocator/validation/debug callbacks 的线程亲和性、重入和锁依赖仍未知；调用方可能保留 cache shared guard 和 ComputePipelineLock，worker wrapper 又可能取得 GraphicsCreateLock。",
+      "required_evidence": "与独立 cache-callbacks 审计联合形成实际配置的 wait-for/lock-order 表，证明 worker 及 callbacks 不等被阻塞 caller、其 cache/map/compute 锁或自身队列；close/drain/join 不持 worker 完成所需锁，worker 不重取或释放 caller guard。"
+    },
+    {
+      "id": "owner-open-006",
+      "summary": "返回 pipeline 在后续绑定、RHI resource 引用释放以及 shutdown 时所有外部持有者的完整寿命仍未穷尽；map reset 的注释是原路径假设，不能当作新 bridge 的证明。",
+      "required_evidence": "列出适用 compute pipeline 的后续持有/销毁路径，确认结果交接、invalid pipeline、非空失败 handle 和 deferred deletion 责任不变；在真实 owner 接入的 static 审查中检查 resource release、NotifyDeletedComputePipeline、manager 删除与最后 module 引用的先后关系。"
+    },
+    {
+      "id": "owner-open-007",
+      "summary": "本报告没有证明所有直接 RHI 调用方或不同宏/平台/运行配置的完整集合，shipping 路径也没有未来 bridge 覆盖。",
+      "required_evidence": "确定目标产品配置和 build identity，补齐所有可绕过 PipelineStateCache 登记的入口及 teardown 调用方；初始 bridge 维持默认关闭且限 non-shipping，任何扩展重新审查对应源文件和实际输入图。"
+    },
+    {
+      "id": "owner-open-008",
+      "summary": "真实 driver hang、crash、device loss、TLS 根因和 CPU sanitizer 证据仍开放；静态字节一致与已经完成的 fake backend mock 均不能证明这些运行性质。",
+      "required_evidence": "后续先补既有 CPU 负测与保持 1 GiB AS hard limit 的可运行 sanitizer 证据；driver 已开始后只能等待并保留 owner，hang 时 shutdown 也可能无法完成，不能 detach/重试/释放 in-use 对象；GPU 与 CARLA 验收维持独立暂停边界。"
+    }
+  ],
+  "proposals": [
+    {
+      "id": "owner-proposal-001",
+      "summary": "候选 outer admission 放在 FVulkanDynamicRHI::RHICreateComputePipelineState 解引用 Device->PipelineStateCache 之前，由先于且长于 device 的稳定 RHI 生命周期控制管理；覆盖 GetOrCreate 的 cache hit/创建/返回 map 发布。CreateComputePipelineFromShader 入口 3209 是内部检查点，必须早于 3211-3221 的访问，不能仅靠此成员函数自行取得已失效 raw owner 的保护。计数覆盖 bridge 与原线程 fallback，释放在结果消费、caller module/cache 作用域及外层操作完成后。",
+      "status": "NOT_IMPLEMENTED",
+      "evidence": [
+        {
+          "path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanPipeline.cpp",
+          "line_start": 3143,
+          "line_end": 3207,
+          "sha256": "a2aefee7f487a00a7a6d8fed00317b9eba6a79308f5a8d44c22092fc0d2896f4"
+        },
+        {
+          "path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanPipeline.cpp",
+          "line_start": 3209,
+          "line_end": 3265,
+          "sha256": "417b4c7be5b82ceb0d7dedffee380e551ce3c84515c3c796b3df86b983752ba9"
+        },
+        {
+          "path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanPipeline.cpp",
+          "line_start": 3329,
+          "line_end": 3357,
+          "sha256": "b9381c135b33ceb3fcf3ff0f596a97d9cf601177a9e82d8f04b95ef1af8ea52c"
+        }
+      ]
+    },
+    {
+      "id": "owner-proposal-002",
+      "summary": "候选永久 stop 边界为 FVulkanDynamicRHI::Shutdown 开始、SavePipelineCache/PrepareForDestroy/ReleaseRHI 之前：关闭同一 admission 决定点，保持 device 全部成员有效，排空已接受工作并等待所有 active outer calls，join 后才继续原 teardown。补 Device::Destroy 入口的同等幂等保护以覆盖析构兜底；manager 析构只应验证已 Joined，不能到 layouts 删除前才首次尝试 join。正常 RHIExit 的父 PSO drain 可保留，但仍需单独证明 producer 已关闭及 owner-closed 的真实失败策略。",
+      "status": "NOT_IMPLEMENTED",
+      "evidence": [
+        {
+          "path": "Engine/Source/Runtime/RHI/Private/DynamicRHI.cpp",
+          "line_start": 423,
+          "line_end": 449,
+          "sha256": "32f819d44b1b6e3e1f1ef9b1058891c6ba7b802162a0d52296400d0c348ba801"
+        },
+        {
+          "path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanRHI.cpp",
+          "line_start": 603,
+          "line_end": 674,
+          "sha256": "9a4e122a2a07b9917785e24c31d5759a3419dfc57cd28e32bb8b62058bb9182c"
+        },
+        {
+          "path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanDevice.cpp",
+          "line_start": 254,
+          "line_end": 261,
+          "sha256": "a29a3d009d52c751d6421d177d638f9cfa809fe4a0d9bd18dbb81470cfd27eb7"
+        },
+        {
+          "path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanDevice.cpp",
+          "line_start": 1288,
+          "line_end": 1327,
+          "sha256": "c87c1698af648cde5b8af9ea53867e6dde56c39a0f5437de564aa217214f0df5"
+        },
+        {
+          "path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanPipeline.cpp",
+          "line_start": 1180,
+          "line_end": 1227,
+          "sha256": "d79ccfbbbcabc1de4977dab955e0e69762b3e29ce84cd367737d6574e7445be5"
+        }
+      ]
+    },
+    {
+      "id": "owner-proposal-003",
+      "summary": "候选分派 hook 仍在 non-shipping CreateComputePipeline wrapper 入口 423、GraphicsCreateLock 之前，且以 outer admission 已生效为前提。保持原 caller 的 module ref/cache guard 和真实 handles，复制并重绑 entry/subgroup snapshot；专用 worker 按不可伪造的自身线程身份执行原同步 wrapper body 一次。预接受 decline 仅在 admission 有效时原线程执行一次，accepted job 在 worker 最后访问结束后才消费，owner 关闭/poison 时禁止 fallback；shipping 继续关闭。不存在已实现的 DeviceLease API。",
+      "status": "NOT_IMPLEMENTED",
+      "evidence": [
+        {
+          "path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanPipeline.cpp",
+          "line_start": 423,
+          "line_end": 478,
+          "sha256": "be3ce60b576a5a55f8998b3b48ace385af93ce161e4926ced520043893db085a"
+        },
+        {
+          "path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanPipeline.cpp",
+          "line_start": 817,
+          "line_end": 828,
+          "sha256": "8951054f25f86662a8e466705fc8eae76c323fbd2d4790c8dba53fe9400a873a"
+        },
+        {
+          "path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanPipeline.cpp",
+          "line_start": 3209,
+          "line_end": 3265,
+          "sha256": "417b4c7be5b82ceb0d7dedffee380e551ce3c84515c3c796b3df86b983752ba9"
+        },
+        {
+          "path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanPipeline.cpp",
+          "line_start": 3329,
+          "line_end": 3357,
+          "sha256": "b9381c135b33ceb3fcf3ff0f596a97d9cf601177a9e82d8f04b95ef1af8ea52c"
+        }
+      ]
+    },
+    {
+      "id": "owner-proposal-004",
+      "summary": "未来先做有边界的 CPU/static 接入证据：用 latch 控制首次 layout/module 访问前、fallback、wrapper 返回后消费/map 发布、module 最后引用释放、Destroy 兜底与双调用 stop 的交错；检查 bindless/non-bindless owners 均在 join 后才能销毁。静态检查扩展至 outer entry 和所有 teardown，而非只检查 wrapper 字符串；证明父 PSO completion 不早于 bridge completion、cache hit/serialized-create 分支也遵守 gate。mock 只验证模型，真实 source receipt 校验仍只验证字节，不提升任何 runtime scope。",
+      "status": "NOT_IMPLEMENTED",
+      "evidence": [
+        {
+          "path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanPipeline.cpp",
+          "line_start": 3143,
+          "line_end": 3207,
+          "sha256": "a2aefee7f487a00a7a6d8fed00317b9eba6a79308f5a8d44c22092fc0d2896f4"
+        },
+        {
+          "path": "Engine/Source/Runtime/RHI/Private/PipelineStateCache.cpp",
+          "line_start": 3096,
+          "line_end": 3119,
+          "sha256": "1f6dfaab429277876e6892a6ac810f158b4f21be4cdf627e1c7e716622773c80"
+        },
+        {
+          "path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanDevice.cpp",
+          "line_start": 1385,
+          "line_end": 1411,
+          "sha256": "fff5502426da1534a4da521a4d5efcd28a75df20a737327c1e972e8bd3076a89"
+        },
+        {
+          "path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanDescriptorSets.h",
+          "line_start": 928,
+          "line_end": 963,
+          "sha256": "5f3ee079f1f3bcece79de14d727416f3c3b5dfad83683eae5dacbdfc027c054e"
+        }
+      ]
+    }
+  ],
+  "conclusion": "STATIC_REVIEW_ONLY"
+}
