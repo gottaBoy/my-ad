@@ -248,6 +248,90 @@ class PoolContractTest(unittest.TestCase):
                 set(runner.clean_environment()),
             )
 
+    def test_compiler_file_limit_is_fixed_and_honors_tighter_inherited_limits(self):
+        for inherited, expected in ((-1, 64 * 1024**2), (32 * 1024**2, 32 * 1024**2)):
+            def limits(kind):
+                return (-1, inherited if kind == runner.resource.RLIMIT_FSIZE else -1)
+
+            with mock.patch.object(runner.resource, "getrlimit", side_effect=limits), \
+                    mock.patch.object(runner.resource, "setrlimit") as set_limit:
+                runner.host_resource_limits("compile")
+            self.assertEqual([
+                mock.call(runner.resource.RLIMIT_AS, (1024**3, 1024**3)),
+                mock.call(runner.resource.RLIMIT_CPU, (180, 180)),
+                mock.call(runner.resource.RLIMIT_FSIZE, (expected, expected)),
+                mock.call(runner.resource.RLIMIT_CORE, (0, 0)),
+            ], set_limit.call_args_list)
+        for invalid in ("unlimited", 64 * 1024**2, None):
+            with mock.patch.object(runner.resource, "setrlimit") as set_limit, \
+                    self.assertRaisesRegex(ValueError, "phase"):
+                runner.host_resource_limits(invalid)
+            set_limit.assert_not_called()
+
+    def test_only_fixed_pool_gcc_commands_select_compiler_file_limit(self):
+        with tempfile.TemporaryDirectory(prefix="pool-compile-contract-") as directory:
+            root = Path(directory)
+            build, logs = root / "build", root / "logs"
+            build.mkdir()
+            logs.mkdir()
+
+            def compile_command(command, name, *args, **kwargs):
+                if name.startswith("compile-"):
+                    Path(command[command.index("-o") + 1]).write_bytes(b"test-only binary stub")
+                return "R_AARCH64_TLSDESC\n"
+
+            with mock.patch.object(runner, "run_command", side_effect=compile_command) as execute:
+                runner.compile_pool_fixture(root, build, logs, time.monotonic() + 30,
+                                            host_limits=True)
+            self.assertEqual(5, execute.call_count)
+            for call in execute.call_args_list:
+                command, name = call.args[:2]
+                self.assertTrue(call.kwargs["host_limits"])
+                if name in ("compile-module-1", "compile-module-2", "compile-probe"):
+                    self.assertEqual("compile", call.kwargs["host_phase"])
+                    self.assertEqual("g++", Path(command[0]).name)
+                    self.assertIn("-g", command)
+                else:
+                    self.assertEqual("readelf", Path(command[0]).name)
+                    self.assertEqual("runtime", call.kwargs.get("host_phase", "runtime"))
+
+    def test_logged_phases_enforce_child_limits_and_keep_the_log_read_bound(self):
+        with tempfile.TemporaryDirectory(prefix="pool-logged-limits-") as directory:
+            root = Path(directory)
+            for phase, expected in (("compile", 64 * 1024**2), ("runtime", 4 * 1024**2)):
+                def completed(command, **kwargs):
+                    kwargs["preexec_fn"]()
+                    kwargs["stdout"].write(b"bounded output")
+                    return subprocess.CompletedProcess(command, 0)
+
+                with mock.patch.object(runner.subprocess, "run", side_effect=completed), \
+                        mock.patch.object(runner.resource, "getrlimit", return_value=(-1, -1)), \
+                        mock.patch.object(runner.resource, "setrlimit") as set_limit:
+                    result = runner.run_logged(
+                        ["test-only-command"], runner.clean_environment(), phase, root, 10,
+                        host_limits=True, host_phase=phase,
+                    )
+                self.assertEqual("bounded output", result.stdout)
+                self.assertIn(mock.call(runner.resource.RLIMIT_FSIZE, (expected, expected)),
+                              set_limit.call_args_list)
+
+            for stream in ("stdout", "stderr"):
+                def oversized(command, **kwargs):
+                    kwargs[stream].write(b"x" * (runner.MAX_LOG_BYTES + 1))
+                    return subprocess.CompletedProcess(command, 0)
+
+                with mock.patch.object(runner.subprocess, "run", side_effect=oversized), \
+                        self.subTest(stream=stream), self.assertRaisesRegex(ValueError, "bounded"):
+                    runner.run_logged(
+                        ["test-only-command"], runner.clean_environment(), f"oversized-{stream}",
+                        root, 10, host_limits=True, host_phase="compile",
+                    )
+            with mock.patch.object(runner.subprocess, "run") as execute, \
+                    self.assertRaisesRegex(ValueError, "phase"):
+                runner.run_logged(["test-only-command"], {}, "invalid", root, 10,
+                                  host_limits=True, host_phase="unlimited")
+            execute.assert_not_called()
+
 
 class PoolLauncherTest(unittest.TestCase):
     def setUp(self):
@@ -564,6 +648,8 @@ class PoolHostEntryTest(unittest.TestCase):
             "fixed reviewed commands, sequential compilation; no host-wide NPROC quota",
             result["child_process_policy"],
         )
+        self.assertEqual(64 * 1024**2, result["compiler_file_limit_bytes"])
+        self.assertEqual(4 * 1024**2, result["runtime_file_limit_bytes"])
         self.assertTrue(all(call.kwargs["host_limits"] for call in run_command.call_args_list))
         self.assertFalse(result["historical_container_runtime_tested"])
         self.assertFalse(result["fault_reproduced"])

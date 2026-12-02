@@ -51,8 +51,15 @@ The wall-time bound is 180 seconds with at most two affinity CPUs. The
 historical container retains the two-CPU quota, 1 GiB memory/no extra swap,
 64 PIDs, no network/devices, read-only rootfs, dropped capabilities, and
 no-new-privileges. Host pool subprocesses receive inherited hard/soft limits
-of at most 1 GiB address space, 180 CPU seconds,
-4 MiB per output file, and no core dumps; existing tighter hard limits win.
+of at most 1 GiB address space, 180 CPU seconds, and no core dumps; existing
+tighter hard limits win. Fixed GCC compile commands use a 64 MiB per-file
+limit, including assembler/debug temporaries and compiler output files.
+Fixture runtime processes and other commands use a 4 MiB per-file limit.
+Host reports record both ceilings in `compiler_file_limit_bytes` and
+`runtime_file_limit_bytes`. This phase selection is internal to the reviewed
+commands; there is no command-line file-size or command override. Compiler
+and runtime stdout/stderr are still read with the separate 4 MiB log bound,
+and fixture traces must remain within 128 KiB.
 The host runs fixed reviewed commands, compiles sequentially, and starts at
 most four native worker threads per fixture process. Host reports record
 `worker_threads=4` and this `child_process_policy`, without a `pids_limit`

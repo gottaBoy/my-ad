@@ -91,6 +91,8 @@ def run_probe(repetitions=3, threads=4, iterations=1000, profile="loader-order")
             child_process_policy=(
                 "fixed reviewed commands, sequential compilation; no host-wide NPROC quota"
             ),
+            compiler_file_limit_bytes=helpers.MAX_COMPILER_FILE_BYTES,
+            runtime_file_limit_bytes=helpers.MAX_RUNTIME_FILE_BYTES,
         )
 
     def source_digest(path):

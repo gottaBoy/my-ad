@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import argparse
 from contextlib import ExitStack
+from functools import partial
 import hashlib
 import json
 import os
@@ -48,6 +49,8 @@ MAX_MAPPED_FILE_BYTES = 128 * 1024 * 1024
 MAX_INPUT_BYTES = 8 * 1024 * 1024
 MAX_LOG_BYTES = 4 * 1024 * 1024
 MAX_TRACE_BYTES = 128 * 1024
+MAX_COMPILER_FILE_BYTES = 64 * 1024 * 1024
+MAX_RUNTIME_FILE_BYTES = 4 * 1024 * 1024
 
 
 def source_names(profile: str) -> tuple[str, ...]:
@@ -241,11 +244,14 @@ def clean_environment(module: Path | None = None) -> dict[str, str]:
     return environment
 
 
-def host_resource_limits() -> None:
+def host_resource_limits(phase: str = "runtime") -> None:
+    if phase not in ("compile", "runtime"):
+        fail("unknown host resource phase")
+    file_limit = MAX_COMPILER_FILE_BYTES if phase == "compile" else MAX_RUNTIME_FILE_BYTES
     for kind, maximum in (
         (resource.RLIMIT_AS, 1024 * 1024 * 1024),
         (resource.RLIMIT_CPU, MAX_WALL_SECONDS),
-        (resource.RLIMIT_FSIZE, MAX_LOG_BYTES),
+        (resource.RLIMIT_FSIZE, file_limit),
         (resource.RLIMIT_CORE, 0),
     ):
         _, hard = resource.getrlimit(kind)
@@ -253,11 +259,18 @@ def host_resource_limits() -> None:
         resource.setrlimit(kind, (bound, bound))
 
 
-def run_logged(command, environment, name: str, log_dir: Path, timeout, host_limits=False):
+def run_logged(
+    command, environment, name: str, log_dir: Path, timeout, host_limits=False,
+    host_phase: str = "runtime",
+):
+    if host_phase not in ("compile", "runtime"):
+        fail("unknown host resource phase")
     stdout_path, stderr_path = log_dir / f"{name}.stdout", log_dir / f"{name}.stderr"
     with stdout_path.open("wb") as stdout, stderr_path.open("wb") as stderr:
         try:
-            options = {"preexec_fn": host_resource_limits} if host_limits else {}
+            options = (
+                {"preexec_fn": partial(host_resource_limits, host_phase)} if host_limits else {}
+            )
             completed = subprocess.run(
                 command, env=environment, stdout=stdout, stderr=stderr,
                 timeout=timeout, check=False, **options,
@@ -283,6 +296,7 @@ def run_logged(command, environment, name: str, log_dir: Path, timeout, host_lim
 def run_command(
     command: list[str], name: str, log_dir: Path, deadline: float, timeout: int = 30,
     host_limits: bool = False,
+    host_phase: str = "runtime",
 ) -> str:
     remaining = deadline - time.monotonic()
     if remaining <= 0:
@@ -291,7 +305,7 @@ def run_command(
     try:
         completed = run_logged(
             command, clean_environment(), name, log_dir, min(timeout, remaining),
-            **({"host_limits": True} if host_limits else {}),
+            **({"host_limits": True, "host_phase": host_phase} if host_limits else {}),
         )
     except subprocess.TimeoutExpired:
         (log_dir / f"{name}.exit").write_text("TIMEOUT\n", encoding="ascii")
@@ -506,7 +520,8 @@ def compile_pool_fixture(
             "-ftls-model=global-dynamic", "-mtls-dialect=desc",
             f"-DTLS_POOL_ID={number}", str(input_dir / "pool_module.cpp"),
             "-o", str(module),
-        ], f"compile-module-{number}", logs, deadline, host_limits=host_limits)
+        ], f"compile-module-{number}", logs, deadline, host_limits=host_limits,
+            host_phase="compile")
         relocations = run_command(
             [readelf, "-rW", str(module)], f"readelf-relocations-{number}", logs, deadline,
             host_limits=host_limits,
@@ -516,7 +531,7 @@ def compile_pool_fixture(
     run_command([
         gxx, "-std=c++17", "-O2", "-g", "-DNDEBUG", "-Wall", "-Wextra", "-Werror",
         str(input_dir / "pool_probe.cpp"), "-pthread", "-ldl", "-o", str(executable),
-    ], "compile-probe", logs, deadline, host_limits=host_limits)
+    ], "compile-probe", logs, deadline, host_limits=host_limits, host_phase="compile")
     return modules, executable, {
         path.name: digest(path) for path in (*modules, executable)
     }
