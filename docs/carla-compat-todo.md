@@ -304,8 +304,13 @@ runner/校验、独立审查。工作树从已提交计划建立，GPU 暂停保
 
 | 待办 | 状态 | 可验收结果 |
 | --- | --- | --- |
-| C++ owner admission 与有界队列 | PLANNED | 真实线程、fake backend、深拷贝、取消/执行唯一决定与 join |
-| 17 个确定性场景 | PLANNED | 不靠 sleep 的启动/分配失败、饱和、取消竞争、结果与关闭测试 |
-| 有界 runner 与独立检查 | PLANNED | 固定构建、17 个新进程、原始日志/maps/hash 和失败留存 |
+| C++ owner admission 与有界队列 | IN_PROGRESS | 原生 agent 已接收任务；补充 outer admission 覆盖同步 fallback |
+| 17 个确定性场景 | IN_PROGRESS | 保持固定命令/计数；补已排队任务 poison、最终访问和 handle ledger 验证 |
+| 有界 runner 与独立检查 | IN_PROGRESS | runner agent 已接收任务与证据负测要求；尚未集成实测 |
+| 独立契约审查 | REVIEWED | 只读审查返回；已澄清 admission、fallback、poison、最后访问与断言要求 |
 | 独立审查与主工作区实测 | PENDING | 修复具体问题后再做真实 CPU 运行与组合回归 |
 | 记录、提交、推送 | PENDING | 区分 mock 通过和真实 UE/Vulkan bridge 尚未实现 |
+
+首次只读审查发现的是契约歧义和测试缺口，尚非已证实的实现 bug。
+已将[补充要求](carla-bridge-cpu-contract.md#独立审查补充)发给两个实现
+agent；不改 17 个场景名或计数，也不预先宣称这些要求已由代码满足。

@@ -57,6 +57,30 @@ bridge_cpu_mock SCENARIO
 owner admission 覆盖提交、执行和消费；generation 与 poisoned 状态在同一
 受保护的 admission 逻辑中判定。队列锁和完成锁不同时持有。
 
+### 独立审查补充
+
+以下要求细化原设计，保持 17 个场景的命令、JSON 和计数不变：
+
+- 调用方在构造快照之前取得 outer-operation admission，直到结果消费或
+  同步 fallback 完成后才释放。disabled、分配失败、queue-full 等 fallback
+  同样保留 module/layout/cache/device 的有效期；不得只计算已入队任务。
+  补一个 latch 控制的 fallback 与 shutdown 竞争测试。
+- `unsupported-inputs` 的 0/0 指快照/dispatch 层的拒绝检查；另外测试持有
+  有效 admission 的外层安全 decline 只走一次原调用方路径。
+  `recursive-submit` 在 backend callback 中拒绝递归，禁止该上下文再 fallback；
+  它是尚未满足真实 callback 接入前提的 mock 拒绝路径。
+- `generation-poison` 在返回模拟 device loss 的任务后方预先排队另一项。
+  poison 后该项必须终止且不进入 backend，总计仍只有一次 backend 调用。
+  此后 disabled/unsupported 路径也不能绕过 poison 再 fallback。
+- worker 在完成锁内写入终态、通知；释放该锁是它最后一次访问 job 内容。
+  取消确认采用同等所有权约束。通过外部 lifetime gate 检查最终 worker
+  访问结束前，调用方不能返回并销毁资源；不在队列锁内取得完成锁。
+- 用 fake owner ledger 核对真实 mock 状态码及 handle：包括 error/非空
+  handle 交给既有 owner 清理且恰好一次，success/null 为 invariant-fatal，
+  Declined/Fatal/unknown 不得夹带猜测的 backend result。
+- 所有场景断言在 `-DNDEBUG` 下保持生效，补一个强制断言失败的测试，
+  证明 exit 2、stderr 有原因且 stdout 没有 PASS。
+
 每个成功场景 stdout 必须恰为一条 JSON，stderr 为空，exit 0。字段和值：
 
 ```json
