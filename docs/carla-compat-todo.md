@@ -29,7 +29,7 @@
 | bridge CPU mock 实现 | NOT_IMPLEMENTED | 真实 GPU API 之外验证 once-only、取消竞争、深拷贝、停机和结果传播；不代表驱动修复 |
 | GPU 受控 A/B/A 复测 S5 | PAUSED | 另行安排可中断设备/维护窗口；保留真实 UE 退出、device loss 和宿主 Xid |
 | CARLA 完整产品验收 S6 | NOT_ACCEPTED | world、同步 tick、RGB/LiDAR、帧对齐、持续运行、正常退出分别通过 |
-| 推送已验证提交 | PUSHED | 用户要求继续并 push，原 11 个本地提交已推送至 `origin/main`，包含 `715b71c` |
+| 上一阶段推送已验证提交 | PUSHED | 已推送至 `97d3cec`，包含历史 CPU 对照 `715b71c` 和本轮 pool 计划；后续实现与实测见末节 |
 
 ## 下一阶段：历史镜像 CPU 对照
 
@@ -209,22 +209,24 @@ CPU/静态/Interchange fixture 检查；它本身不启动 Docker 容器。
 - [Bridge 设计与静态假设](carla-vulkan-bridge-design.md)
 - [受限任务说明与 manifest validator](carla-craft-review-brief.md)
 - [历史 CPU TLS 实测](carla-tls-cpu-results-20261201.md)
+- [线程池与模块代际实测](carla-tls-pool-results-20261202.md)
 
-当前下一步是扩大纯 CPU 最小复现的模块/线程池上下文，或独立验证 bridge
+模块/线程池扩展已完成，见下节。当前可继续独立验证 bridge
 ownership/queue mock；尚无证据支持改动 UE 的真实驱动调用路径。
 不得把 S3b fixture 通过升级为 GPU 或 CARLA 通过。
 
 ## 下一阶段：线程池与模块代际
 
 用户要求继续，已分配两个 Orca agent 在独立工作树实现。默认旧的
-loader-order profile 保持原有行为；扩展 profile 尚未执行或验收。
+loader-order profile 保持原有行为；扩展 profile 已完成宿主与历史镜像
+CPU 实测。以下表格为最终状态，后文保留中间失败和修复过程。
 
 | 任务 | 状态 | 交付 |
 | --- | --- | --- |
-| 原生 C++ pool fixture | IN_PROGRESS | 两个自建 TLS DSO、4 线程、20 轮；明确任务完成与卸载时序 |
-| Host / historical runner 集成 | IN_PROGRESS | 固定 module-pool profile、9 个进程、maps/trace 和 hash 独立校验 |
-| 主线审查与负测 | PENDING | 不接受任意库、未完成任务或伪造 unload 通过 |
-| 同源码宿主与原镜像对照 | NOT_RUN | 两边源码一致、同样参数；历史环境继续无 GPU |
+| 原生 C++ pool fixture | MERGED | `c0c8757`、`8ff96fa`；目录契约修复，主工作区原生 17/17 通过 |
+| Host / historical runner 集成 | MERGED | `52937e1`、`ec143b4`、`723c68a`；编译 64 MiB/运行 4 MiB 文件限额分离，日志与 trace 边界不变 |
+| 主线审查与负测 | PASS | pool 原生 17 项、runner 22 项通过；统一兼容测试共 200 项通过，无 skip |
+| 同源码宿主与原镜像对照 | FIXTURE_PASS | 宿主 9/9、历史镜像 9/9；容器 exit 0 且已清理，原 CARLA 故障未复现 |
 
 三种固定场景：
 
@@ -236,3 +238,61 @@ loader-order profile 保持原有行为；扩展 profile 尚未执行或验收�
 卸载前必须证明没有任务仍在访问模块；卸载后不能解引用旧 accessor 或 TLS
 指针。若无法证明库实际已卸载，记为失败，不伪装成代际测试通过。
 没有新增驱动加载、真实 Vulkan API、UE bridge 或 GPU 实验授权。
+
+中间过程记录：Runner 初次合并后局部检查 56 项测试，55 项通过，1 项因
+尚未交付原生 pool 源码明确跳过；当时真实 module-pool profile 仍为 `NOT_RUN`。
+审查去掉了会受同 UID 桌面/其它 agent 影响的宿主 `RLIMIT_NPROC=64`；
+宿主保留 AS/CPU/FSIZE/CORE、affinity 和超时限制，原生 worker 数固定为 4。
+历史容器的 cgroup `PidsLimit=64` 仍精确检查，不因宿主调整而放宽。
+当时新增提交等待原生模块交付、实测与整体校验，未提前推送。
+
+原生交付 `0524a60` 已审查：初稿要求 BUILD_DIR 只有两个 DSO，但 runner
+会把同一个 `tls_pool_probe` 可执行文件也放在目录中。已要求原 agent 只额外
+允许经过 `/proc/self/exe` 身份核对的本进程可执行文件，其它多余条目继续拒绝。
+当时原生初稿尚未合并，新 profile 尚未实际运行，没有放宽为任意目录内容来过关。
+
+随后原生目录契约修复已合并，真实主线布局的 17 项原生测试通过。
+原先 runner 原生覆盖不再跳过，进入真实编译后暴露了限额问题：
+
+```text
+artifacts/carla-tls-offline/tls-offline-20261202T013527Z-46n2sry0
+status: FAIL
+stage: compile-probe
+exit: 4
+cases: 0
+stderr: g++ ... File size limit exceeded signal terminated program cc1plus
+```
+
+原因是宿主 `RLIMIT_FSIZE=4 MiB` 同样限制编译器的中间汇编/调试文件。
+随后 runner agent 交付修复 `723c68a`，分离有界编译文件限额与原有
+运行日志/trace 限额。原失败目录完整保留，编译失败没有标作 TLS 复现。
+
+### 线程池对照最终结果
+
+完整记录和入门解释见
+[CPU TLS 线程池与模块代际对照](carla-tls-pool-results-20261202.md)。
+日期按 UTC 为 2026-12-02；用户时区仍为 2026-12-01。
+
+```text
+host:
+artifacts/carla-tls-offline/tls-offline-20261202T014622Z-u7fkd0ho
+status: POOL_HOST_FIXTURE_PASS
+historical:
+artifacts/carla-tls-historical-cpu/tls-historical-cpu-20261202T014656Z-32008106bcec417a924037ab13c0c962
+status: HISTORICAL_CPU_POOL_FIXTURE_PASS
+mode counts on each side: pool-reuse 3/3, pool-reload 3/3, thread-recreate 3/3
+container_exit: 0
+container_cleaned: true
+fault_reproduced: false
+carla_runtime_accepted: false
+```
+
+源码与 controller hash 一致，历史依赖逐项与完整 tar 复核，全部轮次和
+实际卸载 trace 均通过。主工作区 `make test-carla-compat` 为 200/200，
+`make test-waymax` 为 44/44，均无 skip；Craft manifest 本地 hash
+检查为 `VERIFIED`。没有安装或执行 Craft、改驱动或启动 GPU。
+本轮代码与记录在全部验证后按用户授权统一提交、推送。
+
+仍开放：线程创建/allocator 失败注入，bridge ownership/queue CPU mock，
+完整驱动及 UE 上下文的因果定位。真实 bridge 尚未实现，GPU 复测继续暂停，
+不能将 CPU fixture 通过升级为 CARLA 验收。

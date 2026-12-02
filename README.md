@@ -62,6 +62,8 @@ docs/                      # 方案和验证文档
 运行 `make test-carla-compat` 可检查已合并的 CPU/静态模块。
 原 ARM64 镜像内的[CPU TLS 对照](docs/carla-tls-cpu-results-20261201.md)
 已完成 9/9；它没有加载 NVIDIA 或复现原故障，不代表 CARLA 修复。
+进一步的[线程池与模块装卸对照](docs/carla-tls-pool-results-20261202.md)
+也已在宿主与历史镜像各完成 9/9，原故障仍未复现。
 CARLA 历史构建和诊断仍保存在 [`docs/carla-dgx-audit.md`](docs/carla-dgx-audit.md)，
 不作为 Waymax 的前置条件。sensing、localization、perception、fusion、
 planning、control 的其它学习路线见

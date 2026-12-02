@@ -98,3 +98,7 @@ The trace contains at most `100` JSONL records. These CPU checks do not
 establish a cause for the historical CARLA/NVIDIA fault. Thread-start and
 allocator failures are handled by join/cleanup paths but are not fault
 injected by the native tests.
+
+The [recorded host and historical-image comparison](carla-tls-pool-results-20261202.md)
+passed nine processes on each side. It preserves the intermediate compiler-limit
+failure and explicitly leaves the original CARLA/NVIDIA fault unresolved.

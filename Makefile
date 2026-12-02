@@ -102,7 +102,8 @@ test-carla-compat:
 		-u LD_AUDIT -u LD_PRELOAD PYTHONDONTWRITEBYTECODE=1 \
 		python3 -m unittest -v tests.test_carla_tls_offline \
 			tests.test_carla_tls_historical_runtime tests.test_carla_tls_runtime_snapshot \
-			tests.test_carla_tls_historical_cpu tests.test_carla_craft_task \
+			tests.test_carla_tls_historical_cpu tests.test_carla_tls_pool_native \
+			tests.test_carla_tls_pool_runner tests.test_carla_craft_task \
 			tests.test_carla_vulkan_bridge_design tests.test_carla_worker
 
 carla-tls-offline:

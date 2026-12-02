@@ -116,3 +116,8 @@ python3 -m unittest discover -s tests -p 'test_carla_tls_*.py' -v
 Historical tests use fake Docker only. Native pool host coverage explicitly
 skips when the separately reviewed native files or existing AArch64 tools are
 absent. No Docker create/start/export/remove is performed by these tests.
+
+The separately executed [host and historical-image comparison](carla-tls-pool-results-20261202.md)
+passed all nine processes on each side, including independently verified
+trace/unload evidence and historical-container cleanup. These are synthetic
+CPU results; the CARLA/NVIDIA fault remains unresolved.
