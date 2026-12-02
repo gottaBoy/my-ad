@@ -296,3 +296,16 @@ carla_runtime_accepted: false
 仍开放：线程创建/allocator 失败注入，bridge ownership/queue CPU mock，
 完整驱动及 UE 上下文的因果定位。真实 bridge 尚未实现，GPU 复测继续暂停，
 不能将 CPU fixture 通过升级为 CARLA 验收。
+
+## 下一阶段：Bridge 纯 CPU Mock
+
+用户要求继续，按[固定实施契约](carla-bridge-cpu-contract.md)分配原生实现、
+runner/校验、独立审查。工作树从已提交计划建立，GPU 暂停保持不变。
+
+| 待办 | 状态 | 可验收结果 |
+| --- | --- | --- |
+| C++ owner admission 与有界队列 | PLANNED | 真实线程、fake backend、深拷贝、取消/执行唯一决定与 join |
+| 17 个确定性场景 | PLANNED | 不靠 sleep 的启动/分配失败、饱和、取消竞争、结果与关闭测试 |
+| 有界 runner 与独立检查 | PLANNED | 固定构建、17 个新进程、原始日志/maps/hash 和失败留存 |
+| 独立审查与主工作区实测 | PENDING | 修复具体问题后再做真实 CPU 运行与组合回归 |
+| 记录、提交、推送 | PENDING | 区分 mock 通过和真实 UE/Vulkan bridge 尚未实现 |
