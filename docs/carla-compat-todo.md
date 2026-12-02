@@ -306,7 +306,7 @@ runner/校验、独立审查。工作树从已提交计划建立，GPU 暂停保
 | --- | --- | --- |
 | C++ owner admission 与有界队列 | IN_PROGRESS | 原生 agent 已接收任务；补充 outer admission 覆盖同步 fallback |
 | 17 个确定性场景 | IN_PROGRESS | 保持固定命令/计数；补已排队任务 poison、最终访问和 handle ledger 验证 |
-| 有界 runner 与独立检查 | IN_PROGRESS | runner agent 已接收任务与证据负测要求；尚未集成实测 |
+| 有界 runner 与独立检查 | RUNNER_UNIT_PASS | `c7782f5`、`6dc75b3`；审查缺陷已修复，主工作区 33 项通过、1 项原生 integration 明确 NOT_RUN |
 | 独立契约审查 | REVIEWED | 只读审查返回；已澄清 admission、fallback、poison、最后访问与断言要求 |
 | 独立审查与主工作区实测 | PENDING | 修复具体问题后再做真实 CPU 运行与组合回归 |
 | 记录、提交、推送 | PENDING | 区分 mock 通过和真实 UE/Vulkan bridge 尚未实现 |
@@ -314,3 +314,25 @@ runner/校验、独立审查。工作树从已提交计划建立，GPU 暂停保
 首次只读审查发现的是契约歧义和测试缺口，尚非已证实的实现 bug。
 已将[补充要求](carla-bridge-cpu-contract.md#独立审查补充)发给两个实现
 agent；不改 17 个场景名或计数，也不预先宣称这些要求已由代码满足。
+
+Runner agent 交付 `5ef4fc5`，主线以 `c7782f5` 合并。agent 工作树的
+runner/design 检查共 38 项、明确 skip 2 项；缺少原生源码的 integration
+为 `NOT_RUN`，没有替代 native 实现。runner 自身真实超时清理、日志/文件
+限额测试已运行；这不等于 17 个 C++ 场景实测。独立 agent 正在审查该提交，
+原生实现仍在进行，主工作区完整 CPU mock 对照尚未运行。
+
+独立 runner 代码审查：30 项通过、1 项因缺少原生源码而明确 `NOT_RUN`。
+另行验证了超时会清理本次子进程及其 fork 后代。发现一项可复现缺陷：
+超大十六进制 device major 触发 `OverflowError`，maps 路径的符号链接循环
+触发 `RuntimeError`，异常未归类时结果错误地保留为 `RUNNING`。已要求原
+runner agent 局部转换为校验失败，补完整失败状态/阶段及 CLI exit 2 负测；
+修复前不宣称 runner 验收完成。
+
+随后原 runner agent 交付局部修复 `49d8e14`，主线以 `6dc75b3` 合并：
+路径解析与设备号转换异常均就地转成带原始原因的 `ValueError`，
+不广泛吞掉其它异常。主工作区真实执行
+`python3 -B -m unittest -v tests.test_carla_bridge_cpu_runner`，共 34 项：
+33 通过，1 项因尚无 `bridge.h/bridge.cpp/probe.cpp` 明确标为 `NOT_RUN`。
+新增负测验证超大 major/minor、符号链接循环均落为完整 `FAIL`，
+保留 case、阶段、错误和原始产物，CLI exit 2；不再留下 `RUNNING`。
+`git diff --check` 通过。真实 17 场景和 ThreadSanitizer 仍未运行。
