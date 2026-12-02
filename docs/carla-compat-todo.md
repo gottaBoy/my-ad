@@ -29,7 +29,7 @@
 | bridge CPU mock 实现 | NOT_IMPLEMENTED | 真实 GPU API 之外验证 once-only、取消竞争、深拷贝、停机和结果传播；不代表驱动修复 |
 | GPU 受控 A/B/A 复测 S5 | PAUSED | 另行安排可中断设备/维护窗口；保留真实 UE 退出、device loss 和宿主 Xid |
 | CARLA 完整产品验收 S6 | NOT_ACCEPTED | world、同步 tick、RGB/LiDAR、帧对齐、持续运行、正常退出分别通过 |
-| 推送本轮提交 | NOT_PUSHED | 本轮没有执行 push |
+| 推送已验证提交 | PUSHED | 用户要求继续并 push，原 11 个本地提交已推送至 `origin/main`，包含 `715b71c` |
 
 ## 下一阶段：历史镜像 CPU 对照
 
@@ -213,3 +213,26 @@ CPU/静态/Interchange fixture 检查；它本身不启动 Docker 容器。
 当前下一步是扩大纯 CPU 最小复现的模块/线程池上下文，或独立验证 bridge
 ownership/queue mock；尚无证据支持改动 UE 的真实驱动调用路径。
 不得把 S3b fixture 通过升级为 GPU 或 CARLA 通过。
+
+## 下一阶段：线程池与模块代际
+
+用户要求继续，已分配两个 Orca agent 在独立工作树实现。默认旧的
+loader-order profile 保持原有行为；扩展 profile 尚未执行或验收。
+
+| 任务 | 状态 | 交付 |
+| --- | --- | --- |
+| 原生 C++ pool fixture | IN_PROGRESS | 两个自建 TLS DSO、4 线程、20 轮；明确任务完成与卸载时序 |
+| Host / historical runner 集成 | IN_PROGRESS | 固定 module-pool profile、9 个进程、maps/trace 和 hash 独立校验 |
+| 主线审查与负测 | PENDING | 不接受任意库、未完成任务或伪造 unload 通过 |
+| 同源码宿主与原镜像对照 | NOT_RUN | 两边源码一致、同样参数；历史环境继续无 GPU |
+
+三种固定场景：
+
+1. `pool-reuse`：两个库只加载一次，复用同一线程池完成 20 轮。
+2. `pool-reload`：保留线程池，每轮加载/完成任务/确认静止/卸载两个库。
+3. `thread-recreate`：每轮加载两个库、重建并 join 线程，再卸载。
+
+每种重复 3 次；4 线程、每轮 1000 次读取、20 轮，只做小型 CPU 实验。
+卸载前必须证明没有任务仍在访问模块；卸载后不能解引用旧 accessor 或 TLS
+指针。若无法证明库实际已卸载，记为失败，不伪装成代际测试通过。
+没有新增驱动加载、真实 Vulkan API、UE bridge 或 GPU 实验授权。
