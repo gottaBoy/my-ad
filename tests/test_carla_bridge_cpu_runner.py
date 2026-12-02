@@ -2,6 +2,7 @@
 
 import copy
 import importlib.util
+import io
 import json
 import os
 from pathlib import Path
@@ -158,6 +159,30 @@ class FileAndMapsTest(unittest.TestCase):
         self.maps.unlink()
         with self.assertRaises(FileNotFoundError):
             runner.validate_maps(self.maps, self.executable, self.receipt)
+
+    def test_oversized_mapped_device_fields_raise_value_error_with_context(self):
+        for major, minor in (("f" * 64, "00"), ("00", "f" * 64)):
+            self.maps.write_text(
+                f"1000-2000 r-xp 00000000 {major}:{minor} "
+                f"{self.receipt['inode']} {self.executable}\n"
+            )
+            with self.subTest(major=major, minor=minor):
+                with self.assertRaisesRegex(ValueError, "invalid mapped device") as raised:
+                    runner.validate_maps(self.maps, self.executable, self.receipt)
+                self.assertIsInstance(raised.exception.__cause__, OverflowError)
+                self.assertIn(str(raised.exception.__cause__), str(raised.exception))
+                self.assertIn(f"{major}:{minor}", str(raised.exception))
+                self.assertIn(str(self.executable), str(raised.exception))
+
+    def test_mapped_symlink_loop_raises_value_error_with_context(self):
+        loop = self.directory / "mapped-loop"
+        loop.symlink_to(loop.name)
+        self.maps.write_text(maps_line(self.executable).replace(str(self.executable), str(loop)))
+        with self.assertRaisesRegex(ValueError, "cannot resolve mapped path") as raised:
+            runner.validate_maps(self.maps, self.executable, self.receipt)
+        self.assertIsInstance(raised.exception.__cause__, (RuntimeError, OSError))
+        self.assertIn(str(raised.exception.__cause__), str(raised.exception))
+        self.assertIn(str(loop), str(raised.exception))
 
     def test_unexpected_binary_and_dependency_paths_fail(self):
         for name in ("unexpected", "libc.so.6"):
@@ -390,6 +415,48 @@ class FakeRunnerTest(unittest.TestCase):
                 self.assertEqual(2, len(report["cases"]))
                 self.assertEqual("FAIL", report["cases"][-1]["status"])
                 self.assertTrue((run / "cases/unsupported-inputs/exit").is_file())
+
+    def test_map_resolution_and_device_overflow_finish_failure_report_and_cli_exit(self):
+        for mode in ("major-overflow", "minor-overflow", "symlink-loop"):
+            def mutation(name, directory, record):
+                if name != "snapshot-move":
+                    return
+                executable = Path(record["command"][0])
+                if mode == "symlink-loop":
+                    loop = directory / "mapped-loop"
+                    loop.symlink_to(loop.name)
+                    text = maps_line(executable).replace(str(executable), str(loop))
+                else:
+                    major = "f" * 64 if mode == "major-overflow" else "00"
+                    minor = "f" * 64 if mode == "minor-overflow" else "00"
+                    text = (
+                        f"1000-2000 r-xp 00000000 {major}:{minor} "
+                        f"{executable.stat().st_ino} {executable}\n"
+                    )
+                (directory / "maps").write_text(text)
+            self.mutate = mutation
+            for entrypoint in ("run_probe", "main"):
+                with self.subTest(mode=mode, entrypoint=entrypoint):
+                    if entrypoint == "run_probe":
+                        report = runner.run_probe()
+                    else:
+                        with mock.patch("sys.stdout", new_callable=io.StringIO) as output:
+                            exit_code = runner.main([])
+                        self.assertEqual(2, exit_code)
+                        report = json.loads(output.getvalue())
+                    run = self.assert_retained_failure(report)
+                    self.assertEqual("FAIL", report["native_integration"])
+                    self.assertEqual("case:snapshot-move:maps", report["failed_stage"])
+                    self.assertTrue(report["errors"])
+                    self.assertEqual(1, len(report["cases"]))
+                    case = report["cases"][0]
+                    self.assertEqual("FAIL", case["status"])
+                    self.assertEqual(report["failed_stage"], case["failed_stage"])
+                    self.assertEqual(0, case["process"]["returncode"])
+                    self.assertNotIn("RUNNING", json.dumps(report))
+                    self.assertNotIn("BRIDGE_CPU_MOCK_PASS", json.dumps(report))
+                    for name in ("command.json", "stdout", "stderr", "exit", "process.json", "maps"):
+                        self.assertTrue((run / "cases/snapshot-move" / name).is_file())
 
     def test_each_source_header_controller_binary_and_snapshot_drift_fail(self):
         for name in (*runner.SOURCE_NAMES, "controller", "binary", "snapshot", "old-stdout"):

@@ -346,7 +346,10 @@ def validate_maps(path, executable, binary_receipt):
         if mapped.endswith(" (deleted)") or "\\" in mapped:
             raise ValueError("deleted or escaped file mapping")
         candidate = Path(mapped)
-        resolved = candidate.resolve(strict=True)
+        try:
+            resolved = candidate.resolve(strict=True)
+        except (OSError, RuntimeError) as error:
+            raise ValueError(f"cannot resolve mapped path {mapped}: {error}") from error
         if candidate == executable:
             verify_receipt(executable, COMPILER_FILE_BYTES, binary_receipt)
         elif not (
@@ -360,8 +363,13 @@ def validate_maps(path, executable, binary_receipt):
             _, metadata = bounded_read(resolved, MAX_MAPPED_FILE_BYTES)
             dependencies[mapped] = {"resolved_path": str(resolved), **metadata}
         metadata = dependencies[mapped]
-        if metadata["device"] != os.makedev(int(major, 16), int(minor, 16)) \
-                or metadata["inode"] != int(inode):
+        try:
+            mapped_device = os.makedev(int(major, 16), int(minor, 16))
+        except (OverflowError, ValueError) as error:
+            raise ValueError(
+                f"invalid mapped device {major}:{minor} for {mapped}: {error}"
+            ) from error
+        if metadata["device"] != mapped_device or metadata["inode"] != int(inode):
             raise ValueError(f"mapped device/inode differs from actual file: {mapped}")
         if candidate == executable and "x" in permissions:
             if any(metadata[key] != binary_receipt[key]
