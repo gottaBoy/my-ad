@@ -1,0 +1,168 @@
+# Fixed .NET Startup Diagnostic
+
+This separate entry diagnoses startup under the reviewed build restrictions.
+It does not retry UBT, rebuild a target, change the file cap, disable W^X,
+or promote the failed historical build. UE/CARLA/GPU runtime scope remains
+false, the bridge remains `NOT_IMPLEMENTED`, source-to-binary remains
+`UNKNOWN`, and cause status remains `UNRESOLVED`.
+
+The only CLI option is `--execute`. Default planning creates no directory
+and makes no Docker call:
+
+```bash
+python3 -B scripts/carla/run_dotnet_startup_diagnostic.py
+```
+
+After independent review, the coordinator can execute one fresh attempt:
+
+```bash
+python3 -B scripts/carla/run_dotnet_startup_diagnostic.py --execute
+```
+
+There are no image, command, source, preparation, or resource overrides.
+Fresh private attempts live under
+`/home/my/workspace/autodrive/my-ad/artifacts/carla-dotnet-startup/`.
+No original source, prepared snapshot, or prior receipt is mounted or changed.
+Only the independent fixed diagnostic task input is read-only mounted at
+`/task`, and a new output is writable at `/output`.
+
+## Fixed Observations
+
+All direct commands use exactly the existing `build_environment()`:
+
+```text
+/usr/share/dotnet/dotnet --list-runtimes
+/usr/share/dotnet/dotnet --list-sdks
+/usr/share/dotnet/dotnet --version
+```
+
+Their cwd is `/output`; no source directory is available. Each command
+records argv, cwd, environment, timeout, real returncode/signal, capture
+errors, and retained stdout/stderr hashes. The executable is hashed inside
+the pinned image. SDK inventory parsing accepts at most 16 bounded version
+entries under the exact `/usr/share/dotnet/sdk` root. It hashes only their
+`.version` and `dotnet.runtimeconfig.json`, at most 64 KiB per file, and
+records missing metadata without repair. It does not scan SDK/runtime trees.
+
+`--version` identifies an SDK; the runtime inventory does not prove which
+CoreCLR was loaded. Selected runtime remains `UNKNOWN` unless tracing
+observes and hashes the actual CoreCLR mapping.
+
+Only when the first, non-debugged `--version` returns `-SIGXFSZ` does the task
+attempt `/usr/bin/gdb` against the same fixed `dotnet --version`, environment
+and resource caps. GDB uses batch/nx/nh, disabled auto-load/debuginfod,
+startup-with-shell off, and disable-randomization off to preserve ASLR.
+Its only program is the small fixed task-owned `gdb-capture.gdb`.
+No GDB command is read from logs, receipts, source, or user input.
+
+The fixed GDB Python program catches `memfd_create`, `ftruncate` and
+`SIGXFSZ`, with at most 128 observation stops and 64 retained syscall
+observations. It pairs syscall entries/returns by thread and catchpoint,
+saves the entry FD/length before a return can overwrite `x0`, and retains
+raw ARM64 registers and signed returns. These records are observations;
+the program does not label a syscall as the established cause.
+
+At the signal stop it captures siginfo, registers, a 12-frame backtrace,
+and 16 instructions near PC. It verifies the inferior's parent, uid and
+fixed argv before reading only that inferior's proc fields. Up to 16 saved
+descriptor numbers have bounded readlink/stat/fdinfo evidence; link text
+is never opened as a filename or executed. It verifies the actual inferior
+environment and `/proc/<pid>/limits`, including 8 GiB fsize and zero core.
+No host process or host GDB is inspected.
+
+Observed CoreCLR/hostpolicy paths must match the exact image runtime path
+shape. Their mapped device/inode is compared with the opened immutable
+image file, then bounded content hashes are recorded. Only this observation
+can set `selected_runtime.status=OBSERVED_CORECLR`; SDK/runtime inventory
+alone cannot. The trace stays at most 1 MiB.
+
+After capture, GDB passes `SIGXFSZ` normally. It records the final inferior
+signal where available, and kills only its own identified remaining
+inferior if normal exit did not complete. It never suppresses the signal,
+ignores a syscall failure, changes fsize/W^X, or continues to UBT.
+Missing GDB, missing GDB Python/syscall support, blocked ptrace, environment
+or limit mismatch, incomplete capture, and non-reproduction remain explicit
+limitations. No capability/security change or installation is attempted.
+
+## Isolation And Bounds
+
+The image is fixed to
+`sha256:6dd61c0cc7b860865e1b2ef14a54af1a097d7f6e5fed4a0bb9407a6cec79a064`.
+Docker uses only the local socket, a clean client environment, an empty
+private config passed by directory FD, and `--pull=never`.
+
+The launcher reuses the reviewed runner's every-ancestor pins, FD-based
+attempt writes, exact effective inspector, and identity-bound cleanup through
+a private imported helper module. Only its expected diagnostic label,
+command and exact two-bind table are specialized. The build CLI/files are
+unchanged; the two helper source hashes are pinned and rechecked.
+Only the exact reviewed pairs from `613ffac` and current main `d8483e0`
+are accepted, with `helper_revision` and both hashes recorded. The latter
+adds build process-error reporting without changing these isolation APIs;
+the older pair remains explicit fixture/baseline compatibility and is not
+described as current main.
+
+The same effective restrictions remain required: runc, Linux/arm64,
+1000:1000, read-only rootfs, network/IPC none, private cgroup namespace,
+drop ALL capabilities, no-new-privileges, no GPU/devices/driver/socket
+mounts, no healthcheck/restart, daemon log driver none, private HOME/tmp,
+CPU 2, memory and memory-plus-swap 32 GiB each, and pids 512.
+Core size remains 0 and fsize remains 8 GiB. There is no UID-wide nproc
+or address-space limit. The inspector is checked twice before start.
+
+The attached container deadline is 600 seconds; simple commands have at
+most 120 seconds each and GDB at most 180 seconds within that deadline.
+Direct captured streams are at most 16 MiB each; attached host streams
+are capped more tightly at 8 MiB each. Task output has a 40 MiB aggregate
+budget with space reserved for its final JSON; the entire retained attempt
+has a 64 MiB bound. Evidence enumeration is limited to fixed small file
+names and at most 32 entries, with no large source scans. At least 256 GiB
+final disk reserve is required before, during and after the diagnostic.
+
+The host re-hashes retained logs and JSON, checks fixed argv/env and real
+container exit/OOM/restart, recomputes the classification, rejects
+unconditional GDB execution or fabricated cause/runtime claims, and retains
+the effective inspect and cleanup evidence. Stop/remove uses the full owned
+container ID and labels; no prune or manual Docker fallback exists.
+Ancestry drift retains a failure through the original attempt FD where
+possible. Cleanup or report persistence failure forces a failed diagnostic.
+
+## Reports And Interpretation
+
+The attempt retains image/pre-start/start-boundary/post-diagnostic inspect,
+attached streams, `runner-result.json`, a sealed input task, and task output:
+command streams, `task-result.json`, and conditional fixed GDB program/trace.
+The final result records helper/task identities, command tool hashes,
+SDK metadata identities, output file hashes, limits and all retained errors.
+
+`DOTNET_STARTUP_NOT_REPRODUCED` means the non-debugged version command
+returned zero; no GDB trial follows. `DOTNET_SIGXFSZ_CAPTURED` means the
+signal was reproduced and the bounded trace/environment/limits/own-inferior
+cleanup checks succeeded. `DOTNET_SIGXFSZ_UNRESOLVED` means the original
+signal reproduced but debugger evidence was unavailable or incomplete.
+These three completed diagnostic outcomes return CLI zero without passing
+any build, provenance, or runtime gate.
+
+Other startup failures or infrastructure/capture/cleanup errors report
+`DOTNET_STARTUP_OTHER_FAILURE` or `DOTNET_DIAGNOSTIC_FAILED` and return
+nonzero. Every outcome keeps `historical_build_status=BUILD_FAILED`,
+`cause_confirmed=false`, `cause_status=UNRESOLVED` and all five runtime
+scope fields false. A later cause assessment needs independent review of
+actual captured FD/length/syscall/runtime evidence, not SIGXFSZ alone.
+
+## Fixture Verification
+
+```bash
+python3 -B -m unittest discover -s tests -p test_carla_dotnet_startup_diagnostic.py -v
+```
+
+Tests use only temporary files, FakeDocker, bounded Python subprocess
+fixtures and a simulated GDB Python module/proc view. The simulated driver
+checks that entry FD/length survive a changed return register, hashes an
+observed runtime fixture, passes SIGXFSZ and confirms inferior exit. No
+real Docker, .NET/GDB, UBT/compiler, prepared snapshot, or runtime execution
+is part of implementation verification.
+
+The 22 diagnostic fixtures and 49 existing runner fixtures passed together
+on 2026-12-03 (71 tests, no skips). The real CLI plan-only check also passed
+without creating an attempt or invoking Docker.
