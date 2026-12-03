@@ -1,0 +1,218 @@
+{
+  "schema_version": 1,
+  "audit_kind": "target-binary-stage-identity",
+  "audit_mode": ["READ_ONLY", "STATIC"],
+  "audit_date": "2026-12-03",
+  "main_workspace_root": "/home/my/workspace/autodrive/my-ad",
+  "placement": "this machine (local); user-named local DGX Spark workspace",
+  "primary_observation_window_utc": ["2026-12-03T15:31:37.404Z", "2026-12-03T15:31:37.670Z"],
+  "text_recheck_window_utc": ["2026-12-03T15:32:13.387Z", "2026-12-03T15:32:13.392Z"],
+  "scope": {
+    "read_only": true,
+    "profile_enabled": false,
+    "engine_integration": false,
+    "gpu_runtime_tested": false,
+    "carla_runtime_accepted": false,
+    "fault_reproduced": false
+  },
+  "limits": {"selected_files_max": 24, "selected_files_observed": 7, "binary_bytes_max": 268435456, "text_bytes_per_file_max": 2097152, "hash_buffer_bytes": 1048576},
+  "consistency_method": {
+    "path_base": "main_workspace_root",
+    "parents": "lstat each absolute ancestor as a directory, reject symlinks, compare device/inode/mode before and after",
+    "leaf": "lstat regular nonsymlink leaf, open O_RDONLY|O_NOFOLLOW, compare lstat and fstat identities before and after bounded reads",
+    "leaf_identity_fields": ["device", "inode", "mode_decimal", "uid", "gid", "nlink", "bytes", "mtime_ns", "ctime_ns"],
+    "identity_encoding": "identity_before and identity_after arrays follow leaf_identity_fields; nanoseconds are decimal strings",
+    "hash": "SHA256 over complete bytes read within size limit; binary streamed with a 1 MiB buffer",
+    "caveat": "These are observed consistency checks, not an atomic filesystem snapshot or signed build provenance; timestamps do not establish build linkage."
+  },
+  "source_observations": [
+    {
+      "id": "binary",
+      "path": "artifacts/carla/cooked-client-diagnostic-20261007T1400/CarlaUnreal/Binaries/LinuxArm64/CarlaUnreal",
+      "bytes": 196052224,
+      "sha256": "c9defcb3ee951ef3e7da09230f030921f8c1cfc99cea0a073633b9c72d99a3e8",
+      "identity_before": [66306, 37796929, 33261, 0, 0, 1, 196052224, "1791381877401976001", "1791381877401976001"],
+      "identity_after": [66306, 37796929, 33261, 0, 0, 1, 196052224, "1791381877401976001", "1791381877401976001"],
+      "consistency_observed": {"parents_directory_nonsymlink": true, "parent_identity_unchanged": true, "leaf_regular_nonsymlink": true, "leaf_lstat_fd_identity_unchanged": true, "read_bytes_equal_size": true}
+    },
+    {
+      "id": "receipt",
+      "path": "artifacts/carla/cooked-client-diagnostic-20261007T1400/CarlaUnreal/Binaries/LinuxArm64/CarlaUnreal.target",
+      "bytes": 75607,
+      "sha256": "d4112d74b2e42c474323afebb27b124e49f7b3cba12caf4752e03ff6b41e2576",
+      "identity_before": [66306, 27680665, 33188, 0, 0, 2, 75607, "1791002134187542138", "1791381711660219513"],
+      "identity_after": [66306, 27680665, 33188, 0, 0, 2, 75607, "1791002134187542138", "1791381711660219513"],
+      "consistency_observed": {"parents_directory_nonsymlink": true, "parent_identity_unchanged": true, "leaf_regular_nonsymlink": true, "leaf_lstat_fd_identity_unchanged": true, "read_bytes_equal_size": true}
+    },
+    {
+      "id": "fault_command",
+      "path": "artifacts/rea-bridge-20261107/fault-run/command.json",
+      "bytes": 1874,
+      "sha256": "cf1a4326f9a1e31a8cfefff144f3384aa0b87c663073e18cf721e1e39538343e",
+      "identity_before": [66306, 12235410, 33188, 0, 0, 1, 1874, "1794041860497814679", "1794041860497814679"],
+      "identity_after": [66306, 12235410, 33188, 0, 0, 1, 1874, "1794041860497814679", "1794041860497814679"],
+      "consistency_observed": {"parents_directory_nonsymlink": true, "parent_identity_unchanged": true, "leaf_regular_nonsymlink": true, "leaf_lstat_fd_identity_unchanged": true, "read_bytes_equal_size": true}
+    },
+    {
+      "id": "old_manifest",
+      "path": "artifacts/carla/build-manifests/20261003T084535Z-a79d7577662a/manifest.json",
+      "bytes": 38956,
+      "sha256": "066ade3cb8c83756e65feacfa9f97660a6d43fe2992ec91fb40595da8e0800f7",
+      "identity_before": [66306, 14065870, 33188, 0, 0, 1, 38956, "1791017165320695853", "1791017165320695853"],
+      "identity_after": [66306, 14065870, 33188, 0, 0, 1, 38956, "1791017165320695853", "1791017165320695853"],
+      "consistency_observed": {"parents_directory_nonsymlink": true, "parent_identity_unchanged": true, "leaf_regular_nonsymlink": true, "leaf_lstat_fd_identity_unchanged": true, "read_bytes_equal_size": true}
+    },
+    {
+      "id": "manifest_doc",
+      "path": "docs/carla-build-manifest.md",
+      "bytes": 5646,
+      "sha256": "89ab07e4840a926806cd8f18147712727a1b399a11f5739d7ab9c535fc511266",
+      "identity_before": [66306, 4194354, 33204, 1000, 1000, 1, 5646, "1791000119234160550", "1791000119234160550"],
+      "identity_after": [66306, 4194354, 33204, 1000, 1000, 1, 5646, "1791000119234160550", "1791000119234160550"],
+      "consistency_observed": {"parents_directory_nonsymlink": true, "parent_identity_unchanged": true, "leaf_regular_nonsymlink": true, "leaf_lstat_fd_identity_unchanged": true, "read_bytes_equal_size": true}
+    },
+    {
+      "id": "plan",
+      "path": "docs/carla-target-profile-plan-20261203.md",
+      "bytes": 4773,
+      "sha256": "0ad93f37589cd12f60ca86d9484a7734d79da18f0ea920c0d0857ee3dcf4c926",
+      "identity_before": [66306, 4230126, 33204, 1000, 1000, 1, 4773, "1796311701798224791", "1796311701798224791"],
+      "identity_after": [66306, 4230126, 33204, 1000, 1000, 1, 4773, "1796311701798224791", "1796311701798224791"],
+      "consistency_observed": {"parents_directory_nonsymlink": true, "parent_identity_unchanged": true, "leaf_regular_nonsymlink": true, "leaf_lstat_fd_identity_unchanged": true, "read_bytes_equal_size": true}
+    },
+    {
+      "id": "historical_doc",
+      "path": "docs/carla-vulkan-bridge-rea-20261107.md",
+      "bytes": 11781,
+      "sha256": "fb679e1fb49a73b99c0a041302201b71e859f99a366bf13e1d7ff160798c2eeb",
+      "identity_before": [66306, 4194326, 33204, 1000, 1000, 1, 11781, "1796089003604352794", "1796089003604352794"],
+      "identity_after": [66306, 4194326, 33204, 1000, 1000, 1, 11781, "1796089003604352794", "1796089003604352794"],
+      "consistency_observed": {"parents_directory_nonsymlink": true, "parent_identity_unchanged": true, "leaf_regular_nonsymlink": true, "leaf_lstat_fd_identity_unchanged": true, "read_bytes_equal_size": true}
+    }
+  ],
+  "static_elf_observation": {
+    "source_id": "binary",
+    "command_argv": ["/usr/bin/timeout", "--signal=TERM", "--kill-after=2s", "10s", "/usr/bin/readelf", "-h", "-n", "/proc/self/fd/3"],
+    "fd3": "inherited read-only descriptor for the already checked binary; no execution of target bytes",
+    "process_timeout_ms": 15000,
+    "output_limit_bytes": 65536,
+    "exit_code": 0,
+    "signal": null,
+    "stderr": "",
+    "elf_class": "ELF64",
+    "data": "little endian",
+    "os_abi": "UNIX - System V",
+    "type": "EXEC",
+    "machine": "AArch64",
+    "entry_point": "0x4247000",
+    "gnu_abi_note": {"os": "Linux", "abi": "4.18.20"},
+    "gnu_build_id": "3ef77b2f7641b244",
+    "gnu_build_id_bytes": 8,
+    "interpretation": "Header and notes identify this file statically; they do not establish compile macros, source provenance, host ABI compatibility, or runtime success."
+  },
+  "comparison_declared_historical_hash": {
+    "source_id": "historical_doc",
+    "line": 32,
+    "declared_record_date": "2026-11-07",
+    "declared_sha256": "c9defcb3ee951ef3e7da09230f030921f8c1cfc99cea0a073633b9c72d99a3e8",
+    "observed_source_id": "binary",
+    "equal": true,
+    "result": "HISTORICAL_DECLARED_SHA256_MATCH",
+    "limit": "Current file bytes match the hash claimed by the historical document; this does not independently re-observe historical execution or verify the build profile."
+  },
+  "historical_executable_selection": {
+    "source_id": "fault_command",
+    "format": "JSON argv array, read only as data",
+    "file_command_argv_index": 11,
+    "file_command_value": "file /artifacts/carla/cooked-client-diagnostic-20261007T1400/CarlaUnreal/Binaries/LinuxArm64/CarlaUnreal",
+    "args_executable_argv_index": 23,
+    "args_executable_value": "/artifacts/carla/cooked-client-diagnostic-20261007T1400/CarlaUnreal/Binaries/LinuxArm64/CarlaUnreal",
+    "mapped_main_relative_path": "artifacts/carla/cooked-client-diagnostic-20261007T1400/CarlaUnreal/Binaries/LinuxArm64/CarlaUnreal",
+    "mapping_basis": "literal /artifacts suffix corresponds to the selected local artifacts path; no container mount or historical process identity was re-verified",
+    "selected_path_agrees": true,
+    "command_replayed": false
+  },
+  "receipt_declared_fields": {
+    "source_id": "receipt",
+    "TargetName": "CarlaUnreal",
+    "Platform": "LinuxArm64",
+    "Configuration": "Development",
+    "TargetType": "Game",
+    "IsTestTarget": false,
+    "Architecture": "arm64",
+    "Project": "../../CarlaUnreal.uproject",
+    "Launch": "$(ProjectDir)/Binaries/LinuxArm64/CarlaUnreal",
+    "Version": {"MajorVersion": 5, "MinorVersion": 5, "PatchVersion": 4, "Changelist": 0, "CompatibleChangelist": 37670630, "IsLicenseeVersion": 0, "IsPromotedBuild": 0, "BranchName": "UE5", "BuildId": "e083e7c8-2d51-444c-ae39-b972655e30ca"},
+    "BuildProducts": [
+      {"Path": "$(ProjectDir)/Binaries/LinuxArm64/CarlaUnreal", "Type": "Executable"},
+      {"Path": "$(ProjectDir)/Binaries/LinuxArm64/CarlaUnreal.debug", "Type": "SymbolFile"},
+      {"Path": "$(ProjectDir)/Binaries/LinuxArm64/CarlaUnreal.sym", "Type": "SymbolFile"}
+    ],
+    "AdditionalProperties": [{"Name": "SDK", "Value": "Not Applicable"}],
+    "referenced_products_opened": false,
+    "receipt_mtime_utc": "2026-10-03T04:35:34.187Z",
+    "binary_mtime_utc": "2026-10-07T14:04:37.401Z",
+    "ubt_version_build_id_json_pointer": "/Version/BuildId",
+    "ubt_version_build_id_is_elf_gnu_build_id": false,
+    "binary_binding": "UNKNOWN",
+    "limit": "The apparently older, unbound companion receipt lists product paths/types without their hashes; names, timestamps and the UBT version BuildId do not bind it to the current diagnostic executable."
+  },
+  "old_manifest_declared_observations": {
+    "source_id": "old_manifest",
+    "schema_version": 3,
+    "created_at": "2026-10-03T08:45:35.378929+00:00",
+    "declared_status": "PASS",
+    "declared_command_argv": ["make", "carla-manifest"],
+    "declared_runtime": {"container": true, "docker_arch": "arm64", "host_arch": "arm64"},
+    "toolchain_image": {"reference": "my-ad/carla-toolchain:arm64", "id": "sha256:6dd61c0cc7b860865e1b2ef14a54af1a097d7f6e5fed4a0bb9407a6cec79a064"},
+    "repositories": {
+      "project": {"git": {"head": "b5016fd98787e0227cae9cb777f26054466a6e1c", "branch": "main", "status": "clean"}, "tracked_diff_bytes": 0, "untracked_count": 0},
+      "carla": {"git": {"head": "f6cbc59bc678e441ee5e48c549ac210d2707d969", "branch": "dgx-arm64", "status": "clean"}, "tracked_diff_bytes": 0, "untracked_count": 0},
+      "ue": {"git": {"head": "5502950e1644fc3863fbd7274150d36c7ff3523c", "branch": "dgx-arm64", "status": "clean"}, "tracked_diff_bytes": 0, "untracked_count": 0}
+    },
+    "ue_head_json_pointer": "/repositories/ue/git/head",
+    "key_files_count": 215,
+    "source_lock_drift": {
+      "drifted": ["carla", "unreal_engine"],
+      "carla": {"pin": "234caf5f30ab56eacf093e699e5adc1459fe725c", "actual_head": "f6cbc59bc678e441ee5e48c549ac210d2707d969", "state": "drifted"},
+      "unreal_engine": {"pin": "791a451d24179902005b15d1d6af71450ff37637", "actual_head": "5502950e1644fc3863fbd7274150d36c7ff3523c", "state": "drifted"}
+    },
+    "record_contains_exact_diagnostic_stage_path": false,
+    "record_contains_binary_sha256": false,
+    "record_contains_elf_gnu_build_id": false,
+    "record_contains_receipt_ubt_build_id": false,
+    "manifest_capture_or_verify_run": false,
+    "live_source_state_compared": false,
+    "binary_binding": "UNKNOWN",
+    "limit": "Historical input capture and its declared PASS/clean states are not current verification or proof that these inputs produced the selected later binary; patch/snapshot contents and toolchain image were not re-verified."
+  },
+  "result": {
+    "observation_status": "READ_ONLY_STATIC_COMPLETE",
+    "binary_identity": "HISTORICAL_DECLARED_SHA256_MATCH",
+    "receipt_to_binary": "UNKNOWN",
+    "manifest_to_binary": "UNKNOWN",
+    "source_to_binary": "UNKNOWN",
+    "target_compile_profile": "UNKNOWN",
+    "target_build_gate": "UNKNOWN"
+  },
+  "delivery_checks": {
+    "json_syntax": "JSON.parse succeeded",
+    "source_recheck_count": 7,
+    "all_recorded_bytes_and_sha256_matched": true,
+    "all_recorded_leaf_identities_and_nonsymlink_parent_checks_unchanged": true,
+    "meaning": "Delivery consistency checks only; no build/profile/runtime acceptance."
+  },
+  "unknowns": [
+    "No same-build record binds the selected executable digest to this receipt, final link inputs, exact compiler options/definitions, or source snapshots.",
+    "The companion receipt may predate the diagnostic rebuild or have been retained during staging; its true build relationship is unknown, independent of timestamp ordering.",
+    "The historical manifest does not bind the October 7 diagnostic-stage executable to its October 3 source/toolchain capture.",
+    "Current audited source and intermediate response/definitions files have not been shown to be inputs of this exact binary.",
+    "Callback/layer configuration and runtime behavior of this exact build remain unknown; no profile or runtime acceptance follows from the hash match."
+  ],
+  "required_next_evidence": [
+    {"id": "same_build_inputs", "requirement": "A preserved build invocation identity tying actual project/CARLA/UE HEADs, tracked patches, relevant untracked/ignored/generated inputs and immutable toolchain identity to the output; historical environment pins alone are insufficient."},
+    {"id": "exact_compile_records", "requirement": "The exact CarlaUnreal Game LinuxArm64 arm64 Development compile actions, response files and all referenced definitions/shared definitions with hashes, tied to the objects used in that invocation."},
+    {"id": "link_and_stage_binding", "requirement": "The actual final link action and hashed objects/archives, post-link/strip outputs and stage-copy chain, ending in this executable SHA256 and GNU build-id, with the companion receipt hash and UBT Version.BuildId captured together."},
+    {"id": "profile_semantics", "requirement": "Evidence for callback/layer and relevant macro choices from those exact compile records, plus source-to-output linkage, before evaluating target profile or integration gates; any future runtime acceptance requires a separate authorized assessment."}
+  ]
+}
