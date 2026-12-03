@@ -388,3 +388,23 @@ bool/float 冒充整数均拒绝；UBT 返回后的其他异常仍保留进程�
 
 这两个问题是临时 fixture/目标元数据核对的结论，尚未执行真实诊断。
 历史构建仍失败、根因仍未确定，实际执行等待修复与定向复核。
+
+## 诊断修复已合入
+
+`a52860d` 已以 `306a6bf` 合入。新的私有诊断根通过持有的 no-follow
+父目录 fd 创建/打开并比较身份，兼容已有 user-owned 0775 artifacts，
+不 chmod 共享目录。正常采样必须无错误、未强制 kill、最终信号为严格整数
+SIGXFSZ，且正常终止确认通过；部分或错误采样保留 trace/errors，标为
+UNRESOLVED，不能再仅凭清理成功声明完整捕获。
+
+协调者实际运行 `make test-carla-dotnet-startup`：32 项、0.278 秒，
+全部通过、无 skip。包含祖先/根目录替换、真实权限布局和生成 GDB 脚本的
+正常/错误/缺失终止信号、强制 kill，以及 task/宿主完整验证路径。
+此前已通过的 61 项 runner 本次未重复运行，原构建 helper 未改。
+已请原 reviewer 定向复核两项复现；仍未执行实际诊断。
+
+当前诊断 launcher SHA256：
+`b6ef0df8b54279ab2bb78e9cc0d1026ccb9cd5f9385b0835714ac340d8b25eab`；
+task SHA256：
+`d2b0b37b3ebfe18b33c232668b18581ca6ec5987762fffb1987e344f42256d6c`。
+独立复核通过后，使用这组身份在无源码挂载的固定容器内执行一次启动诊断。
