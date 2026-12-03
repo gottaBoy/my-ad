@@ -349,6 +349,8 @@ bool/float 冒充整数均拒绝；UBT 返回后的其他异常仍保留进程�
 
 协调者实际运行 `make test-carla-isolated`：98 项、13.967 秒，
 全部通过、无 skip。计数含准备及 runner 临时 fixture，没有运行实际构建。
-独立 reviewer 已安排核对正常和提前失败分支；历史的
-`build-execute-001.json` 及各回执未修改，首次构建仍 `BUILD_FAILED`。
+独立 reviewer 已完成核对：十项定向 FakeDocker 测试、七个退出归一化边界、
+十二个跨两个提前失败状态的伪造记录案例及 null/zero 检查均通过，
+未发现阻断项；子进程和 Docker 状态仍是模拟，不提供实际信号根因证据。
+历史 `build-execute-001.json` 及各回执未修改，首次构建仍 `BUILD_FAILED`。
 固定 `.NET` 启动诊断正在实现，实际诊断和构建重试都尚未执行。

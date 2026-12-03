@@ -677,7 +677,7 @@ fixture，没有对历史 manifest capture/verify、编译、启动或修改 UE/
 | 无 GPU 的固定 UBT 构建入口 | BUILD_FAILED | 真实 UBT=-25/SIGXFSZ，无动作/新输出；原始输入保全与自身容器清理通过 |
 | 本轮 compile/link/output 关联记录 | RECORDED_FAILURE | 实际失败/前后选定输入摘要已留存；源码关联仍 UNKNOWN |
 | 独立审查与实际准备/构建尝试 | ATTEMPT_RECORDED | 准备成功、首次构建失败已核对；下一步定位启动 SIGXFSZ |
-| 固定 `.NET` 启动诊断与信号错误记录 | IN_PROGRESS | 信号/提前失败校验已合入 `d8483e0`，98项fixture通过、待独立复核；启动诊断实现中 |
+| 固定 `.NET` 启动诊断与信号错误记录 | IN_PROGRESS | 信号/提前失败校验已合入 `d8483e0`，98项fixture及独立复核通过；启动诊断实现中 |
 | 真实 bridge 接入与 CPU 验收 | LATER | 新基线/owner/callback/失败语义明确后推进，默认关闭 |
 | GPU A/B/A 和 CARLA runtime | PAUSED | 仍需另行授权与维护窗口 |
 
