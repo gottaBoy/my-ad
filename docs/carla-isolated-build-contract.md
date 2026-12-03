@@ -47,6 +47,11 @@ Make 入口 `make carla-isolated-prepare` 对应默认只读计划，
 `make carla-isolated-prepare-execute` 才会创建独立副本；
 `make test-carla-isolated-prepare` 仅运行小型临时复制测试。
 准备脚本的回执与文件用途见[准备用法](carla-isolated-preparation.md)。
+`make carla-isolated-build CARLA_PREPARATION_DIR=/absolute/run` 仅打印构建计划；
+`make carla-isolated-build-execute CARLA_PREPARATION_DIR=/absolute/run` 才启动
+固定隔离构建。两个入口都要求显式提供准备目录，不猜测“最新结果”。
+`make test-carla-isolated` 运行准备/runner 两组临时 fixture 测试；
+退出、产物和源码关联状态的含义见[构建用法](carla-isolated-build-runner.md)。
 
 固定原始根：
 
@@ -144,6 +149,19 @@ symlink 仍拒绝，不通过挂载原始目录绕过。
 UBT 使用精确 `/usr/share/dotnet/dotnet`，不假设 `/usr/bin/dotnet` 存在。
 其自身、已有 UBT DLL、runtimeconfig 与程序集，以及上述 image tools
 分别记录身份；不通过运行生成的 CarlaUnreal 验证编译器或运行时。
+
+第二次本地预检及后续有界链接诊断又确认两个 UBT image-tool 别名：
+`Engine/Binaries/DotNET/UnrealBuildTool/llvm/llvm-ar` 精确指向
+`/usr/bin/llvm-ar-18`，同目录 `llvm-objcopy` 精确指向
+`/usr/bin/llvm-objcopy-18`。这两个也使用 `target_scope=image`，
+主机不跟随、容器预检解析/hash，不扩大为 `/usr` 的通用链接许可。
+当前 image-tool 精确集合因此为 11 个路径。
+
+独立审查要求 Git 身份捕获在 diff 前禁用或拒绝仓库 clean/process 过滤器，
+固定 Git executable、清理可影响 helper 执行的继承环境，并以临时测试证明
+计划阶段不执行过滤命令。复制/hash 的读取量也必须以扫描时的大小为硬界限，
+只可额外探测一个字节用于拒绝变大的输入，不将额外字节写入副本，并控制
+累计实际复制量。两项修复完成前不再执行主目录 plan 或实际复制。
 
 小型 preparation.json 额外固定 `limits`、`selection`、`verification`；
 `limits.build_growth_bytes=68719476736`。公开只读接口为

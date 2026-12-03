@@ -44,3 +44,52 @@ python3 -B scripts/carla/prepare_isolated_baseline.py > artifacts/carla-isolated
 
 已向原准备 agent 发送修正：精确增加 CarlaTools 四个映射及回归测试，
 不扩大到任意插件或放开外部链接。下一次预检保存新文件，不覆盖这次记录。
+
+## 合并验证与第二次预检
+
+CarlaTools 修复 `fa63b46` 已以 `4b75ba0` 合入；runner 两个提交已以
+`6817a7b`、`b27a86e` 合入。协调者实际执行：
+
+```sh
+python3 -B -m unittest -v tests.test_carla_isolated_preparation tests.test_carla_isolated_build
+```
+
+本次主工作区运行 62 项，12.024 秒，全部通过、无 skip。测试仍是临时目录、
+模拟构建和 FakeDocker，不是实际 UE 编译。runner 默认 CLI 也输出
+`PLAN_ONLY`，没有联系 Docker；新增 Make 构建入口默认计划，执行需使用
+独立的 `carla-isolated-build-execute` 并显式提供准备目录。
+
+第二次准备计划保存为同目录 `preparation-plan-002.json`，返回码 1。
+`selected-scan` 停在 UBT 自带的
+`Engine/Binaries/DotNET/UnrealBuildTool/llvm/llvm-ar -> /usr/bin/llvm-ar-18`。
+完整回执 SHA256：
+`771563b5cb43d2a8c600f1029852c1b51bf95156c5c6b156174becc5eee20375`。
+失败消息已包含明确标为 incomplete 的扫描前缀进度，不将其当作最终总量。
+
+为集中核对未覆盖链接，协调者另用准备 helper 的 `walk_selected` 和
+`link_mapping` 做了一次只读诊断：不调用 Git、不复制、不启动工具；沿用
+120 秒、200 万条目、600 GiB 等扫描上限，最多收集 64 个映射错误。
+本次遍历完成，观察到 589837 个条目、249672538495 个逻辑字节；
+这是所选目录当时的元数据统计，不是完整内容 hash、准备成功或依赖闭包证明。
+
+诊断仅发现 UBT 目录的两个额外映射：`llvm-ar -> /usr/bin/llvm-ar-18` 和
+`llvm-objcopy -> /usr/bin/llvm-objcopy-18`。契约已精确纳入，准备与 runner
+各自修正中；主机不跟随目标，实际工具只在固定容器 image 内验证。
+本地文件 `link-diagnostic-001.json` 的 SHA256：
+`fabe4d84b18f7b4c0ed83d1d04817cbe6de9f7a8fd290ceb522a7835671842db`。
+
+## 独立审查发现
+
+准备 reviewer 在小型临时 fixture 复现两个问题，实际准备和后续 plan
+暂不继续，先由原实现 agent 修复：
+
+1. P1：`git diff --no-ext-diff --no-textconv` 仍可能执行配置的
+   clean/process filter，破坏计划的只读承诺。需拒绝或可靠禁用这些驱动，
+   固定 Git 路径、清理 helper 相关环境，并测试过滤命令完全不执行。
+2. P2：源文件打开后若继续变大，原实现直到 EOF 才拒绝，可能已多写副本。
+   需按封存大小限制读取，最多额外探测一字节且不写入，并限制累计复制量。
+
+过滤器写文件的复现发生在临时测试仓库。协调者用固定 `/usr/bin/git`、
+清空继承环境、禁用 system/global 配置，仅读取两个实际原仓库当前有效的
+filter clean/process 配置键；均无匹配。这个检查不是历史保全证明，
+更不能代替修复和回归测试。实际大目录复制、Docker 和编译仍未执行。

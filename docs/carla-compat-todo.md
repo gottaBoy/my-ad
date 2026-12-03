@@ -673,10 +673,10 @@ fixture，没有对历史 manifest capture/verify、编译、启动或修改 UE/
 
 | 待办 | 状态 | 验收 |
 | --- | --- | --- |
-| 隔离副本、选定输入和资源预检 | IN_PROGRESS | 新目录、独立 inode、hash/dirty patch、磁盘余量与有界扫描 |
-| 无 GPU 的固定 UBT 构建入口 | IN_PROGRESS | 精确 ARM64 image、network none、2 jobs/32 GiB、不写原源码 |
-| 本轮 compile/link/output 关联记录 | PLANNED | 复用缓存明确标记，不因旧 binary 或 UBT exit 0 假报完整新基线 |
-| 独立审查与实际准备/构建尝试 | PENDING | 合并后在主工作区执行，失败也保留原始记录 |
+| 隔离副本、选定输入和资源预检 | REVIEW_FIXES | 已交付；先修 Git filter、流式复制字节界限和两个 UBT 工具映射 |
+| 无 GPU 的固定 UBT 构建入口 | REVIEW_FIXES | 已交付；独立审查及两个 UBT 工具别名预检补齐中 |
+| 本轮 compile/link/output 关联记录 | IMPLEMENTED_NOT_RUN | 已有固定记录入口；复用缓存不冒充完整新基线 |
+| 独立审查与实际准备/构建尝试 | IN_PROGRESS | 两次真实只读 plan 已记录；实际复制/编译待审查修正 |
 | 真实 bridge 接入与 CPU 验收 | LATER | 新基线/owner/callback/失败语义明确后推进，默认关闭 |
 | GPU A/B/A 和 CARLA runtime | PAUSED | 仍需另行授权与维护窗口 |
 
@@ -710,3 +710,10 @@ image 内 LLVM 18 的绝对 symlink；契约已增加逐路径、逐目标的精
 原映射只覆盖 `Carla`。已核对精确目标，向准备 agent 发送修正和回归测试，
 无源码复制、容器或构建启动。命令、失败回执摘要及文件用途见
 [本轮实施记录](carla-isolated-baseline-results-20261203.md)。
+
+CarlaTools 修复和 runner 已合入；主工作区实际运行 62 项新测试全部通过。
+第二次 plan 停在 UBT 目录的 image-tool 链接；随后 no-Git 有界元数据诊断
+完整遍历 589837 条目，只找到两个额外 UBT 映射，已分别派给准备/runner
+作者补齐。独立准备审查还复现 Git clean/process filter 写 fixture 与
+增长输入超额复制两个问题，先修再恢复实际 plan/复制。完整内容 hash、
+依赖闭包、实际构建与 GPU/runtime 验收均未因此提升。

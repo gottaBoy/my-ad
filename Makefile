@@ -101,6 +101,7 @@ test-carla-tls-offline:
 .PHONY: carla-owner-protocol test-carla-owner-protocol
 .PHONY: carla-callback-wait test-carla-callback-wait
 .PHONY: carla-isolated-prepare carla-isolated-prepare-execute test-carla-isolated-prepare
+.PHONY: carla-isolated-build carla-isolated-build-execute test-carla-isolated
 
 carla-isolated-prepare:
 	env -u LD_LIBRARY_PATH -u LD_DEBUG -u LD_DEBUG_OUTPUT \
@@ -116,6 +117,26 @@ test-carla-isolated-prepare:
 	env -u LD_LIBRARY_PATH -u LD_DEBUG -u LD_DEBUG_OUTPUT \
 		-u LD_AUDIT -u LD_PRELOAD PYTHONDONTWRITEBYTECODE=1 \
 		python3 -B -m unittest discover -s tests -p 'test_carla_isolated_preparation.py' -v
+
+carla-isolated-build:
+	@test -n "$(CARLA_PREPARATION_DIR)" || { echo "CARLA_PREPARATION_DIR is required"; exit 64; }
+	env -u LD_LIBRARY_PATH -u LD_DEBUG -u LD_DEBUG_OUTPUT \
+		-u LD_AUDIT -u LD_PRELOAD PYTHONDONTWRITEBYTECODE=1 \
+		python3 -B scripts/carla/run_isolated_baseline.py \
+			--preparation-dir "$(CARLA_PREPARATION_DIR)"
+
+carla-isolated-build-execute:
+	@test -n "$(CARLA_PREPARATION_DIR)" || { echo "CARLA_PREPARATION_DIR is required"; exit 64; }
+	env -u LD_LIBRARY_PATH -u LD_DEBUG -u LD_DEBUG_OUTPUT \
+		-u LD_AUDIT -u LD_PRELOAD PYTHONDONTWRITEBYTECODE=1 \
+		python3 -B scripts/carla/run_isolated_baseline.py --execute \
+			--preparation-dir "$(CARLA_PREPARATION_DIR)"
+
+test-carla-isolated:
+	env -u LD_LIBRARY_PATH -u LD_DEBUG -u LD_DEBUG_OUTPUT \
+		-u LD_AUDIT -u LD_PRELOAD PYTHONDONTWRITEBYTECODE=1 \
+		python3 -B -m unittest -v tests.test_carla_isolated_preparation \
+			tests.test_carla_isolated_build
 
 test-carla-compat:
 	env -u LD_LIBRARY_PATH -u LD_DEBUG -u LD_DEBUG_OUTPUT \
