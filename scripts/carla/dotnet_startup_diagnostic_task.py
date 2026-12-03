@@ -62,7 +62,9 @@ import collections, hashlib, json, os, re, stat, time
 import gdb
 EXPECTED_ENV = __ENVIRONMENT__
 report = {"schema_version": 1, "status": "GDB_UNAVAILABLE", "cause_confirmed": False,
-          "syscalls": [], "errors": [], "inferior_cleanup_confirmed": False}
+          "syscalls": [], "errors": [], "inferior_cleanup_confirmed": False,
+          "inferior_kill_attempted": False, "signal_delivery_attempted": False,
+          "inferior_final_signal": None, "normal_signal_termination_confirmed": False}
 history = collections.deque(maxlen=64)
 pending = {}
 saved_fds = set()
@@ -131,6 +133,15 @@ def text(command):
     if len(value) > 65536:
         report.setdefault("text_truncated", []).append(command)
     return value[:65536]
+def deliver_sigxfsz():
+    report["signal_delivery_attempted"] = True
+    gdb.execute("signal SIGXFSZ")
+    try:
+        report["inferior_final_signal"] = int(gdb.parse_and_eval("$_exitsignal"))
+        if report["inferior_final_signal"] != 25:
+            report["errors"].append("inferior final signal differs from SIGXFSZ")
+    except Exception as error:
+        report["errors"].append("inferior final signal unavailable: " + str(error)[:1024])
 def image_mapping(pid):
     matches = []
     maps = proc_bytes(pid, "maps", 1024**2).decode("utf-8", "replace").splitlines()
@@ -233,12 +244,7 @@ try:
             report["descriptors"] = [
                 descriptor(inferior_pid, number) for number in sorted(saved_fds)]
             report["loaded_runtime"] = image_mapping(inferior_pid)
-            report["signal_delivery_attempted"] = True
-            gdb.execute("signal SIGXFSZ")
-            try:
-                report["inferior_final_signal"] = int(gdb.parse_and_eval("$_exitsignal"))
-            except Exception:
-                report["inferior_final_signal"] = None
+            deliver_sigxfsz()
             break
         hits = [number for number in last.get("breakpoints", []) if number in syscall_breakpoints]
         if len(hits) != 1:
@@ -294,8 +300,7 @@ finally:
                 "signal_delivery_attempted"):
             if inferior_pid is None or current != inferior_pid:
                 raise ValueError("inferior identity differs before signal delivery")
-            report["signal_delivery_attempted"] = True
-            gdb.execute("signal SIGXFSZ")
+            deliver_sigxfsz()
             current = int(gdb.selected_inferior().pid)
         if current:
             if inferior_pid is not None and current != inferior_pid:
@@ -303,8 +308,17 @@ finally:
             report["inferior_kill_attempted"] = True
             gdb.execute("kill", to_string=True)
         report["inferior_cleanup_confirmed"] = int(gdb.selected_inferior().pid) == 0
+        report["normal_signal_termination_confirmed"] = (
+            report["inferior_cleanup_confirmed"] and not report["inferior_kill_attempted"]
+            and type(report["inferior_final_signal"]) is int
+            and report["inferior_final_signal"] == 25)
     except Exception as error:
         report["errors"].append("inferior cleanup: " + str(error)[:1024])
+    if report["status"] == "SIGXFSZ_CAPTURED" and (
+            report["errors"] or not report["normal_signal_termination_confirmed"]
+            or report.get("environment_matches") is not True
+            or report.get("limits_match") is not True or report.get("text_truncated")):
+        report["status"] = "SIGXFSZ_PARTIAL"
     data = (json.dumps(report, sort_keys=True, indent=2) + "\n").encode()
     if len(data) > 1024**2:
         raise ValueError("GDB evidence exceeds bound")
@@ -469,8 +483,16 @@ def run_command(name: str, output: Path, deadline: float) -> dict:
 
 
 def capture_available(value: dict) -> bool:
-    return value.get("status") == "SIGXFSZ_CAPTURED" \
+    return type(value) is dict \
+        and type(value.get("schema_version")) is int and value["schema_version"] == 1 \
+        and value.get("status") == "SIGXFSZ_CAPTURED" \
         and value.get("stop_signal") == "SIGXFSZ" \
+        and type(value.get("errors")) is list and value["errors"] == [] \
+        and value.get("inferior_kill_attempted") is False \
+        and type(value.get("inferior_final_signal")) is int \
+        and value["inferior_final_signal"] == int(signal.SIGXFSZ) \
+        and value.get("normal_signal_termination_confirmed") is True \
+        and not value.get("unexpected_stop") and not value.get("text_truncated") \
         and value.get("cause_confirmed") is False \
         and value.get("environment_matches") is True \
         and value.get("limits_match") is True \
@@ -581,6 +603,10 @@ def execute_task(output: Path = OUTPUT) -> tuple[dict, int]:
                         raise ValueError("invalid GDB evidence file")
                     evidence = json.loads(path.read_bytes())
                     result["gdb_evidence"] = identity(path, MAX_JSON)
+                    result["gdb_capture_errors"] = evidence.get("errors")
+                    result["gdb_capture_complete"] = capture_available(evidence)
+                    if not result["gdb_capture_complete"]:
+                        result["gdb_unavailable"] = "Retained GDB evidence is partial or incomplete."
                     observed = [item for item in evidence.get("loaded_runtime", [])
                                 if item.get("tool") == "libcoreclr"]
                     if observed:

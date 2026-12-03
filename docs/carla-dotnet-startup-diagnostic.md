@@ -96,6 +96,14 @@ attempt writes, exact effective inspector, and identity-bound cleanup through
 a private imported helper module. Only its expected diagnostic label,
 command and exact two-bind table are specialized. The build CLI/files are
 unchanged; the two helper source hashes are pinned and rechecked.
+The diagnostic bootstraps its private root through a held no-follow FD for
+the user-owned artifacts parent, which may retain its existing 0775 mode.
+It pins every actual ancestor, rejects a world-writable or unowned parent,
+and requires a user-owned root with no group/other write permission.
+The root's named identity is compared before/after opening with its FD
+identity; ancestry or root replacement prevents attempt creation/start.
+All later attempts and writes use private-root pins. No shared directory
+is chmodded, and the build helper's private-leaf rule is unchanged.
 Only the exact reviewed pairs from `613ffac` and current main `d8483e0`
 are accepted, with `helper_revision` and both hashes recorded. The latter
 adds build process-error reporting without changing these isolation APIs;
@@ -137,9 +145,16 @@ SDK metadata identities, output file hashes, limits and all retained errors.
 
 `DOTNET_STARTUP_NOT_REPRODUCED` means the non-debugged version command
 returned zero; no GDB trial follows. `DOTNET_SIGXFSZ_CAPTURED` means the
-signal was reproduced and the bounded trace/environment/limits/own-inferior
-cleanup checks succeeded. `DOTNET_SIGXFSZ_UNRESOLVED` means the original
-signal reproduced but debugger evidence was unavailable or incomplete.
+signal was reproduced and the complete bounded trace/environment/limits
+checks succeeded, with a canonical empty error array, an explicitly false
+forced-kill flag, and normal termination confirmed by an integer final
+signal exactly `SIGXFSZ`. Cleanup alone cannot prove normal signal delivery.
+Missing fields, null/wrong/bool/float final signals, errors, forced kills,
+or incomplete/truncated captures cannot receive that status.
+`DOTNET_SIGXFSZ_UNRESOLVED` means the original signal reproduced but debugger
+evidence was unavailable or incomplete; partial traces and their errors
+remain retained, with `gdb_capture_complete=false`. Generated traces mark
+delivery/capture failures `SIGXFSZ_PARTIAL` instead of completed capture.
 These three completed diagnostic outcomes return CLI zero without passing
 any build, provenance, or runtime gate.
 
@@ -166,3 +181,12 @@ is part of implementation verification.
 The 22 diagnostic fixtures and 49 existing runner fixtures passed together
 on 2026-12-03 (71 tests, no skips). The real CLI plan-only check also passed
 without creating an attempt or invoking Docker.
+
+The review follow-up passed 32 diagnostic fixtures and the 49 runner
+fixtures in this worktree together (81 tests, no skips). Seven bootstrap
+fixtures cover the owned 0775 layout, root replacement on either side of
+open, changed ancestors with a preserved parent inode, and unsafe roots.
+Generated GDB simulations and full task/host fixtures retain delivery
+errors, wrong/missing final signals and forced kills as unresolved.
+Regression sensitivity checks reject the prior `f1ace69` bootstrap and
+capture classifier without using actual Docker or tools.

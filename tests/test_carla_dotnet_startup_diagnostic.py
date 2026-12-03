@@ -8,6 +8,7 @@ import json
 import os
 from pathlib import Path
 import signal
+import stat
 import subprocess
 import sys
 import tempfile
@@ -36,6 +37,7 @@ def captured():
         "schema_version": 1, "status": "SIGXFSZ_CAPTURED", "stop_signal": "SIGXFSZ",
         "cause_confirmed": False, "inferior_pid": 123, "inferior_cleanup_confirmed": True,
         "environment_matches": True, "limits_match": True, "signal_delivery_attempted": True,
+        "inferior_kill_attempted": False, "normal_signal_termination_confirmed": True,
         "inferior_final_signal": 25, "registers": dict.fromkeys(("x0", "x1", "x8", "pc", "sp", "lr"), 0),
         "register_text": "fixture registers", "backtrace": "fixture backtrace",
         "disassembly": "fixture disassembly", "siginfo": "fixture siginfo",
@@ -48,8 +50,9 @@ def captured():
 
 
 class FakeTask:
-    def __init__(self, version=0, gdb="captured"):
+    def __init__(self, version=0, gdb="captured", evidence=None):
         self.version, self.gdb, self.calls = version, gdb, []
+        self.evidence = copy.deepcopy(evidence) if evidence is not None else captured()
 
     def tool(self, path, limit, image=False, executable=True):
         if image:
@@ -70,7 +73,7 @@ class FakeTask:
         put(output / f"{name}.stdout", raw)
         put(output / f"{name}.stderr", b"ptrace blocked\n" if name == "gdb" and self.gdb == "blocked" else b"")
         if name == "gdb" and self.gdb == "captured":
-            put(output / "gdb-evidence.json", json.dumps(captured()).encode())
+            put(output / "gdb-evidence.json", json.dumps(self.evidence).encode())
         return {
             "argv": task.command(name), "cwd": "/output", "environment": task.build_environment(),
             "timeout_seconds": task.GDB_SECONDS if name == "gdb" else task.COMMAND_SECONDS,
@@ -402,6 +405,159 @@ class DiagnosticTests(unittest.TestCase):
         self.assertIsNone(self.docker)
         self.assertEqual(result["status"], "DOTNET_DIAGNOSTIC_FAILED")
 
+    def test_owned_0775_artifacts_parent_bootstraps_private_root_and_attempt(self):
+        self.artifacts.chmod(0o775)
+        result = self.run_fixture()
+        self.assertEqual(result["status"], "DOTNET_STARTUP_NOT_REPRODUCED", result["errors"])
+        self.assertEqual(stat.S_IMODE(self.artifacts.stat().st_mode), 0o775)
+        self.assertEqual(stat.S_IMODE(self.output.stat().st_mode), 0o700)
+        self.assertEqual(stat.S_IMODE(Path(result["attempt_dir"]).stat().st_mode), 0o700)
+        self.assertTrue(result["filesystem_ancestry_preserved"])
+        self.assertTrue(result["report_persisted"])
+        self.assertTrue(result["cleaned"])
+
+    def test_bootstrap_rejects_root_replaced_between_stat_and_open(self):
+        self.artifacts.chmod(0o775)
+        real_open = os.open
+        replaced = False
+        old = self.artifacts / "original-root"
+        def opened(path, flags, *args, **kwargs):
+            nonlocal replaced
+            if not replaced and path == self.output.name and kwargs.get("dir_fd") is not None \
+                    and flags & os.O_DIRECTORY:
+                replaced = True
+                self.output.rename(old)
+                self.output.mkdir(mode=0o700)
+            return real_open(path, flags, *args, **kwargs)
+        with mock.patch.object(launcher.os, "open", side_effect=opened):
+            result = self.run_fixture()
+        self.assertTrue(replaced)
+        self.assertIsNone(self.docker)
+        self.assertEqual(result["status"], "DOTNET_DIAGNOSTIC_FAILED")
+        self.assertIn("root replaced during bootstrap", result["errors"][0]["error"])
+        self.assertEqual(list(self.output.iterdir()), [])
+        self.assertEqual(list(old.iterdir()), [])
+
+    def test_bootstrap_rejects_named_root_replaced_after_fd_open(self):
+        self.artifacts.chmod(0o775)
+        real_open = os.open
+        old = self.artifacts / "opened-original-root"
+        replaced = False
+        def opened(path, flags, *args, **kwargs):
+            nonlocal replaced
+            fd = real_open(path, flags, *args, **kwargs)
+            if not replaced and path == self.output.name and kwargs.get("dir_fd") is not None \
+                    and flags & os.O_DIRECTORY:
+                replaced = True
+                self.output.rename(old)
+                self.output.mkdir(mode=0o700)
+            return fd
+        with mock.patch.object(launcher.os, "open", side_effect=opened):
+            result = self.run_fixture()
+        self.assertTrue(replaced)
+        self.assertIsNone(self.docker)
+        self.assertEqual(result["status"], "DOTNET_DIAGNOSTIC_FAILED")
+        self.assertIn("root replaced during bootstrap", result["errors"][0]["error"])
+        self.assertEqual(list(self.output.iterdir()), [])
+        self.assertEqual(list(old.iterdir()), [])
+
+    def test_bootstrap_creation_stays_in_pinned_parent_after_ancestor_swap(self):
+        self.artifacts.chmod(0o775)
+        real_mkdir = os.mkdir
+        old = self.root / "original-artifacts"
+        replaced = False
+        def mkdir(path, *args, **kwargs):
+            nonlocal replaced
+            if not replaced and path == self.output.name and kwargs.get("dir_fd") is not None:
+                replaced = True
+                self.artifacts.rename(old)
+                self.artifacts.mkdir(mode=0o775)
+            return real_mkdir(path, *args, **kwargs)
+        with mock.patch.object(launcher.os, "mkdir", side_effect=mkdir):
+            result = self.run_fixture()
+        self.assertTrue(replaced)
+        self.assertIsNone(self.docker)
+        self.assertEqual(result["status"], "DOTNET_DIAGNOSTIC_FAILED")
+        self.assertFalse(result["filesystem_ancestry_preserved"])
+        self.assertEqual(list(self.artifacts.iterdir()), [])
+        self.assertEqual(list((old / self.output.name).iterdir()), [])
+
+    def test_bootstrap_rejects_changed_ancestor_with_preserved_parent_leaf(self):
+        ancestor = self.root / "ancestor"
+        parent = ancestor / "artifacts"
+        parent.mkdir(parents=True, mode=0o775)
+        parent.chmod(0o775)
+        root = parent / "carla-dotnet-startup"
+        old = self.root / "old-ancestor"
+        real_open = os.open
+        replaced = False
+        original_inode = parent.stat().st_ino
+        def opened(path, flags, *args, **kwargs):
+            nonlocal replaced
+            if not replaced and path == root.name and kwargs.get("dir_fd") is not None:
+                replaced = True
+                ancestor.rename(old)
+                ancestor.mkdir(mode=0o700)
+                (old / "artifacts").rename(parent)
+            return real_open(path, flags, *args, **kwargs)
+        with mock.patch.object(launcher, "OUTPUT_ROOT", root), \
+                mock.patch.object(launcher.os, "open", side_effect=opened):
+            result = self.run_fixture()
+        self.assertTrue(replaced)
+        self.assertEqual(parent.stat().st_ino, original_inode)
+        self.assertIsNone(self.docker)
+        self.assertEqual(result["status"], "DOTNET_DIAGNOSTIC_FAILED")
+        self.assertFalse(result["filesystem_ancestry_preserved"])
+        self.assertEqual(list(root.iterdir()), [])
+
+    def test_bootstrap_rejects_unsafe_roots_and_symlink_ancestry(self):
+        self.artifacts.chmod(0o775)
+        for kind in ("group-writable", "file", "symlink"):
+            with self.subTest(kind=kind):
+                if kind == "group-writable":
+                    self.output.mkdir(mode=0o700)
+                    self.output.chmod(0o775)
+                elif kind == "file":
+                    put(self.output, b"fixture")
+                else:
+                    target = self.root / "other-root"
+                    target.mkdir(mode=0o700)
+                    self.output.symlink_to(target, target_is_directory=True)
+                result = self.run_fixture()
+                self.assertIsNone(self.docker)
+                self.assertEqual(result["status"], "DOTNET_DIAGNOSTIC_FAILED")
+                if kind == "group-writable":
+                    self.assertEqual(stat.S_IMODE(self.output.stat().st_mode), 0o775)
+                    self.output.rmdir()
+                else:
+                    self.output.unlink()
+        old = self.root / "original-artifacts"
+        self.artifacts.rename(old)
+        self.artifacts.symlink_to(old, target_is_directory=True)
+        result = self.run_fixture()
+        self.assertIsNone(self.docker)
+        self.assertEqual(result["status"], "DOTNET_DIAGNOSTIC_FAILED")
+        self.assertEqual(list(old.iterdir()), [])
+
+    def test_bootstrap_requires_owned_root_and_non_world_writable_parent(self):
+        self.output.mkdir(mode=0o700)
+        real_stat = os.stat
+        def metadata(path, *args, **kwargs):
+            observed = real_stat(path, *args, **kwargs)
+            if path == self.output.name and kwargs.get("dir_fd") is not None:
+                return SimpleNamespace(st_mode=observed.st_mode, st_uid=os.geteuid() + 1)
+            return observed
+        with mock.patch.object(launcher.os, "stat", side_effect=metadata):
+            result = self.run_fixture()
+        self.assertIsNone(self.docker)
+        self.assertEqual(result["status"], "DOTNET_DIAGNOSTIC_FAILED")
+        self.assertEqual(list(self.output.iterdir()), [])
+        self.artifacts.chmod(0o777)
+        result = self.run_fixture()
+        self.assertIsNone(self.docker)
+        self.assertEqual(result["status"], "DOTNET_DIAGNOSTIC_FAILED")
+        self.assertIn("not world writable", result["errors"][0]["error"])
+
     def test_captured_classification_requires_environment_and_cleanup(self):
         fake = FakeTask(-25)
         output = self.root / "capture"
@@ -411,6 +567,53 @@ class DiagnosticTests(unittest.TestCase):
         for key in ("environment_matches", "limits_match", "inferior_cleanup_confirmed"):
             value = dict(evidence, **{key: False})
             self.assertEqual(task.classify(result["commands"], value), "DOTNET_SIGXFSZ_UNRESOLVED")
+
+    def test_incomplete_gdb_evidence_stays_unresolved_through_task_and_host(self):
+        variants = [
+            ("errors", lambda value: value.update(errors=["signal delivery failed"])),
+            ("null-signal", lambda value: value.update(inferior_final_signal=None)),
+            ("wrong-signal", lambda value: value.update(inferior_final_signal=11)),
+            ("float-signal", lambda value: value.update(inferior_final_signal=25.0)),
+            ("bool-signal", lambda value: value.update(inferior_final_signal=True)),
+            ("forced-kill", lambda value: value.update(inferior_kill_attempted=True)),
+            ("unconfirmed", lambda value: value.update(normal_signal_termination_confirmed=False)),
+            ("truncated", lambda value: value.update(text_truncated=["info registers"])),
+        ]
+        variants.extend((f"missing-{key}", lambda value, key=key: value.pop(key)) for key in (
+            "errors", "inferior_final_signal", "inferior_kill_attempted",
+            "normal_signal_termination_confirmed", "signal_delivery_attempted", "backtrace",
+        ))
+        for name, mutation in variants:
+            with self.subTest(name=name):
+                evidence = captured()
+                mutation(evidence)
+                result = self.run_fixture(FakeTask(-25, evidence=evidence))
+                self.assertEqual(result["status"], "DOTNET_SIGXFSZ_UNRESOLVED", result["errors"])
+                self.assertEqual(result["task_result"]["task_exit"], 0)
+                self.assertFalse(result["task_result"]["gdb_capture_complete"])
+                self.assertEqual(result["task_result"]["gdb_capture_errors"], evidence.get("errors"))
+                retained = Path(result["attempt_dir"]) / "output/gdb-evidence.json"
+                self.assertEqual(json.loads(retained.read_bytes()), evidence)
+                self.assertTrue(result["cleaned"])
+
+    def test_host_rejects_capture_promotion_over_retained_gdb_errors(self):
+        evidence = captured()
+        evidence["errors"] = ["signal delivery failed"]
+        fake = FakeTask(-25, evidence=evidence)
+        execute_task = fake.execute
+        def forged(output):
+            value, code = execute_task(output)
+            value["status"] = "DOTNET_SIGXFSZ_CAPTURED"
+            value["gdb_capture_complete"] = True
+            (output / "task-result.json").write_text(json.dumps(value))
+            return value, code
+        fake.execute = forged
+        result = self.run_fixture(fake)
+        self.assertEqual(result["status"], "DOTNET_DIAGNOSTIC_FAILED")
+        self.assertIn("completeness/errors", result["errors"][0]["error"])
+        retained = Path(result["attempt_dir"]) / "output/gdb-evidence.json"
+        self.assertEqual(json.loads(retained.read_bytes())["errors"], evidence["errors"])
+        self.assertTrue(result["cleaned"])
 
     def test_sdk_inventory_never_accepts_arbitrary_paths(self):
         for data in (b"8.0.1 [/tmp/sdk]\n", b"../../escape [/usr/share/dotnet/sdk]\n",
@@ -459,8 +662,8 @@ class DiagnosticTests(unittest.TestCase):
             mock.call(task.resource.RLIMIT_FSIZE, (8 * 1024**3, 8 * 1024**3)),
         ])
 
-    def test_fixed_gdb_python_saves_entry_fd_before_return_and_passes_signal(self):
-        output = self.root / "simulated-gdb"
+    def simulate_gdb(self, delivery="normal"):
+        output = self.root / ("simulated-gdb-" + delivery)
         output.mkdir(mode=0o700)
         source = task.gdb_script().decode()
         self.assertTrue(source.startswith("python\n") and source.endswith("\nend\n"))
@@ -492,14 +695,21 @@ class DiagnosticTests(unittest.TestCase):
                 emit()
             elif command == "signal SIGXFSZ":
                 self.assertEqual(current, 4)
-                inferior.pid = 0
-                callbacks["exited"](SimpleNamespace())
+                if delivery == "error":
+                    raise RuntimeError("fixture signal delivery failed")
+                if delivery != "stays-alive":
+                    inferior.pid = 0
+                    callbacks["exited"](SimpleNamespace())
             elif command == "kill":
-                self.fail("normally delivered SIGXFSZ should already have exited")
+                self.assertNotEqual(delivery, "normal")
+                self.assertEqual(inferior.pid, 123)
+                inferior.pid = 0
             return "fixed fixture " + command
         def evaluate(expression):
             if expression == "$_exitsignal":
-                return 25
+                if delivery in ("missing-signal", "stays-alive"):
+                    raise ValueError("fixture final signal unavailable")
+                return 11 if delivery == "wrong-signal" else 25
             return snapshots[current].get(expression[1:], 1234)
         gdb = SimpleNamespace(
             events=SimpleNamespace(
@@ -561,14 +771,41 @@ class DiagnosticTests(unittest.TestCase):
         self.assertEqual(entry["descriptor_at_entry"]["link_text"], "/memfd:doublemapper (deleted)")
         self.assertEqual(returned["signed_return"], -27)
         self.assertEqual(evidence["registers"]["x0"], 2**64 - 27)
-        self.assertEqual(evidence["inferior_final_signal"], 25)
         self.assertTrue(evidence["inferior_cleanup_confirmed"])
         self.assertTrue(evidence["environment_matches"])
         self.assertTrue(evidence["limits_match"])
         self.assertEqual(evidence["loaded_runtime"][0]["sha256"], hashlib.sha256(image).hexdigest())
         self.assertFalse(evidence["cause_confirmed"])
-        self.assertEqual(calls[-1], "signal SIGXFSZ")
         self.assertEqual(handles, {})
+        return evidence, calls
+
+    def test_fixed_gdb_python_saves_entry_fd_before_return_and_passes_signal(self):
+        evidence, calls = self.simulate_gdb()
+        self.assertEqual(evidence["inferior_final_signal"], 25)
+        self.assertEqual(evidence["errors"], [])
+        self.assertFalse(evidence["inferior_kill_attempted"])
+        self.assertTrue(evidence["normal_signal_termination_confirmed"])
+        self.assertTrue(task.capture_available(evidence))
+        self.assertEqual(calls[-1], "signal SIGXFSZ")
+        result = self.run_fixture(FakeTask(-25, evidence=evidence))
+        self.assertEqual(result["status"], "DOTNET_SIGXFSZ_CAPTURED", result["errors"])
+
+    def test_generated_gdb_partial_delivery_is_retained_unresolved_through_host(self):
+        for delivery in ("error", "missing-signal", "wrong-signal", "stays-alive"):
+            with self.subTest(delivery=delivery):
+                evidence, calls = self.simulate_gdb(delivery)
+                self.assertTrue(evidence["errors"])
+                self.assertEqual(evidence["status"], "SIGXFSZ_PARTIAL")
+                self.assertFalse(evidence["normal_signal_termination_confirmed"])
+                self.assertFalse(task.capture_available(evidence))
+                if delivery in ("error", "stays-alive"):
+                    self.assertTrue(evidence["inferior_kill_attempted"])
+                    self.assertEqual(calls[-1], "kill")
+                result = self.run_fixture(FakeTask(-25, evidence=evidence))
+                self.assertEqual(result["status"], "DOTNET_SIGXFSZ_UNRESOLVED", result["errors"])
+                self.assertEqual(result["task_result"]["gdb_capture_errors"], evidence["errors"])
+                self.assertFalse(result["task_result"]["gdb_capture_complete"])
+                self.assertTrue(result["cleaned"])
 
 
 if __name__ == "__main__":

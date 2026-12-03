@@ -238,6 +238,9 @@ def validate_result(output: Path, observed_exit: int) -> tuple[dict, dict]:
         evidence = helpers.task.strict_json(helpers.task.read_bytes(output / "gdb-evidence.json", task.MAX_JSON))
         if value.get("gdb_evidence") != files["gdb-evidence.json"] or evidence.get("cause_confirmed") is not False:
             raise ValueError("GDB evidence identity or cause claim differs")
+        if value.get("gdb_capture_errors") != evidence.get("errors") \
+                or value.get("gdb_capture_complete") is not task.capture_available(evidence):
+            raise ValueError("GDB capture completeness/errors differ from retained trace")
     if value.get("status") != task.classify(commands, evidence):
         raise ValueError("diagnostic classification differs from retained observations")
     sdks = value.get("sdk_inventory")
@@ -314,6 +317,46 @@ def verify_task_source(attempt: Path) -> None:
         raise ValueError("fixed diagnostic input task changed")
 
 
+def bootstrap_output_root(pins) -> None:
+    """Permit the owned shared artifacts parent; keep the diagnostic root private."""
+    parent = OUTPUT_ROOT.parent
+    if not parent.is_absolute() or ".." in parent.parts \
+            or any(character in str(OUTPUT_ROOT) for character in (",", "\n", "\r", "\0")):
+        raise ValueError("unsafe diagnostic output root")
+    flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+    current = Path("/")
+    fd = pins._remember(current, os.open("/", flags))
+    for part in parent.parts[1:]:
+        current = current / part
+        fd = pins._remember(current, os.open(part, flags, dir_fd=fd))
+    metadata = os.fstat(fd)
+    if metadata.st_uid != os.geteuid() or metadata.st_mode & 0o002:
+        raise ValueError("diagnostic artifacts parent must be owned and not world writable")
+    pins.check()
+    try:
+        expected = os.stat(OUTPUT_ROOT.name, dir_fd=fd, follow_symlinks=False)
+    except FileNotFoundError:
+        os.mkdir(OUTPUT_ROOT.name, mode=0o700, dir_fd=fd)
+        expected = os.stat(OUTPUT_ROOT.name, dir_fd=fd, follow_symlinks=False)
+    if not stat.S_ISDIR(expected.st_mode) or expected.st_uid != os.geteuid() \
+            or expected.st_mode & 0o022:
+        raise ValueError("diagnostic output root must be an owned private directory")
+    root_fd = os.open(OUTPUT_ROOT.name, flags, dir_fd=fd)
+    try:
+        opened = os.fstat(root_fd)
+        named = os.stat(OUTPUT_ROOT.name, dir_fd=fd, follow_symlinks=False)
+        if helpers.BindPins.identity(expected) != helpers.BindPins.identity(opened) \
+                or helpers.BindPins.identity(expected) != helpers.BindPins.identity(named):
+            raise ValueError("diagnostic output root replaced during bootstrap")
+        pins._remember(OUTPUT_ROOT, root_fd)
+        root_fd = None
+        pins.private_fd(OUTPUT_ROOT)
+        pins.check()
+    finally:
+        if root_fd is not None:
+            os.close(root_fd)
+
+
 def execute(docker_factory=DockerCLI) -> dict:
     if (os.geteuid(), os.getegid()) != (1000, 1000):
         raise ValueError("diagnostic requires invoking user 1000:1000")
@@ -330,12 +373,10 @@ def execute(docker_factory=DockerCLI) -> dict:
         result["status"], result["failure_stage"] = "DOTNET_DIAGNOSTIC_FAILED", stage
         result["errors"].append({"stage": stage, "error": str(error)})
 
-    with helpers.BindPins([OUTPUT_ROOT.parent]) as pins:
+    with helpers.BindPins([]) as pins:
         try:
-            try:
-                pins.add(OUTPUT_ROOT)
-            except FileNotFoundError:
-                pins.mkdir(OUTPUT_ROOT.parent, OUTPUT_ROOT.name)
+            result["failure_stage"] = "output-root-bootstrap"
+            bootstrap_output_root(pins)
             if shutil.disk_usage(OUTPUT_ROOT).free < task.RESERVE + MAX_ARTIFACTS:
                 raise ValueError("diagnostic requires 256 GiB final reserve plus artifact budget")
             pins.mkdir(OUTPUT_ROOT, name)
