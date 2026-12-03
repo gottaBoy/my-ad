@@ -29,7 +29,7 @@
 | bridge CPU mock 实现 | CPU_MOCK_PASS | 已实现并完成 17 场景与补充测试；真实 UE/Vulkan bridge 未实现，不代表驱动修复 |
 | GPU 受控 A/B/A 复测 S5 | PAUSED | 另行安排可中断设备/维护窗口；保留真实 UE 退出、device loss 和宿主 Xid |
 | CARLA 完整产品验收 S6 | NOT_ACCEPTED | world、同步 tick、RGB/LiDAR、帧对齐、持续运行、正常退出分别通过 |
-| 上一阶段推送已验证提交 | PUSHED | 已推送至 `22016c6`，包含历史 CPU、pool 与 bridge CPU mock；后续只读接入审计见末节 |
+| 上一阶段推送已验证提交 | PUSHED | 已推送至 `48caa3e`，包含历史 CPU、pool、bridge CPU mock 和源码审计；本轮 owner protocol 见末节 |
 
 ## 下一阶段：历史镜像 CPU 对照
 
@@ -469,15 +469,15 @@ direct destroy、generation 和 poison 的边界。
 
 | 待办 | 状态 | 验收 |
 | --- | --- | --- |
-| 固定 10 场景模型 | IN_PROGRESS | deterministic latch，无 sleep，计数和 JSON 固定 |
-| active token 覆盖 fallback/consume/publication | IN_PROGRESS | 资源在 token 释放前不销毁 |
-| direct destroy 与正常 shutdown 共用 gate | IN_PROGRESS | 幂等 close、无双 join、无 wait-idle 冒充 |
-| producer close/generation/poison 失败语义 | IN_PROGRESS | 新调用拒绝，in-flight 真实结果保留 |
-| 独立审查、回归、记录、推送 | PENDING | 仍不修改 UE，不解锁 GPU bridge |
+| 固定 10 场景模型 | REVIEWED | `793d15c`，独立实现审查未发现实质缺陷，字段和计数未改 |
+| active token 覆盖 fallback/consume/publication | REVIEWED | Python 模型的许可与寿命顺序通过审查，不能替代原生/引擎验证 |
+| direct destroy 与正常 shutdown 共用 gate | REVIEWED | 两种入口顺序的并发关闭及失败传播均有固定回归，补测 `4074ca9` |
+| producer close/generation/poison 失败语义 | REVIEWED | 已审双 token queued-poison 和 pre-poison commit 负测 |
+| 独立审查、回归与记录 | DONE | 主工作区 24 owner tests、307 compat tests、44 Waymax tests 通过，无 skip；本轮按授权统一提交推送 |
 
 2026-12-03（Asia/Shanghai）按用户要求继续。计划提交 `a90219f` 后，
 实现 agent `ctx_f6defd6b6847` 和契约审查 agent `ctx_0963e028b81f` 均已
-启动。当前为模型开发和契约审查，不是实际 UE 接入或模型验收完成。
+启动。当时为模型开发和契约审查，不是实际 UE 接入或模型验收完成。
 
 首次契约审查提出 enter 后与 shutdown 竞争的语义问题。已补充固定决定点：
 token 取得不等于允许首次资源访问，首次访问许可与 shutdown 在同一 gate
@@ -491,4 +491,30 @@ mutex 下决定；shutdown 先赢则无资源访问/无 fallback 地取消并释
 并发 `begin_shutdown()` 与 `direct_destroy()` 必须实际交错，断言两个
 关闭者返回但 worker 只 join 一次、owner 只销毁一次。健康 poison 与
 Open/Closing/Closed 生命周期改为两个独立状态，不以 poison 覆盖关闭进度。
-这些要求已交实现 agent，实施与测试仍未验收。
+当时这些要求已交实现 agent，实施与测试尚未验收。
+
+实现 agent 交付 `e14b558`，主线以 `793d15c` 合并，仅新增模型、测试和
+使用说明三个文件。agent 工作树 23 项测试通过，无 skip；包含 10 个固定
+场景的新进程 CLI 测试和独立补充竞争测试。实现已交回原 reviewer 复核，
+尚未将 agent 结果升级为最终验收。ThreadSanitizer 为 `NOT_RUN`，
+该 Python 模型不证明原生 C++ memory-race 或真实 UE 的接入安全。
+主工作区随后执行 `python3 -B -m unittest -v tests.test_carla_owner_protocol`，
+23 项通过，无 skip，含真实 isolated CLI 子进程；`git diff --check` 通过。
+独立实现审查 dispatch 为 `ctx_140950d87157`，当时结果尚未返回。
+
+随后独立审查返回：23 项测试通过，无 skip，在文档规定的模型前提下
+未发现实质缺陷；另行验证关闭 leader 失败可传播给 follower，要求将该证据
+固定为回归。原实现 agent 补测 `beac8ec`，主线以 `4074ca9` 合并，
+只修改测试与使用说明，不改变模型。agent 24 项通过，无 skip；
+两种并发关闭顺序均验证同一错误传播、worker 实际 join 一次、owner
+销毁计数为零、无活动线程，CLI exit 2 且 stdout 为空、不输出 PASS。
+统一兼容测试已纳入 owner protocol，新增 `make carla-owner-protocol`
+和 `make test-carla-owner-protocol`；最终主工作区验证、记录和推送进行中。
+
+最终主工作区 owner protocol 为 24 项测试，全部通过，无 skip。
+`make carla-owner-protocol` 实际运行 10 个场景，11 次 backend、3 次
+fallback，stdout 单对象、stderr 为空、exit 0；有资源限制的独立子进程结果见
+[Owner protocol 结果](carla-owner-protocol-results-20261203.md)。
+随后 `make test-carla-compat` 为 307/307，`make test-waymax` 为 44/44，
+均无 skip；源码审计仍为 `SOURCE_AUDIT_VERIFIED`，Craft manifest 为 `VERIFIED`。
+本阶段记录已完成，仍不宣称真实 UE/C++ bridge 安全或解除 GPU 暂停。

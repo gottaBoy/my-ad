@@ -70,6 +70,9 @@ docs/                      # 方案和验证文档
 真实 UE 的[owner/cache 接入前提审计](docs/carla-bridge-source-audit-results-20261202.md)
 已完成独立审查及 27 个文件、181 次行区间校验；
 `make carla-bridge-source-audit` 可复核，本轮仍未证明真实 bridge 可安全启用。
+外层 admission 与 producer quiescence 的
+[CPU 模型](docs/carla-owner-protocol-results-20261203.md)
+也已通过 10 个场景；它仍不等价于真实 UE 接入。
 CARLA 历史构建和诊断仍保存在 [`docs/carla-dgx-audit.md`](docs/carla-dgx-audit.md)，
 不作为 Waymax 的前置条件。sensing、localization、perception、fusion、
 planning、control 的其它学习路线见

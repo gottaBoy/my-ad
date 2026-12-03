@@ -179,3 +179,9 @@ target binary identity, and runtime behavior remain design-only unknowns.
 The four engine/GPU/CARLA/fault fields remain false. No driver hang, device
 loss, TLS fault, or CARLA defect is reproduced or repaired by this model;
 real bridge implementation, GPU A/B/A, and product acceptance remain paused.
+
+The [final main-workspace record](carla-owner-protocol-results-20261203.md)
+includes the 10-case bounded run, the committed destruction-failure regression,
+and the distinction between model ordering evidence and real UE acceptance.
+`make carla-owner-protocol` runs all fixed cases;
+`make test-carla-owner-protocol` runs the focused suite.
