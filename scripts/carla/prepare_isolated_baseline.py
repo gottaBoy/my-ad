@@ -71,6 +71,10 @@ IMAGE_LINKS = {
         "llvm-readelf", "llvm-strip", "lld", "ld.lld",
     )
 }
+IMAGE_LINKS.update({
+    "Engine/Binaries/DotNET/UnrealBuildTool/llvm/llvm-ar": "/usr/bin/llvm-ar-18",
+    "Engine/Binaries/DotNET/UnrealBuildTool/llvm/llvm-objcopy": "/usr/bin/llvm-objcopy-18",
+})
 OMISSIONS = {
     "carla": {
         "Unreal/CarlaUnreal/DerivedDataCache": "runtime derived data; direct UBT only",
@@ -194,6 +198,8 @@ class Budget:
         self.entries = 0
         self.logical_bytes = 0
         self.allocation_bytes = 0
+        self.copied_bytes = 0
+        self.copy_limit = limits["max_logical_bytes"]
 
     def check(self):
         require(time.monotonic() < self.deadline, "deadline exceeded")
@@ -211,6 +217,12 @@ class Budget:
             self.allocation_bytes += 4096
         require(self.logical_bytes <= self.limits["max_logical_bytes"],
                 "selected logical bytes exceeded")
+
+    def consume_copy(self, count):
+        self.check()
+        require(self.copied_bytes + count <= min(self.copy_limit, self.limits["max_logical_bytes"]),
+                "actual copy logical bytes exceeded")
+        self.copied_bytes += count
 
 
 def strict_json(data):
@@ -233,25 +245,29 @@ def json_bytes(value):
             + "\n").encode("ascii")
 
 
-def hash_fd(fd, budget, destination=None, checkpoint=None):
+def hash_fd(fd, budget, destination=None, checkpoint=None, *, sealed_bytes):
+    require(type(sealed_bytes) is int and sealed_bytes >= 0, "invalid sealed file size")
     digest = hashlib.sha256()
     size = 0
-    while True:
+    while size < sealed_bytes:
         budget.check()
-        block = os.read(fd, CHUNK_BYTES)
-        if not block:
-            return size, digest.hexdigest()
+        block = os.read(fd, min(CHUNK_BYTES, sealed_bytes-size))
+        require(block, "input shrank below sealed size")
         size += len(block)
         digest.update(block)
         if destination is not None:
+            budget.consume_copy(len(block))
             destination.write(block)
         if checkpoint is not None:
             checkpoint(size)
+    budget.check()
+    require(not os.read(fd, 1), "input grew beyond sealed size")
+    return size, digest.hexdigest()
 
 
 def file_receipt(path, run_dir, maximum, budget, entries=None):
-    with regular_fd(path, maximum=maximum, private=True) as (fd, _):
-        size, digest = hash_fd(fd, budget)
+    with regular_fd(path, maximum=maximum, private=True) as (fd, metadata):
+        size, digest = hash_fd(fd, budget, sealed_bytes=metadata.st_size)
     result = {"path": str(path.relative_to(run_dir)), "bytes": size, "sha256": digest}
     if entries is not None:
         result["entries"] = entries
@@ -458,21 +474,17 @@ def walk_selected(root, source, prefixes, budget, apply_omissions=True):
         yield from visit(prefix)
 
 
-def git_bytes(root, args, maximum, budget):
-    """No locks, hooks, external diff, textconv, prompt, lazy fetch, or installs."""
+def git_bytes(root, args, maximum, budget, allowed_returncodes=(0,)):
+    """Use fixed Git and a minimal environment; configured filters are checked separately."""
     with directory_fd(root / ".git"):
         pass
-    env = {**os.environ, "GIT_OPTIONAL_LOCKS": "0", "GIT_NO_LAZY_FETCH": "1",
+    env = {"PATH": "/usr/bin:/bin", "LANG": "C", "LC_ALL": "C",
+           "GIT_OPTIONAL_LOCKS": "0", "GIT_NO_LAZY_FETCH": "1",
            "GIT_TERMINAL_PROMPT": "0", "GIT_CONFIG_NOSYSTEM": "1",
-           "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_PAGER": "cat"}
-    for name in tuple(env):
-        if name.startswith("GIT_") and name not in (
-            "GIT_OPTIONAL_LOCKS", "GIT_NO_LAZY_FETCH", "GIT_TERMINAL_PROMPT",
-            "GIT_CONFIG_NOSYSTEM", "GIT_CONFIG_GLOBAL", "GIT_PAGER",
-        ):
-            del env[name]
-    command = ["git", "--no-optional-locks", "-c", "core.fsmonitor=false", "-c",
-               "core.hooksPath=/dev/null", "-C", str(root), *args]
+           "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_ALLOW_PROTOCOL": ""}
+    command = ["/usr/bin/git", "--no-pager", "--no-optional-locks",
+               "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null",
+               "-c", "protocol.allow=never", "-C", str(root), *args]
     result = bytearray()
     errors = bytearray()
     with subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
@@ -492,7 +504,7 @@ def git_bytes(root, args, maximum, budget):
                         require(len(result) <= maximum and len(errors) <= 65536,
                                 "git output bound exceeded")
             process.wait(timeout=max(0.001, budget.deadline-time.monotonic()))
-            require(process.returncode == 0, "git identity command failed: "
+            require(process.returncode in allowed_returncodes, "git identity command failed: "
                     + errors.decode("utf-8", "replace")[:2000])
         except BaseException:
             try:
@@ -505,6 +517,10 @@ def git_bytes(root, args, maximum, budget):
 
 
 def git_identity(root, budget):
+    filters = git_bytes(root, ["config", "--includes", "--null", "--name-only",
+                              "--get-regexp", r"^filter\..*\.(clean|process)$"],
+                        65536, budget, allowed_returncodes=(0, 1))
+    require(not filters, "configured Git clean/process filters are forbidden")
     head = git_bytes(root, ["rev-parse", "--verify", "HEAD"], 256, budget).decode().strip()
     require(re.fullmatch(r"[0-9a-f]{40,64}", head) is not None, "invalid git HEAD")
     patch = git_bytes(root, ["diff", "--no-ext-diff", "--no-textconv", "--binary",
@@ -575,7 +591,7 @@ def copy_record(record, sources, snapshots, budget, checkpoint=None):
                 out = os.open(destination.name, os.O_WRONLY | os.O_CREAT | os.O_EXCL
                               | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600, dir_fd=parent)
             with os.fdopen(out, "wb") as stream:
-                size, digest = hash_fd(fd, budget, stream, checkpoint)
+                size, digest = hash_fd(fd, budget, stream, checkpoint, sealed_bytes=expected[3])
                 # Preserve executability, give the user write access, strip special bits.
                 os.fchmod(stream.fileno(), 0o700 if expected[2] & 0o111 else 0o600)
             require(size == expected[3], "source size changed during copy")
@@ -731,6 +747,7 @@ def prepare_baseline(sources, artifact_root, execute=False, limits=None):
         log.append({"stage": stage, "selection": report["selection"]})
         stage = "copy"
         copy_budget = Budget(limits, limits["prepare_seconds"])
+        copy_budget.copy_limit = budget.logical_bytes
         manifest = JsonlWriter(run_dir / MANIFEST_PATH, limits["max_manifest_bytes"])
         writers.append(manifest)
         remaining = budget.allocation_bytes
@@ -744,6 +761,8 @@ def prepare_baseline(sources, artifact_root, execute=False, limits=None):
                     manifest.append(entry)
                 remaining -= (((record["identity"][3] + 4095) // 4096) * 4096
                               if record["type"] == "file" else 4096)
+        require(copy_budget.copied_bytes == report["selection"]["logical_bytes"],
+                "actual copy byte count differs from sealed selection")
         manifest.close()
         report["snapshot_manifest"] = file_receipt(
             manifest.path, run_dir, limits["max_manifest_bytes"], copy_budget, manifest.entries)
@@ -930,16 +949,17 @@ def _validate_prepared_snapshot(run_dir, sources, artifact_root, limits, check_s
                 require(set(entry) == {"root", "path", "type", "source_identity", "bytes", "sha256"},
                         "file manifest fields differ")
                 with regular_fd(source, expected=original["identity"]) as (fd, before):
-                    size, digest = hash_fd(fd, budget)
+                    size, digest = hash_fd(fd, budget, sealed_bytes=original["identity"][3])
                     require(type(entry["bytes"]) is int and size == entry["bytes"]
                             and digest == entry["sha256"], "original data hash mismatch")
                     if check_snapshot:
                         with regular_fd(destination, private=True) as (copied, metadata):
+                            require(metadata.st_size == size, "snapshot data size differs")
                             require((before.st_dev, before.st_ino) != (metadata.st_dev, metadata.st_ino),
                                     "snapshot aliases original inode")
                             require(bool(before.st_mode & 0o111) == bool(metadata.st_mode & 0o111),
                                     "snapshot executability differs")
-                            copy_size, copy_hash = hash_fd(copied, budget)
+                            copy_size, copy_hash = hash_fd(copied, budget, sealed_bytes=size)
                             require(copy_size == size and copy_hash == digest, "snapshot data hash mismatch")
             else:
                 require(set(entry) == {"root", "path", "type", "source_identity", "original_target",

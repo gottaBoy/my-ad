@@ -115,12 +115,20 @@ This exception rejects other plugin names, basenames, and external targets.
 The runner must mount this same independent cache read-only at both
 `/workspace/cmake-cache` and `/artifacts/carla/cmake-ue-arm64`.
 
-Only the contract's nine exact SDK paths may retain their exact
-`/usr/lib/llvm-18/bin/<tool>` image targets. Their manifest rows have
-`target_scope: "image"`. Host preparation never follows or reads those host
-targets, so host-dangling links are valid. Every other link has
-`target_scope: "snapshot"`. Wrong SDK directories, basenames, or image targets
-fail; the runner must hash and preflight these tools inside the pinned image.
+Only the contract's nine exact SDK paths and two exact UBT aliases may retain
+image targets. SDK links keep `/usr/lib/llvm-18/bin/<tool>`; the additional
+pairs are:
+
+| UE Relative Path | Exact Image Target |
+| --- | --- |
+| `Engine/Binaries/DotNET/UnrealBuildTool/llvm/llvm-ar` | `/usr/bin/llvm-ar-18` |
+| `Engine/Binaries/DotNET/UnrealBuildTool/llvm/llvm-objcopy` | `/usr/bin/llvm-objcopy-18` |
+
+All eleven manifest rows have `target_scope: "image"`. Host preparation never
+follows, stats, or reads those host targets, so host-dangling links are valid.
+Every other link has `target_scope: "snapshot"`. Wrong SDK/UBT directories,
+basenames, or image targets fail; the runner must hash and preflight these
+tools inside the pinned image.
 
 | Bound | Fixed Value |
 | --- | --- |
@@ -138,7 +146,11 @@ fail; the runner must hash and preflight these tools inside the pinned image.
 No recursive `du` is used. Metadata scanning streams records and sorts only
 bounded directory listings. JSONL is consumed line by line; full manifests
 and file data are never loaded into a JSON array. Files are hashed/copied
-in 1 MiB chunks with deadline checks.
+in at most 1 MiB chunks with deadline checks, limited to each sealed file
+size. One excess byte may be read solely to detect growth; it is never
+hashed or copied. The shared actual-copy counter enforces the 600 GiB
+logical cap before each write and must match the sealed selection at
+completion. Growing files fail while retaining at most their sealed bytes.
 
 Allocation estimation assumes dense copies, rounds files to 4 KiB, and adds
 directory/link overhead. Before copying, free space must cover this selected
@@ -175,8 +187,15 @@ Symlink rows have `original_target`, `target`, and `target_scope`.
 inventories include directories and original file/link metadata. Metadata
 identity is `[dev, ino, mode, size, mtime_ns, ctime_ns]`; root-directory inventory
 paths are the empty string. The cache has `head: null` and an explicitly
-recorded empty tracked patch. Git capture disables optional locks, lazy fetch,
-external diffs, text conversion, hooks, and prompts.
+recorded empty tracked patch. Git capture uses only `/usr/bin/git` with a
+minimal fixed environment and executable search path; inherited loader,
+shell, Git helper, and configuration-injection variables are not passed.
+Before diff, a bounded read-only configuration query rejects any effective
+configured `filter.<driver>.clean` or `filter.<driver>.process` driver,
+including included repository configuration. This refusal applies to plans,
+copies, and both validators: `--no-ext-diff` and `--no-textconv` alone do
+not disable clean/process conversion. Optional locks, lazy fetch, external
+diffs, text conversion, hooks, prompts, and network protocols are disabled.
 
 The selected-original inventories and full manifest are hash-bound by the
 small receipt. `selection` records logical/allocation bytes, entry count,
@@ -231,5 +250,7 @@ They cover dirty tracked patches, cache selection, image-tool exceptions,
 path traversal, symlink escape/cycles/ancestors, hardlink aliases, file hashes,
 extra/missing files, receipt tampering, count/byte/deadline/disk limits,
 drift, retained failure reports, fresh-run collisions, original preservation,
-and the distinct pre-build/post-build interfaces. They do not copy the actual
-large trees or start a build/container.
+and the distinct pre-build/post-build interfaces. Clean/process filter
+fixtures prove no helper executes or writes originals; growth fixtures
+append after opening a source and prove sealed and aggregate write bounds.
+They do not copy the actual large trees or start a build/container.

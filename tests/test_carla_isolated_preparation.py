@@ -7,6 +7,7 @@ import io
 import json
 import os
 from pathlib import Path
+import shlex
 import shutil
 import stat
 import subprocess
@@ -172,7 +173,7 @@ class PreparationTests(unittest.TestCase):
         self.assertEqual(len(plugin_links), 8)
         self.assertTrue(all(row["target_scope"] == "snapshot" for row in plugin_links))
         image_links = [row for row in rows if row.get("target_scope") == "image"]
-        self.assertEqual(len(image_links), 9)
+        self.assertEqual(len(image_links), 11)
         for row in image_links:
             self.assertEqual(os.readlink(run / "snapshot/unreal-engine" / row["path"]), row["target"])
 
@@ -260,15 +261,43 @@ class PreparationTests(unittest.TestCase):
                 if candidate == approved:
                     approved.symlink_to(target)
 
+    def test_ubt_image_aliases_require_exact_directory_basename_and_target(self):
+        aliases = {
+            "Engine/Binaries/DotNET/UnrealBuildTool/llvm/llvm-ar": "/usr/bin/llvm-ar-18",
+            "Engine/Binaries/DotNET/UnrealBuildTool/llvm/llvm-objcopy": "/usr/bin/llvm-objcopy-18",
+        }
+        for relative, target in aliases.items():
+            self.assertEqual(prepare.IMAGE_LINKS[relative], target)
+            approved = self.sources["ue"] / relative
+            variants = (
+                (relative.replace("/llvm/", "/other/"), target),
+                (relative + "-extra", target),
+                (relative, target + "-extra"),
+            )
+            for path, text in variants:
+                with self.subTest(path=path, target=text):
+                    candidate = self.sources["ue"] / path
+                    if candidate == approved:
+                        approved.unlink()
+                    candidate.parent.mkdir(parents=True, exist_ok=True)
+                    candidate.symlink_to(text)
+                    failure = self.prepare(execute=True)
+                    self.assertEqual(failure["status"], "ISOLATED_BASELINE_PREPARE_FAILED")
+                    candidate.unlink()
+                    if candidate == approved:
+                        approved.symlink_to(target)
+
     def test_host_image_tools_are_never_opened_or_statted(self):
         original_open = prepare.os.open
         original_stat = prepare.lstat_safe
 
         def opening(path, *args, **kwargs):
+            self.assertNotIn(str(path), prepare.IMAGE_LINKS.values())
             self.assertFalse(str(path).startswith("/usr/lib/llvm-18/"))
             return original_open(path, *args, **kwargs)
 
         def metadata(path, *args, **kwargs):
+            self.assertNotIn(str(path), prepare.IMAGE_LINKS.values())
             self.assertFalse(str(path).startswith("/usr/lib/llvm-18/"))
             return original_stat(path, *args, **kwargs)
 
@@ -276,6 +305,60 @@ class PreparationTests(unittest.TestCase):
                 mock.patch.object(prepare, "lstat_safe", side_effect=metadata):
             _, run = self.completed()
             self.validate(run)
+
+    def reject_git_filter(self, driver, included=False):
+        marker = self.sources["carla"] / "filter-executed"
+        command = "/usr/bin/touch " + shlex.quote(str(marker))
+        arguments = ["/usr/bin/git", "-C", str(self.sources["carla"]), "config"]
+        if included:
+            config = self.sources["carla"] / ".git/included-filter-config"
+            subprocess.run([*arguments, "include.path", str(config)], check=True)
+            arguments.extend(("--file", str(config)))
+        subprocess.run([*arguments, f"filter.review.{driver}", command], check=True)
+        put(self.sources["carla"] / ".gitattributes", b"*.cpp filter=review\n")
+        self.car_file.write_bytes(b"dirty tracked text requiring conversion\n")
+        before = self.original_state()
+        for execute in (False, True):
+            with self.subTest(driver=driver, execute=execute):
+                failure = self.prepare(execute=execute)
+                self.assertEqual(failure["status"], "ISOLATED_BASELINE_PREPARE_FAILED")
+                self.assertIn("configured Git clean/process filters", failure["errors"][0]["message"])
+                self.assertFalse(marker.exists())
+                self.assertEqual(self.original_state(), before)
+
+    def test_configured_clean_filter_cannot_execute_or_write_originals(self):
+        self.reject_git_filter("clean")
+
+    def test_configured_process_filter_cannot_execute_or_write_originals(self):
+        self.reject_git_filter("process")
+
+    def test_included_process_filter_is_rejected_without_execution(self):
+        self.reject_git_filter("process", included=True)
+
+    def test_git_executable_and_helper_environment_are_fixed(self):
+        original_popen = prepare.subprocess.Popen
+        calls = []
+
+        def popen(command, **kwargs):
+            calls.append((command, kwargs["env"]))
+            self.assertEqual(command[0], "/usr/bin/git")
+            self.assertEqual(kwargs["env"]["PATH"], "/usr/bin:/bin")
+            self.assertEqual(kwargs["env"]["GIT_ALLOW_PROTOCOL"], "")
+            for name in ("LD_PRELOAD", "BASH_ENV", "SHELLOPTS", "GIT_EXEC_PATH",
+                         "GIT_CONFIG_COUNT", "GIT_EXTERNAL_DIFF", "HOME"):
+                self.assertNotIn(name, kwargs["env"])
+            return original_popen(command, **kwargs)
+
+        with mock.patch.dict(os.environ, {
+            "PATH": "/not-a-git-location", "LD_PRELOAD": "/not-a-real-library",
+            "BASH_ENV": "/not-an-approved-shell-helper", "SHELLOPTS": "xtrace",
+            "GIT_EXEC_PATH": "/not-approved-git-helpers", "GIT_CONFIG_COUNT": "999",
+            "GIT_EXTERNAL_DIFF": "/not-approved-diff", "HOME": "/not-approved-home",
+        }), mock.patch.object(prepare.subprocess, "Popen", side_effect=popen):
+            head, patch = prepare.git_identity(self.sources["carla"], prepare.Budget(self.limits, 30))
+        self.assertEqual(len(head), 40)
+        self.assertEqual(patch, b"")
+        self.assertEqual(len(calls), 3)
 
     def test_special_file_and_missing_or_unknown_dependency_rejected(self):
         fifo = self.sources["carla"] / "fifo"
@@ -530,10 +613,10 @@ class PreparationTests(unittest.TestCase):
         original_hash = prepare.hash_fd
         before = self.original_state()
 
-        def expire_copy(fd, budget, destination=None, checkpoint=None):
+        def expire_copy(fd, budget, destination=None, checkpoint=None, **kwargs):
             if destination is not None:
                 budget.deadline = 0
-            return original_hash(fd, budget, destination, checkpoint)
+            return original_hash(fd, budget, destination, checkpoint, **kwargs)
 
         with mock.patch.object(prepare, "hash_fd", side_effect=expire_copy):
             report = self.prepare(execute=True)
@@ -553,6 +636,76 @@ class PreparationTests(unittest.TestCase):
         self.assertFalse(report["verification"]["full_snapshot_hashes"])
         saved = json.loads((Path(report["run_dir"]) / "preparation.json").read_bytes())
         self.assertEqual(saved["status"], "ISOLATED_BASELINE_PREPARE_FAILED")
+
+    def test_growing_source_reads_one_probe_and_never_copies_beyond_sealed_size(self):
+        original_hash = prepare.hash_fd
+        original_read = prepare.os.read
+        sealed_size = self.cached.stat().st_size
+        sealed_content = self.cached.read_bytes()
+        before = self.original_state()
+        reads = []
+        appended = False
+
+        def hash_with_growth(fd, budget, destination=None, checkpoint=None, **kwargs):
+            nonlocal appended
+            if destination is not None and not appended \
+                    and os.fstat(fd).st_ino == self.cached.stat().st_ino:
+                appended = True
+                with self.cached.open("ab") as stream:
+                    stream.write(b"g" * (6 * 1024**2))
+
+                def counted_read(current, count):
+                    block = original_read(current, count)
+                    if current == fd:
+                        reads.append(len(block))
+                    return block
+
+                with mock.patch.object(prepare.os, "read", side_effect=counted_read):
+                    return original_hash(fd, budget, destination, checkpoint, **kwargs)
+            return original_hash(fd, budget, destination, checkpoint, **kwargs)
+
+        with mock.patch.object(prepare, "hash_fd", side_effect=hash_with_growth):
+            failure = self.prepare(execute=True)
+        self.assertTrue(appended)
+        self.assertEqual(failure["errors"][0]["stage"], "copy")
+        self.assertIn("grew beyond sealed size", failure["errors"][0]["message"])
+        self.assertEqual(sum(reads), sealed_size + 1)
+        run = Path(failure["run_dir"])
+        destination = run / "snapshot/unreal-engine/Engine/Intermediate/Cached.o"
+        self.assertEqual(destination.read_bytes(), sealed_content)
+        retained_bytes = sum(path.stat().st_size for path in (run / "snapshot").rglob("*")
+                             if not path.is_symlink() and path.is_file())
+        self.assertLessEqual(retained_bytes, self.limits["max_logical_bytes"])
+        self.assertEqual(self.cached.stat().st_size, sealed_size + 6 * 1024**2)
+        cached_key = ("ue", "Engine/Intermediate/Cached.o")
+        after = self.original_state()
+        before.pop(cached_key)
+        after.pop(cached_key)
+        self.assertEqual(before, after)
+        self.assertEqual(json.loads((run / "preparation.json").read_bytes())["status"],
+                         "ISOLATED_BASELINE_PREPARE_FAILED")
+        self.assertIn(b"grew beyond sealed size", (run / "preparation-log.jsonl").read_bytes())
+
+    def test_actual_copy_bytes_share_one_aggregate_limit(self):
+        first = put(self.sources["carla"] / "first-copy", b"a" * 10)
+        second = put(self.sources["carla"] / "second-copy", b"b" * 10)
+        snapshots = {key: self.base / "small-copy" / key for key in self.sources}
+        for path in snapshots.values():
+            path.mkdir(parents=True, mode=0o700)
+        budget = prepare.Budget({**self.limits, "max_logical_bytes": 15}, 30)
+        with mock.patch.object(prepare, "CHUNK_BYTES", 4):
+            for path in (first, second):
+                record = {"root": "carla", "path": path.name, "type": "file",
+                          "identity": prepare.identity(path.lstat())}
+                if path == first:
+                    prepare.copy_record(record, self.sources, snapshots, budget)
+                else:
+                    with self.assertRaisesRegex(ValueError, "actual copy logical bytes"):
+                        prepare.copy_record(record, self.sources, snapshots, budget)
+        self.assertEqual(budget.copied_bytes, 14)
+        self.assertEqual(sum(path.stat().st_size for path in snapshots["carla"].iterdir()), 14)
+        self.assertEqual(first.read_bytes(), b"a" * 10)
+        self.assertEqual(second.read_bytes(), b"b" * 10)
 
     def test_non_symlink_ancestor_replacement_is_pinned_during_copy(self):
         original_copy = prepare.copy_record
