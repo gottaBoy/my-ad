@@ -55,7 +55,14 @@ CONTAINER_ROOTS = {
     "/workspace/carla": "carla", "/workspace/unreal-engine": "ue",
     "/artifacts/carla/cmake-ue-arm64": "cmake_cache",
 }
-PLUGIN_PATH = "Unreal/CarlaUnreal/Plugins/Carla/"
+PLUGIN_PATHS = (
+    "Unreal/CarlaUnreal/Plugins/Carla/",
+    "Unreal/CarlaUnreal/Plugins/CarlaTools/",
+)
+PLUGIN_LINKS = {
+    prefix + name + ".def": "/artifacts/carla/cmake-ue-arm64/Unreal/" + name + ".def"
+    for prefix in PLUGIN_PATHS for name in DEF_NAMES
+}
 SDK_BIN = ("Engine/Extras/ThirdPartyNotUE/SDKs/HostLinux/Linux_x64/"
            "v23_clang-18.1.0-rockylinux8/aarch64-unknown-linux-gnueabi/bin/")
 IMAGE_LINKS = {
@@ -390,9 +397,9 @@ def link_mapping(root, relative, original_target, roots, snapshots):
     if root == "ue" and relative in IMAGE_LINKS:
         require(original_target == IMAGE_LINKS[relative], "wrong image-tool link target")
         return original_target, "image"
-    if root == "carla" and relative in {PLUGIN_PATH + n + ".def" for n in DEF_NAMES}:
+    if root == "carla" and relative in PLUGIN_LINKS:
         name = Path(relative).name
-        require(original_target == "/artifacts/carla/cmake-ue-arm64/Unreal/" + name,
+        require(original_target == PLUGIN_LINKS[relative],
                 "unexpected generated plugin symlink")
         target = snapshots["cmake_cache"] / "Unreal" / name
     else:
@@ -641,6 +648,7 @@ def prepare_baseline(sources, artifact_root, execute=False, limits=None):
     writers = []
     log = None
     created_run = False
+    scan_budget = None
     metadata_budget = (4 * limits["max_manifest_bytes"] + 2 * limits["max_patch_bytes"]
                        + 2 * MAX_RECEIPT_BYTES)
     pin_token = pin_directories([run_dir, *sources.values()])
@@ -668,6 +676,7 @@ def prepare_baseline(sources, artifact_root, execute=False, limits=None):
             check_space(run_dir, metadata_budget, limits)
         stage = "selected-scan"
         budget = Budget(limits, limits["scan_seconds"])
+        scan_budget = budget
         cache_paths = cache_selection(sources, budget)
         report["selection"]["cache_paths"] = cache_paths
         identities = {}
@@ -754,9 +763,21 @@ def prepare_baseline(sources, artifact_root, execute=False, limits=None):
                                       full_snapshot_hashes=False)
         report["errors"] = [{"stage": stage, "code": type(error).__name__,
                              "message": str(error)[:4000]}]
+        partial_scan = None
+        if stage == "selected-scan" and scan_budget is not None:
+            partial_scan = {
+                "complete": False, "entries_observed": scan_budget.entries,
+                "logical_bytes_observed": scan_budget.logical_bytes,
+                "allocation_bytes_observed": scan_budget.allocation_bytes,
+            }
+            report["errors"][0]["message"] += (
+                "; incomplete selected scan progress: " + json.dumps(partial_scan, sort_keys=True))
         if created_run:
             if log is not None:
-                log.append({"stage": stage, "error": report["errors"][0]})
+                event = {"stage": stage, "error": report["errors"][0]}
+                if partial_scan is not None:
+                    event["partial_scan"] = partial_scan
+                log.append(event)
             write_report(run_dir, report)
         return report
     finally:

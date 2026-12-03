@@ -80,9 +80,10 @@ class PreparationTests(unittest.TestCase):
         }
         for name, text in self.defs.items():
             put(self.sources["cmake_cache"] / f"Unreal/{name}.def", text.encode())
-            link = self.sources["carla"] / prepare.PLUGIN_PATH / f"{name}.def"
-            link.parent.mkdir(parents=True, exist_ok=True)
-            link.symlink_to("/artifacts/carla/cmake-ue-arm64/Unreal/" + name + ".def")
+            for prefix in prepare.PLUGIN_PATHS:
+                link = self.sources["carla"] / prefix / f"{name}.def"
+                link.parent.mkdir(parents=True, exist_ok=True)
+                link.symlink_to("/artifacts/carla/cmake-ue-arm64/Unreal/" + name + ".def")
         for relative, target in prepare.IMAGE_LINKS.items():
             link = self.sources["ue"] / relative
             link.parent.mkdir(parents=True, exist_ok=True)
@@ -152,14 +153,24 @@ class PreparationTests(unittest.TestCase):
         paths = report["selection"]["cache_paths"]
         self.assertIn("_deps/include", paths)
         self.assertNotIn("_deps/include/nested", paths)
-        for name in prepare.DEF_NAMES:
-            original = self.sources["carla"] / prepare.PLUGIN_PATH / f"{name}.def"
-            copied = run / "snapshot/carla" / prepare.PLUGIN_PATH / f"{name}.def"
-            self.assertTrue(original.is_symlink())
-            self.assertFalse(original.exists())
-            self.assertFalse(os.readlink(copied).startswith("/"))
-            self.assertEqual(copied.read_bytes(), (self.sources["cmake_cache"] / "Unreal" / f"{name}.def").read_bytes())
+        for prefix in prepare.PLUGIN_PATHS:
+            for name in prepare.DEF_NAMES:
+                original = self.sources["carla"] / prefix / f"{name}.def"
+                copied = run / "snapshot/carla" / prefix / f"{name}.def"
+                cache_original = self.sources["cmake_cache"] / "Unreal" / f"{name}.def"
+                cache_copy = run / "snapshot/cmake-cache/Unreal" / f"{name}.def"
+                self.assertTrue(original.is_symlink())
+                self.assertFalse(original.exists())
+                self.assertEqual(os.readlink(original), prepare.PLUGIN_LINKS[prefix + name + ".def"])
+                self.assertFalse(os.readlink(copied).startswith("/"))
+                self.assertEqual(copied.read_bytes(), cache_original.read_bytes())
+                self.assertEqual(copied.stat().st_ino, cache_copy.stat().st_ino)
+                self.assertNotEqual(copied.stat().st_ino, cache_original.stat().st_ino)
         rows = [json.loads(line) for line in (run / prepare.MANIFEST_PATH).read_bytes().splitlines()]
+        plugin_links = [row for row in rows if row["root"] == "carla"
+                        and row["path"] in prepare.PLUGIN_LINKS]
+        self.assertEqual(len(plugin_links), 8)
+        self.assertTrue(all(row["target_scope"] == "snapshot" for row in plugin_links))
         image_links = [row for row in rows if row.get("target_scope") == "image"]
         self.assertEqual(len(image_links), 9)
         for row in image_links:
@@ -187,6 +198,31 @@ class PreparationTests(unittest.TestCase):
         self.assertEqual((run / "snapshot/carla/engine-source").read_bytes(), self.engine_file.read_bytes())
         self.assertEqual((run / "snapshot/carla/local-source").read_bytes(), self.car_file.read_bytes())
         self.validate(run)
+
+    def test_generated_plugin_links_reject_unknown_plugin_basename_and_wrong_target(self):
+        tools = "Unreal/CarlaUnreal/Plugins/CarlaTools/"
+        canonical = "/artifacts/carla/cmake-ue-arm64/Unreal/Definitions.def"
+        variants = (
+            ("Unreal/CarlaUnreal/Plugins/CarlaToolsExtra/Definitions.def", canonical),
+            (tools + "Definition.def", canonical),
+            (tools + "Definitions.def", canonical.replace("Definitions.def", "Includes.def")),
+        )
+        for relative, target in variants:
+            with self.subTest(relative=relative, target=target):
+                path = self.sources["carla"] / relative
+                existing = prepare.PLUGIN_LINKS.get(relative)
+                if existing is not None:
+                    path.unlink()
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.symlink_to(target)
+                before = self.original_state()
+                failure = self.prepare(execute=True)
+                self.assertEqual(failure["status"], "ISOLATED_BASELINE_PREPARE_FAILED")
+                self.assertEqual(failure["errors"][0]["stage"], "selected-scan")
+                self.assertEqual(self.original_state(), before)
+                path.unlink()
+                if existing is not None:
+                    path.symlink_to(existing)
 
     def test_escape_chain_and_cyclic_links_fail_without_touching_external_files(self):
         external = put(self.base / "outside", b"do not change")
@@ -427,6 +463,30 @@ class PreparationTests(unittest.TestCase):
         with mock.patch.object(prepare.Budget, "check", side_effect=prepare.PreparationError("deadline exceeded")):
             report = self.prepare(execute=True)
         self.assertEqual(report["errors"][0]["stage"], "selected-scan")
+
+    def test_failed_scan_reports_incomplete_progress_without_final_totals(self):
+        link = self.sources["carla"] / "zz-escaping-link"
+        link.symlink_to("/outside-unapproved-input")
+        for execute in (False, True):
+            with self.subTest(execute=execute):
+                failure = self.prepare(execute=execute)
+                self.assertEqual(failure["errors"][0]["stage"], "selected-scan")
+                self.assertIn('"complete": false', failure["errors"][0]["message"])
+                self.assertEqual(failure["selection"]["entries"], 0)
+                self.assertEqual(failure["selection"]["logical_bytes"], 0)
+                self.assertEqual(failure["selection"]["allocation_bytes"], 0)
+                if execute:
+                    run = Path(failure["run_dir"])
+                    events = [json.loads(line) for line in
+                              (run / "preparation-log.jsonl").read_bytes().splitlines()]
+                    progress = events[-1]["partial_scan"]
+                    self.assertIs(progress["complete"], False)
+                    self.assertGreater(progress["entries_observed"], 0)
+                    self.assertGreater(progress["logical_bytes_observed"], 0)
+                    self.assertGreater(progress["allocation_bytes_observed"], 0)
+                    saved = json.loads((run / "preparation.json").read_bytes())
+                    self.assertEqual(saved.keys(), failure.keys())
+                    self.assertNotIn("partial_scan", saved)
 
     def test_allocation_growth_reserve_math_and_during_copy_disk_check(self):
         with mock.patch.object(prepare.shutil, "disk_usage", return_value=SimpleNamespace(free=2047)):

@@ -105,8 +105,13 @@ Every ancestor is opened with no-follow directory operations; special input
 files, symlink roots/ancestors, overlapping roots, and traversal are refused.
 Ordinary internal symlinks are recorded and rewritten relative to the snapshot,
 then their complete in-snapshot target chains are checked. Dangling, cyclic,
-or escaping ordinary links fail. The four exact CARLA plugin `.def` links are
-rewritten relative to `snapshot/cmake-cache/Unreal/`; originals are unchanged.
+or escaping ordinary links fail. The eight exact plugin `.def` links under
+`Unreal/CarlaUnreal/Plugins/Carla/` and
+`Unreal/CarlaUnreal/Plugins/CarlaTools/` are rewritten relative to
+`snapshot/cmake-cache/Unreal/`; originals are unchanged. Each directory accepts
+only `Definitions.def`, `Includes.def`, `Libraries.def`, and `Options.def`,
+with the exact same-name `/artifacts/carla/cmake-ue-arm64/Unreal/` target.
+This exception rejects other plugin names, basenames, and external targets.
 The runner must mount this same independent cache read-only at both
 `/workspace/cmake-cache` and `/artifacts/carla/cmake-ue-arm64`.
 
@@ -178,6 +183,14 @@ small receipt. `selection` records logical/allocation bytes, entry count,
 collapsed cache paths, and omission policy. `errors` contains structured
 `{stage, code, message}` failures. The initial on-disk receipt stays failed/
 incomplete until full verification succeeds.
+
+Failed metadata scans keep final `selection` totals unset at zero. The error
+message labels observed entry/logical/allocation counts as incomplete; an
+executed attempt also retains these as a structured `partial_scan` log event
+with `complete: false` and `entries_observed`, `logical_bytes_observed`, and
+`allocation_bytes_observed`. These counters describe only the bounded scan
+prefix reached before failure and do not estimate the full selected tree.
+The preparation receipt schema remains unchanged.
 
 ```python
 receipt = prepare.validate_prepared_snapshot(Path(run_dir))
