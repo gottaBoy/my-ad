@@ -224,12 +224,18 @@ process error, including the unchanged-output case that still exits 3.
 
 The runner retains these entries under `task_result.errors`. Its top-level
 `errors` covers launcher, validation, persistence, and cleanup failures and
-can remain empty when UBT itself fails. When both inventories completed,
-existing host classification comparison checks the deterministic process entries against `ubt_exit`;
-missing or altered returncode, signal, or signal-name entries are rejected.
-The existing early host return for `BUILD_TASK_FAILED` or `MISSING_DEPENDENCY`
-requires nonempty failure evidence but does not recompute process diagnostics
-on those exception paths.
+can remain empty when UBT itself fails. The host checks the deterministic
+process entries against `ubt_exit` before any early failure return, including
+`BUILD_TASK_FAILED` and `MISSING_DEPENDENCY`. A nonzero integer return
+requires exactly one canonical process record; separate later exception
+records remain in the error array. Missing, duplicated, or altered process
+entries are rejected, including boolean or floating-point returncode/signal
+fields that compare equal to integers in Python. Null and zero returns
+cannot carry process signal/exit errors; a preflight or launch exception
+may legitimately retain `ubt_exit: null` and its exception without a process
+record. Early failure results remain nonzero with source binding `UNKNOWN`,
+without a claim that inventories completed. Completed-inventory results
+still pass the existing host inventory, action, and classification checks.
 These diagnostics apply to new attempts; historical result files are not
 rewritten. Separate startup/syscall diagnostics remain independent.
 

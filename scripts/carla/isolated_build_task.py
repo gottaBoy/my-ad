@@ -492,6 +492,8 @@ def require_arm64_elf(path: Path) -> None:
 
 
 def process_errors(returncode: int) -> list[dict]:
+    if type(returncode) is not int:
+        raise ValueError("UBT process returncode must be an integer")
     if returncode == 0:
         return []
     failure = {"stage": "ubt", "raw_returncode": returncode}
@@ -505,6 +507,27 @@ def process_errors(returncode: int) -> list[dict]:
     else:
         failure["code"] = "PROCESS_EXIT"
     return [failure]
+
+
+def validate_process_errors(returncode: int | None, errors: object) -> None:
+    if returncode is not None and type(returncode) is not int:
+        raise ValueError("UBT process returncode must be an integer or null")
+    if type(errors) is not list or any(type(error) is not dict for error in errors):
+        raise ValueError("UBT process diagnostics require an error array")
+    expected = process_errors(returncode) if returncode is not None else []
+    records = [
+        error for error in errors
+        if error.get("code") in ("PROCESS_SIGNAL", "PROCESS_EXIT")
+        or any(key in error for key in ("raw_returncode", "signal", "signal_name"))
+    ]
+    if len(records) != len(expected):
+        raise ValueError("UBT process diagnostics differ from raw returncode")
+    for record, canonical in zip(records, expected):
+        if record.keys() != canonical.keys() or any(
+            type(record[key]) is not type(value) or record[key] != value
+            for key, value in canonical.items()
+        ):
+            raise ValueError("UBT process diagnostics differ from raw returncode")
 
 
 def classify(before: dict, after: dict, actions: dict, exit_code: int) -> dict:

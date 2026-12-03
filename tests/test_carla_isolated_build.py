@@ -490,7 +490,7 @@ class IsolatedBuildTests(unittest.TestCase):
         self.assertFalse((Path(result["attempt_dir"]) / "output/stage").exists())
         self.assertEqual(result["container_exit"], 1)
 
-    def test_process_failure_survives_later_inventory_exception(self):
+    def run_inventory_exception(self, mode="signal", result_mutation=None):
         original = task.inventory
 
         def inventory(roots, destination):
@@ -499,20 +499,135 @@ class IsolatedBuildTests(unittest.TestCase):
             return original(roots, destination)
 
         with mock.patch.object(task, "inventory", side_effect=inventory):
-            result = self.run_fixture(mode="signal")
-        self.assertEqual(result["status"], "BUILD_TASK_FAILED", result.get("errors"))
-        errors = result["task_result"]["errors"]
-        self.assertEqual(errors[0], {
-            "stage": "ubt", "code": "PROCESS_SIGNAL", "raw_returncode": -25,
-            "signal": 25, "signal_name": "SIGXFSZ",
-        })
-        self.assertEqual(errors[1]["stage"], "inventory-after")
-        self.assertIn("fixture post-process inventory failure", errors[1]["error"])
-        saved = json.loads((Path(result["attempt_dir"]) / "output/task-result.json").read_bytes())
-        self.assertEqual(saved["errors"], errors)
-        self.assertEqual(saved["ubt_exit"], -25)
+            return self.run_fixture(mode=mode, result_mutation=result_mutation)
+
+    def test_process_failure_survives_later_inventory_exception(self):
+        for mode, raw in (("signal", -25), ("failure", 42)):
+            with self.subTest(mode=mode):
+                result = self.run_inventory_exception(mode=mode)
+                self.assertEqual(result["status"], "BUILD_TASK_FAILED", result.get("errors"))
+                errors = result["task_result"]["errors"]
+                self.assertEqual(errors[0], task.process_errors(raw)[0])
+                self.assertEqual(errors[1]["stage"], "inventory-after")
+                self.assertIn("fixture post-process inventory failure", errors[1]["error"])
+                saved = json.loads((Path(result["attempt_dir"]) / "output/task-result.json").read_bytes())
+                self.assertEqual(saved["errors"], errors)
+                self.assertEqual(saved["ubt_exit"], raw)
+                self.assertEqual(result["source_to_binary"], "UNKNOWN")
+                self.assertFalse((Path(result["attempt_dir"]) / "output/stage").exists())
+                self.assertNotIn("artifacts-after.jsonl", saved.get("inventory", {}))
+                self.assertEqual(result["container_exit"], 1)
+                self.assertTrue(result["cleaned"])
+
+    def test_early_failure_rejects_forged_missing_duplicate_process_diagnostics(self):
+        mutations = (
+            lambda value: value["errors"][0].update(raw_returncode=-24),
+            lambda value: value["errors"][0].update(signal=24),
+            lambda value: value["errors"][0].update(signal_name="SIGXCPU"),
+            lambda value: value["errors"][0].update(code="PROCESS_EXIT"),
+            lambda value: value["errors"][0].update(stage="inventory-after"),
+            lambda value: value["errors"][0].pop("signal_name"),
+            lambda value: value["errors"].pop(0),
+            lambda value: value["errors"].append(dict(value["errors"][0])),
+        )
+        for mutation in mutations:
+            with self.subTest(mutation=mutation):
+                result = self.run_inventory_exception(
+                    result_mutation=lambda value, docker: mutation(value))
+                self.assertEqual(result["status"], "ISOLATED_BUILD_FAILED")
+                self.assertIn("UBT process diagnostics", result["errors"][0]["error"])
+                self.assertTrue(result["cleaned"])
+        for mutation in (
+            lambda value: value["errors"][0].update(raw_returncode=43),
+            lambda value: value["errors"][0].pop("raw_returncode"),
+            lambda value: value["errors"].pop(0),
+            lambda value: value["errors"].append(dict(value["errors"][0])),
+        ):
+            with self.subTest(positive_mutation=mutation):
+                result = self.run_inventory_exception(
+                    mode="failure", result_mutation=lambda value, docker: mutation(value))
+                self.assertEqual(result["status"], "ISOLATED_BUILD_FAILED")
+                self.assertIn("UBT process diagnostics", result["errors"][0]["error"])
+
+    def test_process_diagnostics_reject_boolean_or_float_numbers_on_all_paths(self):
+        for early in (False, True):
+            for mutation in (
+                lambda value: value["errors"][0].update(raw_returncode=-25.0),
+                lambda value: value["errors"][0].update(raw_returncode=True),
+                lambda value: value["errors"][0].update(signal=25.0),
+                lambda value: value["errors"][0].update(signal=True),
+                lambda value: value.update(ubt_exit=-25.0),
+                lambda value: value.update(ubt_exit=True),
+            ):
+                with self.subTest(early=early, mutation=mutation):
+                    options = {"result_mutation": lambda value, docker: mutation(value)}
+                    result = self.run_inventory_exception(**options) if early \
+                        else self.run_fixture(mode="signal", **options)
+                    self.assertEqual(result["status"], "ISOLATED_BUILD_FAILED")
+                    self.assertIn("UBT process", result["errors"][0]["error"])
+                    self.assertTrue(result["cleaned"])
+        for raw in (True, 1.0, -25.0):
+            with self.subTest(helper_raw=raw), self.assertRaises(ValueError):
+                task.process_errors(raw)
+        for raw, field, invalid in (
+            (42, "raw_returncode", 42.0),
+            (1, "raw_returncode", True),
+            (-1, "signal", True),
+            (-1, "signal", 1.0),
+        ):
+            with self.subTest(raw=raw, field=field, invalid=invalid):
+                def forge(value, docker):
+                    value["ubt_exit"] = raw
+                    value["errors"][0] = task.process_errors(raw)[0]
+                    value["errors"][0][field] = invalid
+
+                result = self.run_inventory_exception(result_mutation=forge)
+                self.assertEqual(result["status"], "ISOLATED_BUILD_FAILED")
+                self.assertIn("UBT process diagnostics", result["errors"][0]["error"])
+
+    def test_none_and_zero_process_return_cannot_claim_signal_or_exit_failure(self):
+        for raw in (None, 0):
+            for process_record in (task.process_errors(-25)[0], task.process_errors(42)[0]):
+                with self.subTest(raw=raw, record=process_record):
+                    def forge(value, docker):
+                        value["ubt_exit"] = raw
+                        value["errors"][0] = process_record
+
+                    result = self.run_inventory_exception(result_mutation=forge)
+                    self.assertEqual(result["status"], "ISOLATED_BUILD_FAILED")
+                    self.assertIn("UBT process diagnostics", result["errors"][0]["error"])
+        zero = self.run_inventory_exception(mode="noop")
+        self.assertEqual(zero["status"], "BUILD_TASK_FAILED", zero["errors"])
+        self.assertEqual(zero["task_result"]["ubt_exit"], 0)
+        self.assertEqual(len(zero["task_result"]["errors"]), 1)
+        self.assertEqual(zero["task_result"]["errors"][0]["stage"], "inventory-after")
+
+    def test_preflight_and_launch_exception_have_no_process_evidence(self):
+        with mock.patch.object(task, "require_dependencies",
+                               side_effect=ValueError("MISSING_DEPENDENCY: fixture")):
+            missing = self.run_fixture()
+        self.assertEqual(missing["status"], "MISSING_DEPENDENCY", missing["errors"])
+        self.assertIsNone(missing["task_result"]["ubt_exit"])
+        self.assertEqual(missing["task_result"]["errors"], [{
+            "stage": "preflight", "error": "MISSING_DEPENDENCY: fixture",
+        }])
+        self.assertEqual(missing["source_to_binary"], "UNKNOWN")
+        with mock.patch.object(self.fixture, "build", side_effect=OSError("fixture launch failure")):
+            launch = self.run_fixture()
+        self.assertEqual(launch["status"], "BUILD_TASK_FAILED", launch["errors"])
+        self.assertIsNone(launch["task_result"]["ubt_exit"])
+        self.assertEqual(launch["task_result"]["errors"], [{
+            "stage": "ubt", "error": "fixture launch failure",
+        }])
+        self.assertEqual(launch["container_exit"], 1)
+        self.assertFalse((Path(launch["attempt_dir"]) / "output/stage").exists())
+
+    def test_early_failure_cannot_claim_partial_source_binding(self):
+        result = self.run_inventory_exception(
+            result_mutation=lambda value, docker: value.update(source_to_binary="PARTIAL"))
+        self.assertEqual(result["status"], "ISOLATED_BUILD_FAILED")
+        self.assertIn("failed task has no real failure/exit evidence", result["errors"][0]["error"])
         self.assertEqual(result["source_to_binary"], "UNKNOWN")
-        self.assertFalse((Path(result["attempt_dir"]) / "output/stage").exists())
 
     def test_host_rejects_forged_or_missing_process_signal_diagnostics(self):
         mutations = (
@@ -529,7 +644,7 @@ class IsolatedBuildTests(unittest.TestCase):
                 result = self.run_fixture(
                     mode="signal", result_mutation=lambda value, docker: mutation(value))
                 self.assertEqual(result["status"], "ISOLATED_BUILD_FAILED")
-                self.assertIn("task output classification differs", result["errors"][0]["error"])
+                self.assertIn("UBT process diagnostics", result["errors"][0]["error"])
                 self.assertTrue(result["cleaned"])
 
     def test_host_rejects_forged_or_missing_positive_process_exit_diagnostics(self):
@@ -543,7 +658,7 @@ class IsolatedBuildTests(unittest.TestCase):
                 result = self.run_fixture(
                     mode="failure", result_mutation=lambda value, docker: mutation(value))
                 self.assertEqual(result["status"], "ISOLATED_BUILD_FAILED")
-                self.assertIn("task output classification differs", result["errors"][0]["error"])
+                self.assertIn("UBT process diagnostics", result["errors"][0]["error"])
                 self.assertTrue(result["cleaned"])
 
     def test_timeout_cleanup_and_preservation_check(self):

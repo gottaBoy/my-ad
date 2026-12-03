@@ -657,8 +657,10 @@ def validate_task_result(output: Path, path: Path, observed_exit: int) -> dict:
     if value.get("source_to_binary") not in ("PARTIAL", "UNKNOWN") \
             or value.get("full_action_binding", False) is not False:
         raise ValueError("task fabricates full source-to-binary binding")
+    task.validate_process_errors(value.get("ubt_exit"), value.get("errors"))
     if value.get("status") in ("MISSING_DEPENDENCY", "BUILD_TASK_FAILED"):
-        if observed_exit == 0 or not value.get("errors"):
+        if observed_exit == 0 or not value.get("errors") \
+                or value["source_to_binary"] != "UNKNOWN":
             raise ValueError("failed task has no real failure/exit evidence")
         return value
     tools = value.get("tools")
