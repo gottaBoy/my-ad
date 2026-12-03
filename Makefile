@@ -100,6 +100,22 @@ test-carla-tls-offline:
 .PHONY: carla-bridge-cpu test-carla-bridge-cpu carla-bridge-source-audit test-carla-bridge-source-audit
 .PHONY: carla-owner-protocol test-carla-owner-protocol
 .PHONY: carla-callback-wait test-carla-callback-wait
+.PHONY: carla-isolated-prepare carla-isolated-prepare-execute test-carla-isolated-prepare
+
+carla-isolated-prepare:
+	env -u LD_LIBRARY_PATH -u LD_DEBUG -u LD_DEBUG_OUTPUT \
+		-u LD_AUDIT -u LD_PRELOAD PYTHONDONTWRITEBYTECODE=1 \
+		python3 -B scripts/carla/prepare_isolated_baseline.py
+
+carla-isolated-prepare-execute:
+	env -u LD_LIBRARY_PATH -u LD_DEBUG -u LD_DEBUG_OUTPUT \
+		-u LD_AUDIT -u LD_PRELOAD PYTHONDONTWRITEBYTECODE=1 \
+		python3 -B scripts/carla/prepare_isolated_baseline.py --execute
+
+test-carla-isolated-prepare:
+	env -u LD_LIBRARY_PATH -u LD_DEBUG -u LD_DEBUG_OUTPUT \
+		-u LD_AUDIT -u LD_PRELOAD PYTHONDONTWRITEBYTECODE=1 \
+		python3 -B -m unittest discover -s tests -p 'test_carla_isolated_preparation.py' -v
 
 test-carla-compat:
 	env -u LD_LIBRARY_PATH -u LD_DEBUG -u LD_DEBUG_OUTPUT \

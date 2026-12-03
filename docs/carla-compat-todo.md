@@ -704,3 +704,9 @@ image 内 LLVM 18 的绝对 symlink；契约已增加逐路径、逐目标的精
 主机不跟随，容器预检解析/hash。UBT 固定使用 image 的
 `/usr/share/dotnet/dotnet`。这解决准备策略与现有 SDK 的已知冲突，
 仍不代表完整依赖闭包或缓存源码来源已证明。
+
+准备实现已以 `d3b06a2` 合入，独立代码审查进行中。首次实际只读 plan
+在 `selected-scan` 停止：`CarlaTools` 也有四个同名 `.def` 指向既定缓存，
+原映射只覆盖 `Carla`。已核对精确目标，向准备 agent 发送修正和回归测试，
+无源码复制、容器或构建启动。命令、失败回执摘要及文件用途见
+[本轮实施记录](carla-isolated-baseline-results-20261203.md)。

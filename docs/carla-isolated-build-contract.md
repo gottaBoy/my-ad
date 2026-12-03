@@ -43,6 +43,11 @@ python3 -B scripts/carla/run_isolated_baseline.py --execute --preparation-dir /a
 无任意 image、command、source-root、CPU/memory/job 扩张选项。
 测试可通过导入纯函数使用临时 fixture，不为真实 CLI 增加后门。
 
+Make 入口 `make carla-isolated-prepare` 对应默认只读计划，
+`make carla-isolated-prepare-execute` 才会创建独立副本；
+`make test-carla-isolated-prepare` 仅运行小型临时复制测试。
+准备脚本的回执与文件用途见[准备用法](carla-isolated-preparation.md)。
+
 固定原始根：
 
 ```text
@@ -103,9 +108,10 @@ manifest 使用有界 JSONL 流，每行含 `root=carla|ue|cmake_cache`、规范
 
 ### 2026-12-03 接口细化与外部缓存
 
-初审发现已有链接响应文件引用 `cmake_cache` 下五个静态库，CARLA 插件的
-四个 `.def` 也通过绝对 symlink 指向该目录。仅复制两个源码根不能完成
-依赖闭包。本轮增加固定 `cmake_cache` 根，仍不运行 CMake 或下载依赖。
+初审发现已有链接响应文件引用 `cmake_cache` 下五个静态库。
+Carla 与 CarlaTools 两个插件各四个 `.def` 也通过绝对 symlink 指向该目录。
+仅复制两个源码根不能完成依赖闭包。本轮增加固定 `cmake_cache` 根，
+仍不运行 CMake 或下载依赖。
 只选择 `Unreal/{Definitions,Includes,Libraries,Options}.def`、五个库和
 `Includes.def` 明确列出的该根下头文件目录；去重并合并嵌套目录，不复制
 整个历史 artifacts。生成的路径只能引用这三个固定容器根；未知路径失败。
@@ -118,7 +124,8 @@ original 身份验证及资源上限。缓存不是 Git 源码根，`source_iden
 
 为兼容主机副本和容器里的相对 symlink，`snapshot/cmake-cache` 同时只读
 挂载至 `/workspace/cmake-cache` 和原生成路径 `/artifacts/carla/cmake-ue-arm64`；
-这是唯一允许的重复 bind source。CARLA 的四个 `.def` symlink 在副本内
+这是唯一允许的重复 bind source。`Unreal/CarlaUnreal/Plugins/Carla/` 与
+`Unreal/CarlaUnreal/Plugins/CarlaTools/` 各四个 `.def` symlink 在副本内
 重写为指向 `snapshot/cmake-cache/Unreal/` 的相对路径，原 symlink 不改。
 容器同样的 `/workspace` 兄弟目录使这些相对路径成立；其他未知外部
 symlink 仍拒绝，不通过挂载原始目录绕过。
