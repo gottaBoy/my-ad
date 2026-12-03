@@ -1,0 +1,251 @@
+{
+  "schema_version": 1,
+  "scope": {
+    "model_only": true,
+    "engine_integration": false,
+    "gpu_runtime_tested": false,
+    "carla_runtime_accepted": false,
+    "fault_reproduced": false
+  },
+  "cases": [
+    {
+      "scenario": "independent-callback-lock",
+      "actors": ["caller", "worker", "callback"],
+      "dependencies": [
+        {"waiter": "caller", "dependency": "worker"},
+        {"waiter": "worker", "dependency": "callback"}
+      ],
+      "locks": [
+        {"name": "callback-local", "holders": [],
+         "requests": [{"actor": "callback", "mode": "exclusive"}]}
+      ],
+      "coverage_complete": true,
+      "unknowns": [],
+      "assumptions": [
+        "One simultaneous snapshot: all listed dependencies are mandatory synchronous blocking waits, and listed holders retain locks through those waits.",
+        "Hypothetical callback target: only an unheld local lock is requested; this target is conditional, not observed in UE.",
+        "All completion dependencies in this finite model are explicit; no other locks, writers, callbacks or scheduling dependencies are assumed."
+      ],
+      "source_refs": [
+        {"audit_kind": "cache-callbacks", "finding_id": "cache-015"}
+      ],
+      "expected": "SAFE_IN_MODEL"
+    },
+    {
+      "scenario": "shared-read-compatible",
+      "actors": ["caller", "worker", "callback"],
+      "dependencies": [
+        {"waiter": "caller", "dependency": "worker"},
+        {"waiter": "worker", "dependency": "callback"}
+      ],
+      "locks": [
+        {"name": "pipeline-cache",
+         "holders": [{"actor": "caller", "mode": "shared"}],
+         "requests": [{"actor": "callback", "mode": "shared"}]}
+      ],
+      "coverage_complete": true,
+      "unknowns": [],
+      "assumptions": [
+        "One simultaneous snapshot: all listed dependencies are mandatory synchronous blocking waits, and listed holders retain locks through those waits.",
+        "Caller Shared is observed in the audited path; the callback Shared target is conditional and has not been observed.",
+        "Only the explicit dependencies exist in this hypothetical model, with no writer, writer preference, fairness or additional callback dependency."
+      ],
+      "source_refs": [
+        {"audit_kind": "cache-callbacks", "finding_id": "cache-003"},
+        {"audit_kind": "cache-callbacks", "finding_id": "cache-004"}
+      ],
+      "expected": "SAFE_IN_MODEL"
+    },
+    {
+      "scenario": "caller-compute-lock",
+      "actors": ["caller", "worker", "callback"],
+      "dependencies": [
+        {"waiter": "caller", "dependency": "worker"},
+        {"waiter": "worker", "dependency": "callback"}
+      ],
+      "locks": [
+        {"name": "compute-pipeline-lock",
+         "holders": [{"actor": "caller", "mode": "exclusive"}],
+         "requests": [{"actor": "callback", "mode": "exclusive"}]}
+      ],
+      "coverage_complete": true,
+      "unknowns": [],
+      "assumptions": [
+        "One simultaneous snapshot: all listed dependencies are mandatory synchronous blocking waits, and listed holders retain locks through those waits.",
+        "The optional serialized-create caller holds ComputePipelineLock while waiting for the hypothetical worker.",
+        "Callback completion conditionally requests that same lock; this callback target is hypothetical, not observed in UE."
+      ],
+      "source_refs": [
+        {"audit_kind": "cache-callbacks", "finding_id": "cache-010"}
+      ],
+      "expected": "CYCLE"
+    },
+    {
+      "scenario": "cache-write-upgrade",
+      "actors": ["caller", "worker", "callback"],
+      "dependencies": [
+        {"waiter": "caller", "dependency": "worker"},
+        {"waiter": "worker", "dependency": "callback"}
+      ],
+      "locks": [
+        {"name": "pipeline-cache",
+         "holders": [{"actor": "caller", "mode": "shared"}],
+         "requests": [{"actor": "callback", "mode": "exclusive"}]}
+      ],
+      "coverage_complete": true,
+      "unknowns": [],
+      "assumptions": [
+        "One simultaneous snapshot: all listed dependencies are mandatory synchronous blocking waits, and listed holders retain locks through those waits.",
+        "Caller retains the audited cache Shared scope while waiting for the hypothetical worker.",
+        "Callback requests cache Exclusive conditionally; this target is not observed, and the model assumes no atomic upgrade or release of caller Shared."
+      ],
+      "source_refs": [
+        {"audit_kind": "cache-callbacks", "finding_id": "cache-003"},
+        {"audit_kind": "cache-callbacks", "finding_id": "cache-004"}
+      ],
+      "expected": "CYCLE"
+    },
+    {
+      "scenario": "wrapper-lock-before-enqueue",
+      "actors": ["caller", "worker"],
+      "dependencies": [{"waiter": "caller", "dependency": "worker"}],
+      "locks": [
+        {"name": "graphics-create-lock",
+         "holders": [{"actor": "caller", "mode": "exclusive"}],
+         "requests": [{"actor": "worker", "mode": "exclusive"}]}
+      ],
+      "coverage_complete": true,
+      "unknowns": [],
+      "assumptions": [
+        "One simultaneous snapshot: all listed dependencies are mandatory synchronous blocking waits, and listed holders retain locks through those waits.",
+        "An incorrect hypothetical hook enqueues after caller acquires GraphicsCreateLock; the worker executes a wrapper branch needing that same lock.",
+        "No callback target is observed or inferred here; any callback target remains conditional and is outside this two-actor counterexample."
+      ],
+      "source_refs": [
+        {"audit_kind": "owner-lifecycle", "finding_id": "owner-012"},
+        {"audit_kind": "cache-callbacks", "finding_id": "cache-009"}
+      ],
+      "expected": "CYCLE"
+    },
+    {
+      "scenario": "shutdown-lock-across-drain",
+      "actors": ["closer", "worker", "callback"],
+      "dependencies": [
+        {"waiter": "closer", "dependency": "worker"},
+        {"waiter": "worker", "dependency": "callback"}
+      ],
+      "locks": [
+        {"name": "shutdown-lock",
+         "holders": [{"actor": "closer", "mode": "exclusive"}],
+         "requests": [{"actor": "callback", "mode": "shared"}]}
+      ],
+      "coverage_complete": true,
+      "unknowns": [],
+      "assumptions": [
+        "One simultaneous snapshot: all listed dependencies are mandatory synchronous blocking waits, and listed holders retain locks through those waits.",
+        "A hypothetical closer holds a lock across drain until worker completion; this is an incorrect future design, not an observed bridge.",
+        "Callback completion conditionally needs that lock; its target is hypothetical and has not been observed in UE."
+      ],
+      "source_refs": [
+        {"audit_kind": "owner-lifecycle", "finding_id": "owner-015"},
+        {"audit_kind": "owner-lifecycle", "finding_id": "owner-019"}
+      ],
+      "expected": "CYCLE"
+    },
+    {
+      "scenario": "recursive-worker-wait",
+      "actors": ["worker", "callback", "queued-work"],
+      "dependencies": [
+        {"waiter": "worker", "dependency": "callback"},
+        {"waiter": "callback", "dependency": "queued-work"},
+        {"waiter": "queued-work", "dependency": "worker"}
+      ],
+      "locks": [],
+      "coverage_complete": true,
+      "unknowns": [],
+      "assumptions": [
+        "One simultaneous snapshot: all listed dependencies are mandatory synchronous blocking waits, and listed holders retain locks through those waits.",
+        "The callback runs as a logical stage on the worker and conditionally waits for new queued work; this callback target is hypothetical, not observed.",
+        "The same single worker must execute queued-work but cannot do so until its callback returns; actors are logical stages, not three observed OS threads."
+      ],
+      "source_refs": [
+        {"audit_kind": "cache-callbacks", "finding_id": "cache-010"},
+        {"audit_kind": "cache-callbacks", "finding_id": "cache-015"}
+      ],
+      "expected": "CYCLE"
+    },
+    {
+      "scenario": "unknown-log-sink",
+      "actors": ["caller", "worker", "callback"],
+      "dependencies": [
+        {"waiter": "caller", "dependency": "worker"},
+        {"waiter": "worker", "dependency": "callback"}
+      ],
+      "locks": [],
+      "coverage_complete": false,
+      "unknowns": [
+        "Logging, ensure and stack trace sinks may have transitive completion or lock dependencies not enumerated in this known subgraph."
+      ],
+      "assumptions": [
+        "One simultaneous snapshot: all listed dependencies are mandatory synchronous blocking waits, and listed holders retain locks through those waits.",
+        "Audited debug callback code reaches logging/ensure/stack trace, but a particular sink wait target is conditional and not observed.",
+        "Only declared dependencies are analyzed; absence of a known cycle does not close the callback call graph."
+      ],
+      "source_refs": [
+        {"audit_kind": "cache-callbacks", "finding_id": "cache-015"}
+      ],
+      "expected": "UNKNOWN"
+    },
+    {
+      "scenario": "null-allocator-debug-unknown",
+      "actors": ["caller", "worker", "debug-callback"],
+      "dependencies": [
+        {"waiter": "caller", "dependency": "worker"},
+        {"waiter": "worker", "dependency": "debug-callback"}
+      ],
+      "locks": [],
+      "coverage_complete": false,
+      "unknowns": [
+        "Null allocator does not exclude validation/debug callbacks; actual build configuration, callback affinity and transitive dependencies remain unknown."
+      ],
+      "assumptions": [
+        "One simultaneous snapshot: all listed dependencies are mandatory synchronous blocking waits, and listed holders retain locks through those waits.",
+        "Allocator is null only as a hypothetical profile assumption; this does not establish the actual binary configuration.",
+        "Debug callback invocation and any wait target are conditional, not observed runtime behavior; its unknown outgoing dependencies are retained."
+      ],
+      "source_refs": [
+        {"audit_kind": "cache-callbacks", "finding_id": "cache-012"},
+        {"audit_kind": "cache-callbacks", "finding_id": "cache-014"}
+      ],
+      "expected": "UNKNOWN"
+    },
+    {
+      "scenario": "external-cache-users-unknown",
+      "actors": ["caller", "worker", "callback"],
+      "dependencies": [
+        {"waiter": "caller", "dependency": "worker"},
+        {"waiter": "worker", "dependency": "callback"}
+      ],
+      "locks": [
+        {"name": "pipeline-cache",
+         "holders": [{"actor": "caller", "mode": "shared"}],
+         "requests": []}
+      ],
+      "coverage_complete": false,
+      "unknowns": [
+        "A compute-only queue does not enumerate synchronization of graphics, merge, query, save or destroy users outside the queue."
+      ],
+      "assumptions": [
+        "One simultaneous snapshot: all listed dependencies are mandatory synchronous blocking waits, and listed holders retain locks through those waits.",
+        "The synchronous compute queue and callback completion dependency are hypothetical; any callback lock target remains conditional and unobserved.",
+        "Existing audit findings identify outside cache users, whose complete scheduling and lock dependencies are not represented here."
+      ],
+      "source_refs": [
+        {"audit_kind": "cache-callbacks", "finding_id": "cache-005"},
+        {"audit_kind": "cache-callbacks", "finding_id": "cache-006"},
+        {"audit_kind": "cache-callbacks", "finding_id": "cache-008"}
+      ],
+      "expected": "UNKNOWN"
+    }
+  ]
+}
