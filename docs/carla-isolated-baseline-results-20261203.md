@@ -334,3 +334,21 @@ SIGXFSZ 提示命中文件大小限制，但当前记录不能确定是哪一个
 尚未识别实际 image 所选 runtime patch，也没有系统调用证据，因此根因
 仍为未确定。后续诊断成功不会把这次构建失败追认为成功。GPU/CARLA
 runtime 仍暂停，bridge 仍 `NOT_IMPLEMENTED`。
+
+## 进程失败记录修复已合入
+
+`1371161`、`f626bbc` 已以 `45af592`、`d8483e0` 合入。未来 UBT 非零退出
+会在 `task_result.errors` 明确记录 `PROCESS_EXIT` 或 `PROCESS_SIGNAL`，
+保留原始 returncode、信号号和可识别的信号名，不据此推断根因。
+顶层 `runner.errors` 仍记录启动器/校验/持久化/清理失败，两者各有用途。
+
+宿主在提前失败返回前也会验证进程记录：缺失、重复、错误字段或
+bool/float 冒充整数均拒绝；UBT 返回后的其他异常仍保留进程与异常两份证据。
+尚未启动 UBT 时的 null 返回码可保留真实预检/启动异常，没有伪造信号。
+失败状态和阶段、原始退出、产物分类、资源及挂载均未改变。
+
+协调者实际运行 `make test-carla-isolated`：98 项、13.967 秒，
+全部通过、无 skip。计数含准备及 runner 临时 fixture，没有运行实际构建。
+独立 reviewer 已安排核对正常和提前失败分支；历史的
+`build-execute-001.json` 及各回执未修改，首次构建仍 `BUILD_FAILED`。
+固定 `.NET` 启动诊断正在实现，实际诊断和构建重试都尚未执行。
