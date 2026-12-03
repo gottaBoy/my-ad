@@ -319,6 +319,18 @@ def validate_watchdog(value: dict) -> None:
         raise ValueError("host watchdog has no attached observations")
 
 
+def validate_report_headroom(observed: dict) -> None:
+    allocation = 2 * task.MAX_JSON
+    violations = [name for name, failed in (
+        ("aggregate-logical", observed["max_logical_bytes"] + task.MAX_JSON > MAX_ARTIFACTS),
+        ("aggregate-allocation", observed["max_allocated_bytes"] + allocation > MAX_ARTIFACTS),
+        ("free-reserve", observed["min_free_bytes"] - allocation < task.RESERVE),
+        ("filesystem-free-loss", observed["max_free_loss_bytes"] + allocation > MAX_ARTIFACTS),
+    ) if failed]
+    if violations:
+        raise ValueError("watchdog final report headroom insufficient: " + ", ".join(violations))
+
+
 class LimitedSink:
     def __init__(self, stream):
         self.stream, self.size = stream, 0
@@ -783,10 +795,8 @@ def execute(docker_factory=DockerCLI, profile: str = task.CONTROL) -> dict:
                     result["watchdog"] = watcher.report()
                 try:
                     validate_watchdog(result["watchdog"])
-                    # Keep room for the final bounded report and its allocation rounding.
-                    if watcher.max_logical + task.MAX_JSON > MAX_ARTIFACTS \
-                            or watcher.max_allocated + 2 * task.MAX_JSON > MAX_ARTIFACTS:
-                        raise ValueError("watchdog report reserve exceeds attempt acceptance budget")
+                    # Budget the bounded report, block rounding and directory finalization.
+                    validate_report_headroom(result["watchdog"])
                 except (OSError, ValueError) as error:
                     fail("host-watchdog", error)
             if artifacts is not None:

@@ -248,6 +248,104 @@ class DiagnosticTests(unittest.TestCase):
         self.addCleanup(watcher.close)
         return watcher, path
 
+    def run_final_report_boundary(self, initial_free, sampled_free):
+        current = SimpleNamespace(free=initial_free)
+        fake = FakeTask(profile=task.TREATMENT)
+        execute_task = fake.execute
+        writes = []
+        def executed(output):
+            value, code = execute_task(output)
+            current.free = sampled_free
+            return value, code
+        fake.execute = executed
+        original = helpers.AttemptDirectory.replace_result
+        def persisted(artifacts, value, detached=False):
+            parent = artifacts.directory_fd()
+            directory_before = os.fstat(parent).st_blocks * 512
+            original(artifacts, value, detached=detached)
+            metadata = os.stat("runner-result.json", dir_fd=parent, follow_symlinks=False)
+            allocation = metadata.st_blocks * 512 + max(0, os.fstat(parent).st_blocks * 512 - directory_before)
+            writes.append({"bytes": metadata.st_size, "allocated_bytes": allocation})
+            current.free -= allocation
+        with mock.patch.object(launcher, "available_bytes", side_effect=lambda fd: current.free), \
+                mock.patch.object(launcher.shutil, "disk_usage",
+                                  side_effect=lambda path: SimpleNamespace(free=current.free)), \
+                mock.patch.object(helpers.AttemptDirectory, "replace_result", new=persisted):
+            result = self.run_fixture(fake, profile=task.TREATMENT)
+        self.assertEqual(len(writes), 1)
+        self.assertTrue(result["cleaned"])
+        self.assertTrue(result["report_persisted"])
+        self.assertTrue(result["watchdog"]["closed"])
+        self.assertEqual(result["watchdog"]["errors"], [])
+        self.assertEqual(result["task_result"]["status"], "DOTNET_FSIZE_TREATMENT_PASSED")
+        self.assertEqual(fake.calls, ["version"])
+        report = Path(result["attempt_dir"]) / "runner-result.json"
+        self.assertEqual(json.loads(report.read_bytes())["status"], result["status"])
+        self.assertGreater(writes[0]["allocated_bytes"], 0)
+        self.assertLessEqual(writes[0]["bytes"], task.MAX_JSON)
+        self.assertLessEqual(writes[0]["allocated_bytes"], 2 * task.MAX_JSON)
+        return result, current.free, writes[0]
+
+    def test_final_report_exact_disk_boundary_fails_full_treatment(self):
+        initial = task.RESERVE + launcher.MAX_ARTIFACTS
+        result, after_free, written = self.run_final_report_boundary(initial, task.RESERVE)
+        self.assertEqual(result["status"], "DOTNET_DIAGNOSTIC_FAILED", result["errors"])
+        self.assertEqual(result["failure_stage"], "host-watchdog")
+        reason = result["errors"][-1]["error"]
+        self.assertIn("free-reserve", reason)
+        self.assertIn("filesystem-free-loss", reason)
+        self.assertEqual(result["watchdog"]["min_free_bytes"], task.RESERVE)
+        self.assertEqual(result["watchdog"]["max_free_loss_bytes"], launcher.MAX_ARTIFACTS)
+        self.assertEqual(after_free, task.RESERVE - written["allocated_bytes"])
+        self.assertGreater(initial - after_free, launcher.MAX_ARTIFACTS)
+
+    def test_final_report_headroom_guards_each_metric_independently(self):
+        allocation = 2 * task.MAX_JSON
+        accepted = {
+            "max_logical_bytes": launcher.MAX_ARTIFACTS - task.MAX_JSON,
+            "max_allocated_bytes": launcher.MAX_ARTIFACTS - allocation,
+            "min_free_bytes": task.RESERVE + allocation,
+            "max_free_loss_bytes": launcher.MAX_ARTIFACTS - allocation,
+        }
+        launcher.validate_report_headroom(accepted)
+        for key, value, reason in (
+            ("max_logical_bytes", accepted["max_logical_bytes"] + 1, "aggregate-logical"),
+            ("max_allocated_bytes", accepted["max_allocated_bytes"] + 1, "aggregate-allocation"),
+            ("min_free_bytes", accepted["min_free_bytes"] - 1, "free-reserve"),
+            ("max_free_loss_bytes", accepted["max_free_loss_bytes"] + 1, "filesystem-free-loss"),
+        ):
+            with self.subTest(key=key), self.assertRaisesRegex(ValueError, reason):
+                launcher.validate_report_headroom(dict(accepted, **{key: value}))
+
+    def test_final_report_free_loss_only_headroom_failure_through_host(self):
+        allocation = 2 * task.MAX_JSON
+        initial = task.RESERVE + launcher.MAX_ARTIFACTS + allocation
+        sampled = task.RESERVE + 2 * allocation - 1
+        result, _, _ = self.run_final_report_boundary(initial, sampled)
+        self.assertEqual(result["status"], "DOTNET_DIAGNOSTIC_FAILED", result["errors"])
+        reason = result["errors"][-1]["error"]
+        self.assertIn("filesystem-free-loss", reason)
+        self.assertNotIn("free-reserve", reason)
+        self.assertGreaterEqual(result["watchdog"]["min_free_bytes"] - allocation, task.RESERVE)
+        self.assertEqual(result["watchdog"]["max_free_loss_bytes"] + allocation,
+                         launcher.MAX_ARTIFACTS + 1)
+
+    def test_final_report_just_enough_headroom_accepts_retained_bounded_report(self):
+        allocation = 2 * task.MAX_JSON
+        initial = task.RESERVE + launcher.MAX_ARTIFACTS
+        sampled = task.RESERVE + allocation
+        result, after_free, _ = self.run_final_report_boundary(initial, sampled)
+        self.assertEqual(result["status"], "DOTNET_FSIZE_TREATMENT_PASSED", result["errors"])
+        self.assertEqual(result["watchdog"]["min_free_bytes"] - allocation, task.RESERVE)
+        self.assertEqual(result["watchdog"]["max_free_loss_bytes"] + allocation, launcher.MAX_ARTIFACTS)
+        self.assertGreaterEqual(after_free, task.RESERVE)
+        self.assertLessEqual(initial - after_free, launcher.MAX_ARTIFACTS)
+        self.assertEqual(result["profile"], task.TREATMENT)
+        self.assertEqual(result["expected_fsize_bytes"], 2199023255552)
+        self.assertEqual(launcher.plan()["limits"]["file_bytes"], 8 * 1024**3)
+        self.assertEqual(task.FILE_LIMIT, 8 * 1024**3)
+        self.assertEqual(helpers.task.MAX_FILE, 8 * 1024**3)
+
     def test_treatment_plan_is_fixed_readonly_and_rejects_unlisted_or_untyped_profiles(self):
         with mock.patch.object(launcher, "execute", side_effect=AssertionError("execution")), \
                 mock.patch("sys.stdout", new=io.StringIO()) as output:

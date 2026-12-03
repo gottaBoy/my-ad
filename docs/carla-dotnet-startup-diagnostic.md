@@ -118,9 +118,15 @@ ancestor identities. Unknown, special, linked, missing or replaced entries
 fail. A direct regular file over 8 GiB, aggregate logical/allocation over
 64 MiB, available space below 256 GiB or observed free-space loss over
 64 MiB fails. Actual violating extrema and named reasons remain in the
-report. The final report has an explicit byte/allocation allowance inside
-the acceptance budget. Captured streams keep their exact pre-write byte
-ceilings.
+report. Before a passing report, finalization reserves 1 MiB (`MAX_JSON`)
+of aggregate logical headroom and 2 MiB (`2 * MAX_JSON`) for allocation,
+block rounding and directory updates. The same 2 MiB must fit both
+observed minimum free space above the 256 GiB reserve and observed maximum
+filesystem free-space loss below 64 MiB. The actual serialized report is
+bounded to 1 MiB. Insufficient headroom forces a failed result even when
+the version command returned zero, with cleanup and failure evidence
+retained through the existing owned report path. Captured streams keep
+their exact pre-write byte ceilings.
 
 These file/disk conditions are sampled abort and acceptance thresholds,
 not hard quotas: scheduling, write speed and stop/cleanup latency can
@@ -128,6 +134,8 @@ overshoot them; shared-filesystem activity affects attribution, and
 unlinked-but-open files escape directory enumeration. Private tmpfs and
 cgroup memory limits remain kernel bounds. No report calls the monitored
 8 GiB/64 MiB thresholds kernel guarantees.
+The final-report allowance accounts for the diagnostic's own known write;
+later external filesystem changes remain a sampled limitation.
 
 The watcher makes no Docker calls and spawns no thread. On failure, the
 attached client is reaped, observation ends, and the existing serial
@@ -326,3 +334,13 @@ Both real CLI plan-only profiles pass with the explicit worktree helper
 revision `613ffac`; the unchanged main helpers still match `d8483e0`.
 No actual treatment, source scan/copy or resource-limit change has been
 performed by this implementation task.
+
+The final-report review fix adds four focused checks: a full-host regression
+for exactly 256 GiB free/64 MiB observed loss, independent one-byte guard
+boundaries, a full-host free-loss-only failure and just-enough headroom
+acceptance. The regression reproduced the prior false pass before the fix.
+Fixtures account for the retained report's allocated blocks and directory
+growth, verify its serialized bound and retain version success alongside
+the host resource failure. All 64 diagnostic and 49 existing runner tests pass together
+(113 tests, no skips); control behavior, task source and helper pins remain
+unchanged. No actual treatment or limit change is part of this verification.
