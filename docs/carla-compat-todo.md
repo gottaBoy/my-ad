@@ -459,3 +459,18 @@ unknowns 和 7 项未实施提案仍保留，真实接入安全 gate 不升级�
 下一步应优先具体化稳定 outer admission 状态及 producer 停止协议、
 closed/stale/poison 的真实 UE 失败语义和 callback/caller-held lock 关系，
 再评估默认关闭的接入提案；GPU 复测仍暂停，CARLA 验收仍未通过。
+
+## 下一阶段：Owner Protocol CPU Model
+
+审计已确认 wrapper 队列本身不足以证明真实 owner 安全。下一阶段按
+[固定契约](carla-bridge-owner-protocol-contract.md)实现一个独立 CPU
+生命周期模型，验证 outer admission、producer close、shutdown/drain/join、
+direct destroy、generation 和 poison 的边界。
+
+| 待办 | 状态 | 验收 |
+| --- | --- | --- |
+| 固定 10 场景模型 | PLANNED | deterministic latch，无 sleep，计数和 JSON 固定 |
+| active token 覆盖 fallback/consume/publication | PLANNED | 资源在 token 释放前不销毁 |
+| direct destroy 与正常 shutdown 共用 gate | PLANNED | 幂等 close、无双 join、无 wait-idle 冒充 |
+| producer close/generation/poison 失败语义 | PLANNED | 新调用拒绝，in-flight 真实结果保留 |
+| 独立审查、回归、记录、推送 | PENDING | 仍不修改 UE，不解锁 GPU bridge |

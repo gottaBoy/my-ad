@@ -1,0 +1,106 @@
+# Bridge Owner Admission 与 Producer Quiescence CPU 契约
+
+日期：2026-12-02。背景证据见
+[UE owner 审计](carla-bridge-owner-audit-20261202.md)和
+[cache/callback 审计](carla-bridge-cache-audit-20261202.md)。
+
+本阶段只验证一个可移植的生命周期模型：
+
+```text
+Open -> Closing -> Closed
+             \-> Poisoned
+```
+
+它回答“外层调用尚未开始访问 device/manager/layout 前如何准入，以及关闭时
+如何停止 producer、等待 active operations、排空 worker、覆盖 direct destroy”
+的问题。模型不包含 UE/Vulkan header，不启动引擎、GPU、驱动、Docker、Craft，
+不修改第三方源码。通过模型不能证明真实 UE 已有这些 API 或证明 CARLA 修复。
+
+## 固定对象与顺序
+
+每个外层调用必须按固定顺序执行：
+
+1. `enter(generation, producer)`：在第一次访问 device、manager、layout、
+   module、cache 或构造原线程 fallback 之前取得 token。
+2. `capture_and_access(token)`：模拟 layout/module/cache hit 等访问。
+3. `dispatch_or_fallback(token)`：accepted worker、safe decline fallback、
+   queue-full fallback、unsupported fallback 都保持 token。
+4. `consume_and_publish(token)`：模拟结果消费、map publication 和 handle ledger。
+5. `token.release()`：最后释放外层准入。
+
+`close_producer(producer)` 阻止该 producer 创建新的外层调用，但不撤销已经
+取得的 token。`begin_shutdown()` 是幂等操作：原子关闭所有新准入，等待
+active tokens 归零，随后要求 worker `join()`，最后才能允许 owner destruction。
+`direct_destroy()` 必须调用同一个 shutdown gate，不能只调用 `PrepareForDestroy`
+或只等待 `vkDeviceWaitIdle`。模型中的 `poisoned` 状态禁止新 driver call；
+已在 poison 前完成 irrevocable dispatch decision 的 in-flight operation 继续
+完成并传播真实结果。
+
+## 固定场景
+
+原生或 Python 模型必须执行以下 10 个场景；每个场景使用 deterministic
+event/latch，不用 sleep 或随机重试。成功 JSON 必须恰为：
+
+```json
+{
+  "schema_version": 1,
+  "status": "OWNER_PROTOCOL_CASE_PASS",
+  "scenario": "enter-before-access",
+  "backend_calls": 1,
+  "fallback_calls": 0,
+  "active_peak": 1,
+  "destroyed_after_join": true,
+  "engine_integration": false,
+  "gpu_runtime_tested": false,
+  "carla_runtime_accepted": false,
+  "fault_reproduced": false
+}
+```
+
+场景和固定计数：
+
+| 场景 | 验证内容 | backend | fallback | peak |
+| --- | --- | ---: | ---: | ---: |
+| `enter-before-access` | token 在首个 raw owner access 之前取得 | 1 | 0 | 1 |
+| `cache-hit-covered` | cache hit 也经过 outer admission | 1 | 0 | 1 |
+| `unsupported-fallback-covered` | unsupported decline 后原线程 fallback 仍持 token | 1 | 1 | 1 |
+| `queue-full-fallback-covered` | queue full fallback 不绕过 token | 2 | 1 | 2 |
+| `producer-close-race` | close 阻止新 producer 调用，既有调用完成 | 1 | 0 | 1 |
+| `shutdown-waits-consume` | shutdown 等到结果消费/发布和 token release | 1 | 0 | 1 |
+| `direct-destroy-shared-gate` | direct destroy 与正常 shutdown 使用同一 gate | 1 | 0 | 1 |
+| `generation-reject` | stale generation 在 owner access 前拒绝 | 0 | 0 | 0 |
+| `poison-no-fallback` | poison 后 queued/future work 无 backend/fallback | 1 | 0 | 1 |
+| `inflight-after-poison` | poison 前已 commit 的调用传播真实 result/handle | 2 | 1 | 2 |
+
+整数必须是 JSON integer，布尔值不能冒充整数；字段不能缺失、重复或多出。
+`destroyed_after_join=true` 只在最后 token 释放、worker joined 且 owner ledger
+恰好销毁一次后成立。失败为 exit 2、stderr 有原因、stdout 不得包含 PASS。
+
+## 必须覆盖的负测
+
+- enter 之后、首个 owner access 之前 shutdown：调用必须能完成明确的
+  `Declined`/engine cancellation disposition，不能使用已关闭的 owner。
+- token 已取得但 producer 被关闭：已有调用可完成，新调用必须拒绝。
+- direct destroy 在 `PrepareForDestroy` 未调用时仍能关闭同一服务，不能双 join。
+- shutdown 不能持有 worker/callback 需要的锁；不会用 `wait_idle` 冒充 admission。
+- active token 未归零时 owner ledger 不能销毁；accepted job 未 consume 时不能
+  报告安全 shutdown。
+- stale generation、poison 和 closed admission 都不能悄悄 fallback。
+- 已 commit 的 in-flight call 可以在 poison 后返回真实 status/handle，但不能
+  创建第二次新 backend call。
+
+模型报告必须记录 `thread_sanitizer` 为 `NOT_RUN` 或实际结果；不能放宽普通
+地址空间限制来制造 sanitizer PASS。所有 engine/GPU/CARLA 边界字段固定为 false。
+
+## 结果解释
+
+CPU owner protocol PASS 只能说明模型把外层准入、producer close、drain/join、
+direct destroy 和 poison 边界表达清楚。它不证明真实 UE 已接入，也不回答：
+
+- 所有实际 producer 是否都注册到同一 gate；
+- 目标 binary 的编译宏、shipping/non-shipping 分支和 callback 是否一致；
+- cache 所有使用方、allocator/validation callback 和锁序是否满足；
+- driver hang/device-loss/TLS fault 是否被修复。
+
+只有在这些 unknown 有真实源码和后续授权运行证据后，才可形成默认关闭的
+bridge 接入提案。GPU A/B/A 和 CARLA 产品验收继续暂停。
