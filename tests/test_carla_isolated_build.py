@@ -1,0 +1,680 @@
+"""No Docker daemon, source-tree copy, compiler, or runtime is used here."""
+
+import copy
+import hashlib
+import importlib.util
+import io
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+from types import SimpleNamespace
+import unittest
+from unittest import mock
+
+
+ROOT = Path(__file__).resolve().parents[1]
+SPEC = importlib.util.spec_from_file_location(
+    "run_isolated_baseline", ROOT / "scripts/carla/run_isolated_baseline.py"
+)
+launcher = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(launcher)
+task = launcher.task
+REAL_PREPARATION_MODULE = launcher.preparation_module
+FIXED_COMMAND = task.fixed_command()
+FIXED_TOOL_PATHS = task.tool_paths(task.ROOTS)
+FREE_SPACE = SimpleNamespace(free=1024 * task.GIB)
+
+
+def put(path, data=b"fixture"):
+    path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    path.write_bytes(data)
+
+
+def elf(payload=b"old"):
+    header = bytearray(64)
+    header[:6] = b"\x7fELF\x02\x01"
+    header[16:18] = (2).to_bytes(2, "little")
+    header[18:20] = (183).to_bytes(2, "little")
+    return bytes(header) + payload
+
+
+def target_receipt():
+    return {
+        "TargetName": "CarlaUnreal", "Platform": "LinuxArm64",
+        "Configuration": "Development", "TargetType": "Game", "Architecture": "arm64",
+        "Launch": "$(ProjectDir)/Binaries/LinuxArm64/CarlaUnreal",
+        "BuildProducts": [{"Path": "$(ProjectDir)/Binaries/LinuxArm64/CarlaUnreal",
+                           "Type": "Executable"}],
+    }
+
+
+def fake_tools():
+    return {name: {"path": str(path), "resolved_path": str(path),
+                   "bytes": 7, "sha256": hashlib.sha256(b"fixture").hexdigest()}
+            for name, path in FIXED_TOOL_PATHS.items()}
+
+
+class Fixture:
+    def __init__(self, base):
+        self.base = base
+        self.run = base / "baseline-fixture"
+        self.run.mkdir(mode=0o700)
+        (self.run / "output").mkdir(mode=0o700)
+        self.roots = {key: Path(value) for key, value in launcher.value_roots(self.run).items()}
+        for root in self.roots.values():
+            root.mkdir(parents=True, mode=0o700)
+        put(self.roots["carla"] / task.BINARY, elf())
+        put(self.roots["carla"] / task.RECEIPT, json.dumps(target_receipt()).encode())
+        put(self.roots["carla"] / task.PROJECT / "CarlaUnreal.uproject", b"{}")
+        put(self.roots["carla"] / task.TARGET_INTERMEDIATE / "arm64/CarlaUnreal/Development/Old.o")
+        put(self.roots["carla"] / task.TARGET_INTERMEDIATE / "arm64/CarlaUnreal/Development/Link.rsp")
+        put(self.roots["ue"] / task.UBT)
+        put(self.roots["ue"] / task.SDK_BIN / "clang")
+        put(self.roots["ue"] / task.SDK_BIN / "clang++")
+        put(self.roots["ue"] / "Engine/Binaries/DotNET/UnrealBuildTool/UnrealBuildTool.runtimeconfig.json")
+        put(self.roots["ue"] / "Engine/Binaries/DotNET/UnrealBuildTool/UnrealBuildTool.deps.json")
+        for name in task.DEFINITIONS:
+            target = self.roots["cmake_cache"] / "Unreal" / f"{name}.def"
+            put(target)
+            link = self.roots["carla"] / task.PROJECT / "Plugins/Carla" / f"{name}.def"
+            link.parent.mkdir(parents=True, exist_ok=True)
+            link.symlink_to(os.path.relpath(target, link.parent))
+        for name in task.CACHE_LIBRARIES:
+            put(self.roots["cmake_cache"] / name)
+        manifest = []
+        for root, directory in self.roots.items():
+            for current, dirs, files in os.walk(directory):
+                for name in sorted(files):
+                    path = Path(current) / name
+                    row = {"root": root, "path": path.relative_to(directory).as_posix()}
+                    if path.is_symlink():
+                        row.update(type="symlink", target=os.readlink(path), target_scope="snapshot")
+                    else:
+                        row.update(type="file", **task.file_identity(path))
+                    manifest.append(row)
+        put(self.run / "snapshot-manifest.jsonl", b"".join(
+            (json.dumps(row) + "\n").encode() for row in manifest
+        ))
+        identities = {}
+        for root in self.roots:
+            patch = f"source-identity/{root}-tracked.patch"
+            bounded = f"source-identity/{root}-bounded.jsonl"
+            put(self.run / patch, b"")
+            put(self.run / bounded, b"{}\n")
+            identities[root] = {
+                "head": None if root == "cmake_cache" else "a" * 40,
+                "tracked_patch": {"path": patch, **task.file_identity(self.run / patch)},
+                "bounded_identity": {"path": bounded, "entries": 1,
+                                     **task.file_identity(self.run / bounded)},
+            }
+        self.receipt = {
+            "schema_version": 1, "status": "ISOLATED_BASELINE_PREPARED",
+            "run_dir": str(self.run),
+            "source_roots": {key: str(value) for key, value in launcher.SOURCE_ROOTS.items()},
+            "snapshot_roots": {key: str(value) for key, value in self.roots.items()},
+            "image_id": launcher.IMAGE_ID, "scope": task.SCOPE.copy(),
+            "snapshot_manifest": {
+                "path": "snapshot-manifest.jsonl", "entries": len(manifest),
+                **task.file_identity(self.run / "snapshot-manifest.jsonl"),
+            },
+            "source_identity": identities,
+            "cache_policy": {"unknowns": ["cached objects/archives unproved"]},
+            "limits": {"build_growth_bytes": 64 * task.GIB},
+            "selection": {"omitted": ["DerivedDataCache"]},
+            "verification": {"full_snapshot": True}, "errors": [],
+        }
+        put(self.run / "preparation.json", json.dumps(self.receipt).encode())
+        self.prep = SimpleNamespace(
+            validate_prepared_snapshot=mock.Mock(side_effect=lambda path: copy.deepcopy(self.receipt)),
+            validate_original_sources=mock.Mock(side_effect=lambda path: copy.deepcopy(self.receipt)),
+        )
+
+    def build(self, output, mode):
+        logs = b"Target is up to date\n"
+        if mode in ("compile", "relink"):
+            put(self.roots["carla"] / task.BINARY, elf(b"new"))
+            updated = target_receipt()
+            updated["Version"] = {"BuildId": "still-not-proof"}
+            put(self.roots["carla"] / task.RECEIPT, json.dumps(updated).encode())
+            logs = b"[1/2] Compile Module.Fixture.cpp\n" if mode == "compile" else b""
+            logs += b"[2/2] Link (lld) CarlaUnreal\n"
+            if mode == "compile":
+                put(self.roots["carla"] / task.TARGET_INTERMEDIATE / "new.o", b"new object")
+        put(output / "ubt.stdout", logs)
+        put(output / "ubt.stderr", b"")
+        put(output / "ubt.log", logs)
+        return 42 if mode == "failure" else 0
+
+    def task_run(self, output, mode):
+        with mock.patch.object(task, "ROOTS", self.roots), \
+                mock.patch.object(task, "fixed_command", return_value=FIXED_COMMAND), \
+                mock.patch.object(task, "tool_identities", return_value=fake_tools()), \
+                mock.patch.object(task, "image_link_input_identities", return_value={
+                    name: {"resolved_path": name, "bytes": 7, "sha256": "a" * 64}
+                    for name in task.IMAGE_LINK_INPUTS
+                }), \
+                mock.patch.object(task, "run_build", side_effect=lambda out: self.build(out, mode)), \
+                mock.patch.object(task.resource, "setrlimit"), \
+                mock.patch.object(task.shutil, "disk_usage", return_value=FREE_SPACE):
+            return task.execute_task(output)
+
+
+class FakeDocker:
+    def __init__(self, fixture, attempt, mode="compile", mutate=None, timeout=False,
+                 cleanup_failure=False, result_mutation=None, original_drift=False):
+        self.fixture, self.attempt, self.mode = fixture, attempt, mode
+        self.mutate, self.timeout = mutate, timeout
+        self.cleanup_failure, self.result_mutation = cleanup_failure, result_mutation
+        self.original_drift = original_drift
+        self.identifier = "b" * 64
+        self.name = ""
+        self.started = self.running = self.removed = False
+        self.exit = 0
+        self.calls = []
+
+    def image_inspect(self):
+        self.calls.append("image")
+        return {
+            "Id": launcher.IMAGE_ID, "Os": "linux", "Architecture": "arm64",
+            "Config": {"Env": ["PATH=/usr/bin"], "WorkingDir": "/workspace", "Cmd": ["bash"]},
+            "RootFS": {"Type": "layers", "Layers": ["sha256:" + "a" * 64]},
+        }
+
+    def create(self, arguments):
+        self.calls.append("create")
+        self.arguments = arguments
+        self.name = arguments[arguments.index("--name") + 1]
+        return self.identifier
+
+    def inspect(self, identifier):
+        self.calls.append("inspect")
+        binds = launcher.mount_table(self.fixture.run, self.attempt)
+        host = {
+            "Runtime": "runc", "NetworkMode": "none", "IpcMode": "none", "PidMode": "",
+            "UTSMode": "", "UsernsMode": "", "CgroupnsMode": "private",
+            "Privileged": False, "ReadonlyRootfs": True, "AutoRemove": False,
+            "PidsLimit": 512, "Memory": launcher.MEMORY, "MemorySwap": launcher.MEMORY,
+            "NanoCpus": 2_000_000_000, "PublishAllPorts": False,
+            "RestartPolicy": {"Name": "no", "MaximumRetryCount": 0},
+            "LogConfig": {"Type": "none", "Config": {}}, "Tmpfs": launcher.TMPFS.copy(),
+            "CapAdd": [], "CapDrop": ["ALL"], "SecurityOpt": ["no-new-privileges=true"],
+            "Ulimits": [{"Name": "core", "Soft": 0, "Hard": 0},
+                        {"Name": "fsize", "Soft": task.MAX_FILE, "Hard": task.MAX_FILE}],
+            "Mounts": [{"Type": "bind", "Source": str(source), "Target": destination,
+                        "ReadOnly": readonly, "BindOptions": {"Propagation": "rprivate"}}
+                       for destination, (source, readonly) in binds.items()],
+        }
+        config = {
+            "Image": launcher.IMAGE_ID, "Labels": launcher.labels(self.name),
+            "Env": ["PATH=/usr/bin"], "User": "1000:1000", "WorkingDir": "/output",
+            "Entrypoint": ["/usr/bin/env"], "Cmd": launcher.planned_command()[1:],
+            "Volumes": None, "Healthcheck": {"Test": ["NONE"]},
+        }
+        state = {
+            "Status": "running" if self.running else "exited" if self.started else "created",
+            "Running": self.running, "Paused": False, "Restarting": False, "Dead": False,
+            "Pid": 5 if self.running else 0, "OOMKilled": False, "Error": "",
+            "ExitCode": self.exit,
+            "StartedAt": "2026-12-03T01:00:00Z" if self.started else launcher.ZERO_TIME,
+            "FinishedAt": "2026-12-03T01:01:00Z" if self.started else launcher.ZERO_TIME,
+        }
+        value = {
+            "Id": self.identifier, "Name": "/" + self.name, "Image": launcher.IMAGE_ID,
+            "Config": config, "HostConfig": host, "State": state, "RestartCount": 0,
+            "Path": "/usr/bin/env", "Args": launcher.planned_command()[1:],
+            "Mounts": [{"Type": "bind", "Source": str(source), "Destination": destination,
+                        "RW": not readonly, "Propagation": "rprivate"}
+                       for destination, (source, readonly) in binds.items()],
+        }
+        if self.mutate:
+            self.mutate(value, self)
+        return value
+
+    def start_attached(self, identifier, stdout, stderr):
+        self.calls.append("start")
+        self.started = True
+        if self.timeout:
+            self.running = True
+            raise subprocess.TimeoutExpired("fake attached build", task.MAX_SECONDS)
+        result, self.exit = self.fixture.task_run(self.attempt / "output", self.mode)
+        if self.result_mutation:
+            self.result_mutation(result, self)
+            (self.attempt / "output/task-result.json").write_text(json.dumps(result))
+        if self.original_drift:
+            self.fixture.prep.validate_original_sources.side_effect = ValueError("original source drift")
+        return self.exit
+
+    def stop(self, identifier):
+        self.calls.append("stop")
+        self.running = False
+
+    def kill(self, identifier):
+        self.calls.append("kill")
+        self.running = False
+
+    def remove(self, identifier):
+        self.calls.append("remove")
+        if self.cleanup_failure:
+            raise ValueError("fake cleanup failure")
+        self.removed = True
+        return identifier
+
+
+class IsolatedBuildTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.base = Path(self.tmp.name)
+        self.fixture = Fixture(self.base)
+        self.patchers = (
+            mock.patch.object(launcher, "OUTPUT_ROOT", self.base),
+            mock.patch.object(launcher, "preparation_module", return_value=self.fixture.prep),
+            mock.patch.object(launcher.shutil, "disk_usage", return_value=FREE_SPACE),
+        )
+        for patcher in self.patchers:
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        self.addCleanup(self.tmp.cleanup)
+        self.docker = None
+
+    def run_fixture(self, **kwargs):
+        def factory(attempt):
+            self.docker = FakeDocker(self.fixture, attempt, **kwargs)
+            return self.docker
+        return launcher.execute(self.fixture.run, factory)
+
+    def test_plan_has_no_side_effects_or_preparation_or_docker(self):
+        missing = self.base / "baseline-not-created"
+        with mock.patch.object(launcher, "DockerCLI", side_effect=AssertionError("Docker called")):
+            value = launcher.plan(missing)
+        self.assertEqual(value["status"], "PLAN_ONLY")
+        self.assertFalse(missing.exists())
+        self.fixture.prep.validate_prepared_snapshot.assert_not_called()
+        self.assertEqual(set(value["scope"].values()), {False})
+
+    def test_cli_is_frozen_and_abbreviations_rejected(self):
+        for option in ("--image", "--command", "--source-root", "--jobs", "--exec"):
+            with self.subTest(option=option), self.assertRaises(SystemExit), \
+                    mock.patch("sys.stderr", new=io.StringIO()):
+                launcher.main(["--preparation-dir", str(self.fixture.run), option, "anything"])
+
+    def test_strict_paths(self):
+        for path in (Path("relative"), self.base / "../baseline-escape",
+                     self.base / "arbitrary", Path("/tmp/baseline-unrelated")):
+            with self.subTest(path=path), self.assertRaises(ValueError):
+                launcher.plan(path)
+        link = self.base / "baseline-symlink"
+        link.symlink_to(self.fixture.run, target_is_directory=True)
+        with self.assertRaises(OSError):
+            launcher.require_run_path(link)
+
+    def test_receipt_identity_and_schema_mutations_rejected(self):
+        for key, value in (
+            ("status", "PASS"), ("schema_version", True), ("image_id", "sha256:" + "c" * 64),
+            ("run_dir", "/tmp/elsewhere"), ("source_roots", {}), ("snapshot_roots", {}),
+            ("scope", dict(task.SCOPE, gpu_runtime_tested=True)),
+            ("limits", {"build_growth_bytes": 0}), ("source_identity", {}),
+            ("source_to_binary", "FULL"), ("errors", [{"error": "failed"}]),
+        ):
+            with self.subTest(key=key):
+                receipt = dict(self.fixture.receipt, **{key: value})
+                with self.assertRaises(ValueError):
+                    launcher.validate_receipt(self.fixture.run, receipt)
+        receipt = self.fixture.receipt.copy()
+        del receipt["verification"]
+        with self.assertRaises(ValueError):
+            launcher.validate_receipt(self.fixture.run, receipt)
+
+    def test_seals_detect_content_and_identity_receipt_drift(self):
+        for relative in ("snapshot-manifest.jsonl", "source-identity/carla-tracked.patch",
+                         "preparation.json"):
+            with self.subTest(relative=relative):
+                path = self.fixture.run / relative
+                original = path.read_bytes()
+                seals = launcher.seal_preparation(self.fixture.run, self.fixture.receipt)
+                path.write_bytes(original + b" ")
+                if relative == "preparation.json":
+                    self.assertNotEqual(
+                        launcher.seal_preparation(self.fixture.run, self.fixture.receipt), seals
+                    )
+                else:
+                    with self.assertRaises(ValueError):
+                        launcher.seal_preparation(self.fixture.run, self.fixture.receipt)
+                path.write_bytes(original)
+
+    def test_missing_helper_fails_closed_before_docker(self):
+        with mock.patch.object(launcher, "HERE", self.base), \
+                mock.patch.object(launcher, "preparation_module",
+                                  wraps=lambda: launcher.load_module(
+                                      self.base / "prepare_isolated_baseline.py", "missing")):
+            result = self.run_fixture()
+        self.assertEqual(result["status"], "ISOLATED_BUILD_FAILED")
+        self.assertIsNone(self.docker)
+        self.assertEqual(result["failure_stage"], "preparation")
+
+    def test_compilation_new_output_is_only_partial_and_host_verified(self):
+        result = self.run_fixture()
+        self.assertEqual(result["status"], "BUILD_OUTPUT_PARTIAL", result.get("errors"))
+        self.assertEqual(result["source_to_binary"], "PARTIAL")
+        self.assertTrue(result["original_sources_preserved"])
+        self.assertTrue(result["cleaned"])
+        self.assertEqual(self.fixture.prep.validate_prepared_snapshot.call_count, 2)
+        self.assertEqual(result["task_result"]["action_kind"], "COMPILATION")
+        self.assertEqual(result["task_result"]["cache_provenance"], "CACHED_UNPROVED")
+        self.assertFalse(result["task_result"]["full_action_binding"])
+        self.assertTrue((Path(result["attempt_dir"]) / "runner-result.json").is_file())
+
+    def test_noop_and_relink_are_distinct(self):
+        noop = self.run_fixture(mode="noop")
+        self.assertEqual(noop["status"], "BUILD_NO_NEW_OUTPUT", noop.get("errors"))
+        self.assertEqual(noop["task_result"]["ubt_exit"], 0)
+        self.assertEqual(noop["container_exit"], 3)
+        self.assertEqual(noop["source_to_binary"], "UNKNOWN")
+        relink = self.run_fixture(mode="relink")
+        self.assertEqual(relink["status"], "BUILD_OUTPUT_PARTIAL", relink.get("errors"))
+        self.assertEqual(relink["task_result"]["action_kind"], "RELINK")
+        self.assertEqual(relink["source_to_binary"], "PARTIAL")
+
+    def test_actual_build_failure_and_logs_preserved(self):
+        result = self.run_fixture(mode="failure")
+        self.assertEqual(result["status"], "BUILD_FAILED", result.get("errors"))
+        self.assertEqual(result["task_result"]["ubt_exit"], 42)
+        self.assertEqual(result["container_exit"], 42)
+        self.assertEqual(result["failure_stage"], "ubt")
+        self.assertTrue(result["cleaned"])
+        self.assertTrue((Path(result["attempt_dir"]) / "output/ubt.stdout").is_file())
+
+    def test_timeout_cleanup_and_preservation_check(self):
+        result = self.run_fixture(timeout=True)
+        self.assertEqual(result["status"], "ISOLATED_BUILD_FAILED")
+        self.assertTrue(result["cleaned"])
+        self.assertTrue(result["original_sources_preserved"])
+        self.assertIn("stop", self.docker.calls)
+        self.fixture.prep.validate_original_sources.assert_called_once()
+
+    def test_cleanup_failure_cannot_pass(self):
+        result = self.run_fixture(cleanup_failure=True)
+        self.assertEqual(result["status"], "ISOLATED_BUILD_FAILED")
+        self.assertFalse(result["cleaned"])
+        self.assertTrue(any(error["stage"] == "cleanup" for error in result["errors"]))
+
+    def test_cleanup_refuses_changed_owner_and_never_prunes(self):
+        def mutate(value, docker):
+            if docker.started:
+                value["Config"]["Labels"][launcher.LABEL + ".owner"] = "other"
+        result = self.run_fixture(mutate=mutate)
+        self.assertFalse(result["cleaned"])
+        self.assertNotIn("remove", self.docker.calls)
+        self.assertNotIn("stop", self.docker.calls)
+
+    def test_effective_isolation_mutations_prevent_start(self):
+        mutations = (
+            lambda value: value["HostConfig"].update(NetworkMode="host"),
+            lambda value: value["HostConfig"].update(Runtime="nvidia"),
+            lambda value: value["HostConfig"].update(Privileged=True),
+            lambda value: value["HostConfig"].update(ReadonlyRootfs=False),
+            lambda value: value["HostConfig"].update(Memory=64 * task.GIB),
+            lambda value: value["HostConfig"].update(PidsLimit=1024),
+            lambda value: value["HostConfig"].update(NanoCpus=3_000_000_000),
+            lambda value: value["HostConfig"].update(LogConfig={"Type": "json-file"}),
+            lambda value: value["HostConfig"].update(DeviceRequests=[{"Count": -1}]),
+            lambda value: value["HostConfig"].update(CapAdd=["SYS_ADMIN"]),
+            lambda value: value["HostConfig"].update(SecurityOpt=[]),
+            lambda value: value["HostConfig"]["Ulimits"].append({"Name": "nproc", "Soft": 512, "Hard": 512}),
+            lambda value: value["Mounts"][2].update(RW=True),
+            lambda value: value["Mounts"][0].update(Source=str(launcher.SOURCE_ROOTS["carla"])),
+            lambda value: value["Config"]["Cmd"].append("/bin/bash"),
+            lambda value: value["Config"].update(User="0:0"),
+            lambda value: value["Config"]["Env"].append("LD_PRELOAD=untrusted"),
+        )
+        for index, mutation in enumerate(mutations):
+            with self.subTest(index=index):
+                result = self.run_fixture(mutate=lambda value, docker: mutation(value))
+                self.assertEqual(result["status"], "ISOLATED_BUILD_FAILED")
+                self.assertNotIn("start", self.docker.calls)
+                self.assertTrue(result["cleaned"])
+
+    def test_postbuild_oom_restart_and_exit_mismatch_fail(self):
+        for mutation in (
+            lambda value: value["State"].update(OOMKilled=True),
+            lambda value: value.update(RestartCount=1),
+            lambda value: value["State"].update(ExitCode=97),
+        ):
+            with self.subTest(mutation=mutation):
+                result = self.run_fixture(
+                    mutate=lambda value, docker: mutation(value) if docker.started else None,
+                    mode="noop",
+                )
+                self.assertEqual(result["status"], "ISOLATED_BUILD_FAILED")
+                self.assertTrue(result["cleaned"])
+
+    def test_output_drift_and_fabricated_full_binding_rejected(self):
+        def drift(value, docker):
+            put(docker.attempt / "output/stage/CarlaUnreal", elf(b"drift"))
+        for mutate in (
+            drift,
+            lambda value, docker: value.update(source_to_binary="FULL", full_action_binding=True),
+            lambda value, docker: value.update(command=["/bin/bash", "unreviewed.sh"]),
+        ):
+            # Each compilation must produce distinct bytes relative to its own preparation.
+            put(self.fixture.roots["carla"] / task.BINARY, elf())
+            put(self.fixture.roots["carla"] / task.RECEIPT, json.dumps(target_receipt()).encode())
+            result = self.run_fixture(result_mutation=mutate)
+            self.assertEqual(result["status"], "ISOLATED_BUILD_FAILED")
+            self.assertTrue(result["cleaned"])
+
+    def test_original_drift_preserves_failure_report(self):
+        result = self.run_fixture(original_drift=True)
+        self.assertEqual(result["status"], "ISOLATED_BUILD_FAILED")
+        self.assertFalse(result["original_sources_preserved"])
+        self.assertTrue(result["cleaned"])
+        self.assertTrue((Path(result["attempt_dir"]) / "output/task-result.json").exists())
+
+    def test_fixed_command_and_mounts(self):
+        attempt = self.fixture.run / "output/fixed-attempt"
+        args = launcher.create_arguments(self.fixture.run, attempt, "fixture")
+        self.assertEqual(FIXED_COMMAND[0], "/usr/share/dotnet/dotnet")
+        self.assertEqual(FIXED_COMMAND[2:5], ["CarlaUnreal", "LinuxArm64", "Development"])
+        self.assertIn("-NoDumpSyms", FIXED_COMMAND)
+        self.assertIn("-MaxParallelActions=2", FIXED_COMMAND)
+        self.assertFalse(any("Build.sh" in arg or "buildscw" in arg.lower() for arg in FIXED_COMMAND))
+        self.assertIn("--pull=never", args)
+        self.assertNotIn("--gpus", args)
+        self.assertFalse(any("nproc" in arg for arg in args))
+        binds = launcher.mount_table(self.fixture.run, attempt)
+        self.assertEqual(len(binds), 6)
+        self.assertEqual(binds["/workspace/cmake-cache"], binds["/artifacts/carla/cmake-ue-arm64"])
+        self.assertTrue(binds["/workspace/cmake-cache"][1])
+
+    def test_missing_dependencies_fail_without_build_or_repair(self):
+        (self.fixture.roots["cmake_cache"] / task.CACHE_LIBRARIES[0]).unlink()
+        output = self.base / "task-output"
+        output.mkdir()
+        with mock.patch.object(task, "ROOTS", self.fixture.roots), \
+                mock.patch.object(task.resource, "setrlimit"), \
+                mock.patch.object(task, "run_build") as build:
+            result, code = task.execute_task(output)
+        self.assertEqual(result["status"], "MISSING_DEPENDENCY")
+        self.assertEqual(code, 1)
+        self.assertEqual(result["failure_stage"], "preflight")
+        build.assert_not_called()
+        self.assertFalse((self.fixture.roots["cmake_cache"] / task.CACHE_LIBRARIES[0]).exists())
+
+    def test_no_hash_change_even_with_link_log_is_not_new_output(self):
+        before = {("carla", task.BINARY): {"bytes": 3, "sha256": "a" * 64}}
+        value = task.classify(before, before.copy(), {"compile": 0, "link": 1, "other": 0}, 0)
+        self.assertEqual(value["status"], "BUILD_NO_NEW_OUTPUT")
+        self.assertFalse(value["new_binary"])
+
+    def test_regular_reads_refuse_symlink_hardlink_and_ancestry_swap(self):
+        source = self.base / "file"
+        put(source)
+        link = self.base / "link"
+        link.symlink_to(source)
+        with self.assertRaises(ValueError):
+            task.file_identity(link)
+        hard = self.base / "hard"
+        hard.hardlink_to(source)
+        with self.assertRaises(ValueError):
+            task.file_identity(source)
+        directory = self.base / "bind"
+        directory.mkdir(mode=0o700)
+        with launcher.BindPins([directory]) as pins:
+            directory.rename(self.base / "old-bind")
+            directory.mkdir(mode=0o700)
+            with self.assertRaises(ValueError):
+                pins.check()
+
+    def test_duplicate_json_and_inventory_traversal_rejected(self):
+        with self.assertRaises(ValueError):
+            launcher.json_inspect(b'[{"Id":"a","Id":"b"}]')
+        path = self.base / "inventory"
+        put(path, json.dumps({"root": "carla", "path": "../escape",
+                              "bytes": 0, "sha256": "a" * 64}).encode())
+        with self.assertRaises(ValueError):
+            launcher.read_inventory(path)
+
+    def test_transport_stream_bound_without_docker(self):
+        docker = launcher.DockerCLI.__new__(launcher.DockerCLI)
+        docker.prefix = [sys.executable, "-c", "import sys; sys.stdout.write('x'*1000)"]
+        with mock.patch.object(task, "MAX_LOG", 32), self.assertRaises(ValueError):
+            docker.call(["container", "start"], sinks=(io.BytesIO(), io.BytesIO()))
+
+    def test_reserve_failure_prevents_container_creation(self):
+        with mock.patch.object(launcher.shutil, "disk_usage",
+                               return_value=SimpleNamespace(free=319 * task.GIB)):
+            result = self.run_fixture()
+        self.assertEqual(result["failure_stage"], "build-reserve")
+        self.assertIsNone(self.docker)
+
+    def test_preparation_revalidation_and_final_inspect_prevent_start(self):
+        count = 0
+        def changed(path):
+            nonlocal count
+            count += 1
+            if count == 2:
+                raise ValueError("snapshot changed before start")
+            return self.fixture.receipt
+        self.fixture.prep.validate_prepared_snapshot.side_effect = changed
+        result = self.run_fixture()
+        self.assertNotIn("start", self.docker.calls)
+        self.assertTrue(result["cleaned"])
+        self.fixture.prep.validate_prepared_snapshot.side_effect = lambda path: self.fixture.receipt
+        inspections = 0
+        def mutate(value, docker):
+            nonlocal inspections
+            inspections += 1
+            if inspections == 2:
+                value["HostConfig"]["NetworkMode"] = "host"
+        result = self.run_fixture(mutate=mutate)
+        self.assertNotIn("start", self.docker.calls)
+        self.assertTrue(result["cleaned"])
+
+    def test_before_inventory_is_bound_to_preparation_not_task_claim(self):
+        def forged(value, docker):
+            path = docker.attempt / "output/artifacts-before.jsonl"
+            rows = [json.loads(line) for line in path.read_text().splitlines()]
+            rows[0]["sha256"] = "f" * 64
+            path.write_text("".join(json.dumps(row) + "\n" for row in rows))
+            value["inventory"]["artifacts-before.jsonl"] = task.file_identity(path)
+        result = self.run_fixture(result_mutation=forged)
+        self.assertEqual(result["status"], "ISOLATED_BUILD_FAILED")
+        self.assertIn("sealed preparation", result["errors"][0]["error"])
+
+    def test_sdk_tools_are_exactly_preflighted_in_container_only(self):
+        roots = self.fixture.roots
+        sdk = roots["ue"] / task.SDK_BIN
+        sdk.mkdir(parents=True, exist_ok=True)
+        for name in task.IMAGE_SDK_TOOLS:
+            (sdk / name).symlink_to(f"/usr/lib/llvm-18/bin/{name}")
+        put(sdk / "clang")
+        put(sdk / "clang++")
+        def resolve(path, strict=True):
+            return Path(os.readlink(path)) if path.parent == sdk and path.is_symlink() else path
+        with mock.patch.object(Path, "exists", return_value=True), \
+                mock.patch.object(Path, "resolve", resolve), \
+                mock.patch.object(task, "file_identity", return_value={
+                    "bytes": 7, "sha256": "a" * 64,
+                }), mock.patch.object(task.os, "access", return_value=True):
+            tools = task.tool_identities(roots)
+            for name in task.IMAGE_SDK_TOOLS:
+                self.assertEqual(tools[f"sdk_{name}"]["resolved_path"],
+                                 f"/usr/lib/llvm-18/bin/{name}")
+            (sdk / "llvm-ar").unlink()
+            (sdk / "llvm-ar").symlink_to("/usr/bin/llvm-ar")
+            with self.assertRaisesRegex(ValueError, "exact allowlist"):
+                task.tool_identities(roots)
+
+    def test_missing_or_nonexecutable_image_tool_fails_without_running_it(self):
+        with mock.patch.object(Path, "exists", return_value=False), \
+                mock.patch.object(task.subprocess, "Popen") as process:
+            with self.assertRaisesRegex(ValueError, "MISSING_DEPENDENCY"):
+                task.tool_identities(self.fixture.roots)
+            process.assert_not_called()
+        with mock.patch.object(Path, "exists", return_value=True), \
+                mock.patch.object(Path, "resolve", return_value=Path("/usr/share/dotnet/dotnet")), \
+                mock.patch.object(task.os, "access", return_value=False), \
+                mock.patch.object(task.subprocess, "Popen") as process:
+            with self.assertRaisesRegex(ValueError, "non-executable"):
+                task.tool_identities(self.fixture.roots)
+            process.assert_not_called()
+
+    def test_task_uses_build_limits_without_address_space_or_uid_nproc_limit(self):
+        output = self.base / "limit-output"
+        output.mkdir()
+        with mock.patch.object(task, "ROOTS", self.fixture.roots), \
+                mock.patch.object(task.resource, "setrlimit") as limits, \
+                mock.patch.object(task, "require_dependencies", side_effect=ValueError("stop fixture")):
+            task.execute_task(output)
+        self.assertEqual(limits.call_args_list, [
+            mock.call(task.resource.RLIMIT_CORE, (0, 0)),
+            mock.call(task.resource.RLIMIT_FSIZE, (8 * task.GIB, 8 * task.GIB)),
+        ])
+
+    def test_helper_without_postbuild_validator_fails_closed(self):
+        put(self.base / "prepare_isolated_baseline.py",
+            b"def validate_prepared_snapshot(path):\n    return {}\n")
+        with mock.patch.object(launcher, "HERE", self.base), \
+                self.assertRaisesRegex(ValueError, "validate_original_sources"):
+            REAL_PREPARATION_MODULE()
+
+    def test_build_capture_bound_and_timeout_use_only_python_fixture(self):
+        (self.fixture.roots["ue"] / "Engine/Source").mkdir()
+        for name, command, patcher, expected in (
+            ("overflow", "import sys; sys.stdout.write('x'*1000)",
+             mock.patch.object(task, "MAX_LOG", 32), "BUILD_LOG_LIMIT"),
+            ("timeout", "import time; time.sleep(2)",
+             mock.patch.object(task, "MAX_SECONDS", 0.03), "BUILD_TIMEOUT"),
+        ):
+            output = self.base / name
+            output.mkdir()
+            with mock.patch.object(task, "ROOTS", self.fixture.roots), \
+                    mock.patch.object(task, "fixed_command", return_value=[sys.executable, "-c", command]), \
+                    patcher, self.assertRaisesRegex(ValueError, expected):
+                task.run_build(output)
+            self.assertLessEqual((output / "ubt.stdout").stat().st_size, task.MAX_LOG)
+
+    def test_reserve_and_growth_are_checked_before_stage_copy(self):
+        with mock.patch.object(task.shutil, "disk_usage",
+                               return_value=SimpleNamespace(free=255 * task.GIB)):
+            with self.assertRaisesRegex(ValueError, "BUILD_RESERVE"):
+                task.check_disk_budget(self.base, 320 * task.GIB)
+        with self.assertRaisesRegex(ValueError, "BUILD_RESERVE"):
+            task.check_disk_budget(self.base, FREE_SPACE.free + 65 * task.GIB)
+
+    def test_omitted_new_artifact_rejected_by_host_selection(self):
+        def omit(value, docker):
+            path = docker.attempt / "output/artifacts-after.jsonl"
+            rows = [json.loads(line) for line in path.read_text().splitlines()]
+            rows = [row for row in rows if not row["path"].endswith("/new.o")]
+            path.write_text("".join(json.dumps(row) + "\n" for row in rows))
+            value["inventory"]["artifacts-after.jsonl"] = task.file_identity(path)
+        result = self.run_fixture(result_mutation=omit)
+        self.assertEqual(result["status"], "ISOLATED_BUILD_FAILED")
+        self.assertIn("omits or adds", result["errors"][0]["error"])
+
+
+if __name__ == "__main__":
+    unittest.main()

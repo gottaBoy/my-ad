@@ -1,0 +1,565 @@
+#!/usr/bin/env python3
+"""Fixed compile-only UBT task and bounded evidence helpers; no runtime probes."""
+
+from __future__ import annotations
+
+from contextlib import contextmanager, ExitStack
+import hashlib
+import json
+import os
+from pathlib import Path, PurePosixPath
+import re
+import resource
+import selectors
+import shutil
+import signal
+import stat
+import subprocess
+import time
+
+
+GIB = 1024**3
+MAX_FILE = 8 * GIB
+MAX_LOG = 128 * 1024**2
+MAX_JSON = 4 * 1024**2
+MAX_ENTRIES = 500_000
+MAX_INVENTORY = 256 * 1024**2
+MAX_HASH_BYTES = 600 * GIB
+MAX_SECONDS = 4 * 60 * 60
+SCAN_SECONDS = 1800
+SCOPE = dict.fromkeys((
+    "engine_runtime_tested", "gpu_runtime_tested", "carla_runtime_accepted",
+    "fault_reproduced", "profile_enabled",
+), False)
+ROOTS = {
+    "carla": Path("/workspace/carla"),
+    "ue": Path("/workspace/unreal-engine"),
+    "cmake_cache": Path("/workspace/cmake-cache"),
+}
+PROJECT = "Unreal/CarlaUnreal"
+BINARY = f"{PROJECT}/Binaries/LinuxArm64/CarlaUnreal"
+RECEIPT = BINARY + ".target"
+TARGET_INTERMEDIATE = f"{PROJECT}/Intermediate/Build/LinuxArm64"
+UBT = "Engine/Binaries/DotNET/UnrealBuildTool/UnrealBuildTool.dll"
+DOTNET = Path("/usr/share/dotnet/dotnet")
+SDK_BIN = (
+    "Engine/Extras/ThirdPartyNotUE/SDKs/HostLinux/Linux_x64/"
+    "v23_clang-18.1.0-rockylinux8/aarch64-unknown-linux-gnueabi/bin"
+)
+IMAGE_SDK_TOOLS = (
+    "llvm-ar", "llvm-nm", "llvm-objcopy", "llvm-objdump", "llvm-ranlib",
+    "llvm-readelf", "llvm-strip", "lld", "ld.lld",
+)
+IMAGE_LINK_INPUTS = (
+    "/usr/lib/llvm-18/lib/libc++.a", "/usr/lib/llvm-18/lib/libc++abi.a",
+)
+CACHE_LIBRARIES = (
+    "liblibsqlite3.a", "LibCarla/libcarla-server.a",
+    "_deps/zlib-build/libz.a", "_deps/libpng-build/libpng16.a",
+    "_deps/rpclib-build/librpc.a",
+)
+DEFINITIONS = ("Definitions", "Includes", "Libraries", "Options")
+EVIDENCE_DIRS = {
+    "carla": (TARGET_INTERMEDIATE, f"{PROJECT}/Binaries/LinuxArm64",
+              f"{PROJECT}/Plugins/Carla"),
+    "ue": ("Engine/Intermediate/Build/LinuxArm64", "Engine/Binaries/DotNET/UnrealBuildTool",
+           SDK_BIN),
+    "cmake_cache": ("Unreal",),
+}
+EVIDENCE_SUFFIXES = {
+    ".rsp", ".response", ".def", ".h", ".cpp", ".c", ".o", ".obj", ".a",
+    ".gch", ".pch", ".d", ".json", ".target", ".modules", ".sh", ".txt", ".dll",
+}
+
+
+def relative_path(value: object) -> str:
+    if not isinstance(value, str) or not value or "\0" in value:
+        raise ValueError("invalid relative evidence path")
+    path = PurePosixPath(value)
+    if path.is_absolute() or value != path.as_posix() or any(
+        part in ("", ".", "..") for part in value.split("/")
+    ):
+        raise ValueError("evidence path must be canonical and relative")
+    return value
+
+
+@contextmanager
+def directory_fd(path: Path):
+    if not path.is_absolute() or ".." in path.parts:
+        raise ValueError("directory must be absolute without traversal")
+    with ExitStack() as stack:
+        fd = os.open("/", os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        stack.callback(os.close, fd)
+        for part in path.parts[1:]:
+            fd = os.open(part, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=fd)
+            stack.callback(os.close, fd)
+        yield fd
+
+
+@contextmanager
+def regular_file(path: Path, limit: int = MAX_FILE, owned: bool = True):
+    """Open through no-follow ancestors and pin the inode before reading."""
+    with directory_fd(path.parent) as parent, ExitStack() as stack:
+        pin = os.open(path.name, os.O_PATH | os.O_NOFOLLOW, dir_fd=parent)
+        stack.callback(os.close, pin)
+        before = os.fstat(pin)
+        if not stat.S_ISREG(before.st_mode) or not 0 <= before.st_size <= limit \
+                or owned and (before.st_uid != os.geteuid() or before.st_nlink != 1):
+            raise ValueError(f"unbounded, shared, or unowned regular file: {path}")
+        fd = os.open(f"/proc/self/fd/{pin}", os.O_RDONLY | os.O_NONBLOCK)
+        with os.fdopen(fd, "rb") as stream:
+            yield stream, before
+            after = os.fstat(stream.fileno())
+        current = os.stat(path.name, dir_fd=parent, follow_symlinks=False)
+        for key in ("st_dev", "st_ino", "st_size", "st_mode", "st_mtime_ns", "st_ctime_ns"):
+            if getattr(before, key) != getattr(after, key) \
+                    or getattr(before, key) != getattr(current, key):
+                raise ValueError(f"file changed during read: {path}")
+
+
+def file_identity(path: Path, limit: int = MAX_FILE, owned: bool = True,
+                  deadline: float | None = None) -> dict:
+    digest = hashlib.sha256()
+    deadline = deadline if deadline is not None else time.monotonic() + SCAN_SECONDS
+    with regular_file(path, limit, owned) as (stream, metadata):
+        length = 0
+        while block := stream.read(1024**2):
+            if time.monotonic() > deadline:
+                raise ValueError("file hash time bound exceeded")
+            length += len(block)
+            if length > limit:
+                raise ValueError("file grew past hash bound")
+            digest.update(block)
+    if length != metadata.st_size:
+        raise ValueError("file size changed during hash")
+    return {"bytes": length, "sha256": digest.hexdigest()}
+
+
+def read_bytes(path: Path, limit: int = MAX_JSON) -> bytes:
+    with regular_file(path, limit) as (stream, _):
+        data = stream.read(limit + 1)
+    if len(data) > limit:
+        raise ValueError("input exceeds byte bound")
+    return data
+
+
+def strict_json(data: bytes) -> dict:
+    if len(data) > MAX_JSON:
+        raise ValueError("JSON exceeds bound")
+    def unique(pairs):
+        result = {}
+        for key, value in pairs:
+            if key in result:
+                raise ValueError("duplicate JSON field")
+            result[key] = value
+        return result
+    value = json.loads(data, object_pairs_hook=unique)
+    if not isinstance(value, dict):
+        raise ValueError("JSON must be an object")
+    return value
+
+
+def write_new(path: Path, data: bytes) -> None:
+    with directory_fd(path.parent) as parent:
+        fd = os.open(path.name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
+                     0o600, dir_fd=parent)
+        with os.fdopen(fd, "wb") as stream:
+            stream.write(data)
+
+
+def write_json(path: Path, value: dict) -> None:
+    write_new(path, (json.dumps(value, indent=2, sort_keys=True) + "\n").encode())
+
+
+def fixed_command() -> list[str]:
+    return [
+        str(DOTNET), str(ROOTS["ue"] / UBT),
+        "CarlaUnreal", "LinuxArm64", "Development", "-architecture=arm64",
+        f"-project={ROOTS['carla'] / PROJECT}/CarlaUnreal.uproject",
+        "-game", "-NoDumpSyms", "-MaxParallelActions=2",
+        "-NoUBA", "-NoUBALocal", "-NoXGE", "-NoFASTBuild", "-NoSNDBS",
+        "-Verbose", "-Log=/output/ubt.log",
+    ]
+
+
+def build_environment() -> dict[str, str]:
+    return {
+        "PATH": "/usr/lib/llvm-18/bin:/usr/bin:/bin",
+        "LANG": "C.UTF-8", "LC_ALL": "C.UTF-8",
+        "HOME": "/home/build", "TMPDIR": "/tmp",
+        "DOTNET_ROOT": "/usr/share/dotnet",
+        "DOTNET_CLI_HOME": "/home/build",
+        "DOTNET_CLI_TELEMETRY_OPTOUT": "1",
+        "DOTNET_SKIP_FIRST_TIME_EXPERIENCE": "1",
+        "DOTNET_NOLOGO": "1",
+        "NVIDIA_VISIBLE_DEVICES": "void", "CUDA_VISIBLE_DEVICES": "-1",
+        "UE_SDKS_ROOT": "",
+    }
+
+
+def tool_paths(roots: dict[str, Path]) -> dict[str, Path]:
+    candidates = {
+        "dotnet": DOTNET, "ubt": roots["ue"] / UBT,
+        "system_clang": Path("/usr/lib/llvm-18/bin/clang"),
+        "system_clang++": Path("/usr/lib/llvm-18/bin/clang++"),
+        "system_linker": Path("/usr/lib/llvm-18/bin/ld.lld"),
+        "sdk_clang_c": roots["ue"] / SDK_BIN / "clang",
+        "sdk_clang": roots["ue"] / SDK_BIN / "clang++",
+        "sdk_linker": roots["ue"] / SDK_BIN / "ld.lld",
+        "sdk_objcopy": roots["ue"] / SDK_BIN / "llvm-objcopy",
+    }
+    candidates.update({f"sdk_{name}": roots["ue"] / SDK_BIN / name for name in IMAGE_SDK_TOOLS})
+    return candidates
+
+
+def tool_identities(roots: dict[str, Path]) -> dict:
+    result = {}
+    for name, path in tool_paths(roots).items():
+        if not path.exists():
+            raise ValueError(f"MISSING_DEPENDENCY: required build tool {path}")
+        if name.startswith("sdk_") and path.name in IMAGE_SDK_TOOLS:
+            if not path.is_symlink() or os.readlink(path) != f"/usr/lib/llvm-18/bin/{path.name}":
+                raise ValueError("SDK image tool link differs from exact allowlist")
+        resolved = path.resolve(strict=True)
+        allowed = (Path("/usr"), roots["ue"])
+        if not any(resolved.is_relative_to(root) for root in allowed):
+            raise ValueError("tool symlink escapes permitted tool roots")
+        if name != "ubt" and not os.access(resolved, os.X_OK):
+            raise ValueError(f"MISSING_DEPENDENCY: non-executable tool {path}")
+        result[name] = {
+            "path": str(path), "resolved_path": str(resolved),
+            **file_identity(resolved, owned=resolved.is_relative_to(roots["ue"])),
+        }
+    return result
+
+
+def image_link_input_identities() -> dict:
+    result = {}
+    for name in IMAGE_LINK_INPUTS:
+        path = Path(name)
+        try:
+            resolved = path.resolve(strict=True)
+            if not resolved.is_relative_to("/usr"):
+                raise ValueError("image link input escapes /usr")
+            result[name] = {"resolved_path": str(resolved), **file_identity(resolved, owned=False)}
+        except (OSError, ValueError) as error:
+            raise ValueError(f"MISSING_DEPENDENCY: image link input {name}: {error}") from error
+    return result
+
+
+def require_dependencies(roots: dict[str, Path]) -> None:
+    for root, relative in (
+        ("carla", f"{PROJECT}/CarlaUnreal.uproject"),
+        ("ue", UBT.replace(".dll", ".runtimeconfig.json")),
+        ("ue", UBT.replace(".dll", ".deps.json")),
+        *(("cmake_cache", f"Unreal/{name}.def") for name in DEFINITIONS),
+        *(("cmake_cache", name) for name in CACHE_LIBRARIES),
+    ):
+        try:
+            file_identity(roots[root] / relative)
+        except (OSError, ValueError) as error:
+            raise ValueError(f"MISSING_DEPENDENCY: {root}/{relative}: {error}") from error
+    for name in DEFINITIONS:
+        link = roots["carla"] / PROJECT / "Plugins/Carla" / f"{name}.def"
+        expected = roots["cmake_cache"] / "Unreal" / f"{name}.def"
+        if not link.is_symlink() or link.resolve(strict=True) != expected:
+            raise ValueError(f"MISSING_DEPENDENCY: invalid isolated {name}.def link")
+
+
+def selected_evidence(root: str, relative: str) -> bool:
+    fixed = (root == "carla" and relative in (BINARY, RECEIPT)) \
+        or (root == "cmake_cache" and relative in CACHE_LIBRARIES) \
+        or (root == "ue" and relative in (f"{SDK_BIN}/clang", f"{SDK_BIN}/clang++"))
+    return fixed or any(relative.startswith(directory + "/")
+                        for directory in EVIDENCE_DIRS[root]) \
+        and Path(relative).suffix in EVIDENCE_SUFFIXES
+
+
+def evidence_paths(roots: dict[str, Path]):
+    count, deadline = 0, time.monotonic() + SCAN_SECONDS
+    for root, directories in EVIDENCE_DIRS.items():
+        seen = set()
+        fixed = [BINARY, RECEIPT] if root == "carla" else list(CACHE_LIBRARIES) \
+            if root == "cmake_cache" else []
+        for relative in fixed:
+            path = roots[root] / relative
+            if path.exists():
+                seen.add(relative)
+                yield root, relative
+        for relative in directories:
+            base = roots[root] / relative
+            if not base.exists():
+                continue
+            with directory_fd(base):
+                pass
+            for current, dirs, files in os.walk(base, followlinks=False):
+                for name in dirs:
+                    if (Path(current) / name).is_symlink():
+                        raise ValueError("symlink directory in selected evidence")
+                for name in sorted(files):
+                    count += 1
+                    if count > MAX_ENTRIES or time.monotonic() > deadline:
+                        raise ValueError("evidence enumeration bound exceeded")
+                    path = Path(current) / name
+                    key = path.relative_to(roots[root]).as_posix()
+                    if key in seen or not selected_evidence(root, key):
+                        continue
+                    # The four canonical .def links are represented by the cache files.
+                    if root == "carla" and key in {
+                        f"{PROJECT}/Plugins/Carla/{name}.def" for name in DEFINITIONS
+                    } and path.is_symlink():
+                        continue
+                    seen.add(key)
+                    yield root, key
+
+
+def inventory(roots: dict[str, Path], destination: Path) -> dict:
+    result, total, written = {}, 0, 0
+    deadline = time.monotonic() + SCAN_SECONDS
+    with directory_fd(destination.parent) as parent:
+        fd = os.open(destination.name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
+                     0o600, dir_fd=parent)
+        with os.fdopen(fd, "wb") as stream:
+            for root, relative in evidence_paths(roots):
+                if time.monotonic() > deadline or len(result) >= MAX_ENTRIES:
+                    raise ValueError("evidence hash time/count bound exceeded")
+                identity = file_identity(roots[root] / relative, deadline=deadline)
+                total += identity["bytes"]
+                if total > MAX_HASH_BYTES:
+                    raise ValueError("evidence hash byte bound exceeded")
+                row = {"root": root, "path": relative, **identity}
+                data = (json.dumps(row, sort_keys=True) + "\n").encode()
+                written += len(data)
+                if written > MAX_INVENTORY:
+                    raise ValueError("evidence manifest exceeds byte bound")
+                stream.write(data)
+                result[(root, relative)] = identity
+    return result
+
+
+def log_actions(path: Path) -> dict[str, int]:
+    counts = {"compile": 0, "link": 0, "other": 0}
+    with regular_file(path, MAX_LOG) as (stream, _):
+        while line := stream.readline(1024**2):
+            if len(line) >= 1024**2:
+                raise ValueError("UBT log line exceeds bound")
+            match = re.search(rb"\[\d+/\d+\]\s+(Compile|Link|[A-Za-z]+)", line)
+            if match:
+                action = match.group(1).decode().lower()
+                counts[action if action in counts else "other"] += 1
+    return counts
+
+
+def run_build(output: Path) -> int:
+    deadline = time.monotonic() + MAX_SECONDS
+    initial_free = shutil.disk_usage(output).free
+    if initial_free < 320 * GIB:
+        raise ValueError("BUILD_RESERVE: 256 GiB reserve plus 64 GiB growth required")
+    next_reserve_check = time.monotonic()
+    sizes = [0, 0]
+    with ExitStack() as stack:
+        logs = []
+        for name in ("ubt.stdout", "ubt.stderr"):
+            fd = os.open(output / name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
+                         0o600)
+            logs.append(stack.enter_context(os.fdopen(fd, "wb")))
+        process = subprocess.Popen(
+            fixed_command(), cwd=ROOTS["ue"] / "Engine/Source",
+            env=build_environment(), stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True,
+        )
+        try:
+            with selectors.DefaultSelector() as selector:
+                selector.register(process.stdout, selectors.EVENT_READ, 0)
+                selector.register(process.stderr, selectors.EVENT_READ, 1)
+                while selector.get_map():
+                    if time.monotonic() >= deadline:
+                        raise ValueError("BUILD_TIMEOUT")
+                    if time.monotonic() >= next_reserve_check:
+                        free = shutil.disk_usage(output).free
+                        if free < 256 * GIB or initial_free - free > 64 * GIB:
+                            raise ValueError("BUILD_RESERVE: free reserve or growth budget exhausted")
+                        next_reserve_check = time.monotonic() + 5
+                    ubt_log = output / "ubt.log"
+                    if ubt_log.exists() and ubt_log.lstat().st_size > MAX_LOG:
+                        raise ValueError("BUILD_LOG_LIMIT")
+                    for key, _ in selector.select(0.25):
+                        block = os.read(key.fileobj.fileno(), 65536)
+                        if not block:
+                            selector.unregister(key.fileobj)
+                            continue
+                        index = key.data
+                        sizes[index] += len(block)
+                        if sizes[index] > MAX_LOG:
+                            raise ValueError("BUILD_LOG_LIMIT")
+                        logs[index].write(block)
+            return process.wait(timeout=max(0.1, deadline - time.monotonic()))
+        finally:
+            if process.poll() is None:
+                os.killpg(process.pid, signal.SIGKILL)
+            process.wait(timeout=10)
+            process.stdout.close()
+            process.stderr.close()
+            ubt_log = output / "ubt.log"
+            if ubt_log.exists() and ubt_log.lstat().st_size > MAX_LOG:
+                with directory_fd(output) as parent:
+                    fd = os.open("ubt.log", os.O_WRONLY | os.O_NOFOLLOW | os.O_NONBLOCK,
+                                 dir_fd=parent)
+                    try:
+                        metadata = os.fstat(fd)
+                        if not stat.S_ISREG(metadata.st_mode) or metadata.st_nlink != 1 \
+                                or metadata.st_uid != os.geteuid():
+                            raise ValueError("unsafe oversized UBT log")
+                        os.ftruncate(fd, MAX_LOG)
+                    finally:
+                        os.close(fd)
+                raise ValueError("BUILD_LOG_LIMIT: ubt.log truncated at 128 MiB")
+
+
+def validate_target_receipt(path: Path) -> None:
+    value = strict_json(read_bytes(path))
+    required = {
+        "TargetName": "CarlaUnreal", "Platform": "LinuxArm64",
+        "Configuration": "Development", "TargetType": "Game", "Architecture": "arm64",
+        "Launch": "$(ProjectDir)/Binaries/LinuxArm64/CarlaUnreal",
+    }
+    if any(value.get(key) != wanted for key, wanted in required.items()):
+        raise ValueError("fixed target receipt identity differs")
+    if {"Path": required["Launch"], "Type": "Executable"} not in value.get("BuildProducts", []):
+        raise ValueError("fixed executable absent from target receipt")
+
+
+def require_arm64_elf(path: Path) -> None:
+    with regular_file(path) as (stream, _):
+        header = stream.read(64)
+    if len(header) < 64 or header[:6] != b"\x7fELF\x02\x01" \
+            or int.from_bytes(header[16:18], "little") not in (2, 3) \
+            or int.from_bytes(header[18:20], "little") != 183:
+        raise ValueError("target output is not an ELF64 little-endian AArch64 binary")
+
+
+def classify(before: dict, after: dict, actions: dict, exit_code: int) -> dict:
+    changed = [dict(root=root, path=path, identity=identity)
+               for (root, path), identity in after.items() if before.get((root, path)) != identity]
+    binary_new = any(row["root"] == "carla" and row["path"] == BINARY for row in changed)
+    observed = "COMPILATION" if actions["compile"] else "RELINK" if actions["link"] else "NO_ACTION"
+    status = "BUILD_FAILED" if exit_code else "BUILD_OUTPUT_PARTIAL" \
+        if binary_new and actions["link"] else "BUILD_NO_NEW_OUTPUT"
+    return {
+        "status": status, "action_kind": observed, "new_binary": binary_new,
+        "receipt_origin": "NEW_CONTENT" if any(
+            row["root"] == "carla" and row["path"] == RECEIPT for row in changed
+        ) else "CACHED_UNCHANGED_OR_ABSENT",
+        "source_to_binary": "PARTIAL" if status == "BUILD_OUTPUT_PARTIAL" else "UNKNOWN",
+        "changed_artifacts": changed[:1000], "changed_artifact_count": len(changed),
+        "changed_artifact_list_truncated": len(changed) > 1000,
+        "cached_input_count": len(before),
+        "cache_provenance": "CACHED_UNPROVED",
+        "full_action_binding": False,
+    }
+
+
+def check_disk_budget(output: Path, initial_free: int, additional: int = 0) -> None:
+    free = shutil.disk_usage(output).free
+    if free - additional < 256 * GIB or initial_free - free + additional > 64 * GIB:
+        raise ValueError("BUILD_RESERVE: free reserve or 64 GiB growth budget exhausted")
+
+
+def copy_stage(source: Path, destination: Path, initial_free: int) -> dict:
+    if shutil.disk_usage(destination.parent).free < 256 * GIB + source.lstat().st_size:
+        raise ValueError("BUILD_RESERVE: stage copy would consume free reserve")
+    check_disk_budget(destination.parent, initial_free, source.lstat().st_size)
+    with regular_file(source) as (stream, _):
+        fd = os.open(destination, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+        with os.fdopen(fd, "wb") as target:
+            while block := stream.read(1024**2):
+                target.write(block)
+    identity = file_identity(destination)
+    if identity != file_identity(source):
+        raise ValueError("stage copy hash differs")
+    return identity
+
+
+def execute_task(output: Path = Path("/output")) -> tuple[dict, int]:
+    result = {
+        "schema_version": 1, "status": "BUILD_TASK_FAILED", "failure_stage": "preflight",
+        "scope": SCOPE.copy(), "bridge": "NOT_IMPLEMENTED", "source_to_binary": "UNKNOWN",
+        "command": fixed_command(), "cwd": "/workspace/unreal-engine/Engine/Source",
+        "environment": build_environment(), "ubt_exit": None, "errors": [],
+        "limits": {"wall_seconds": MAX_SECONDS, "log_bytes_each": MAX_LOG,
+                   "file_bytes": MAX_FILE, "jobs": 2, "core_bytes": 0},
+        "evidence_limitations": [
+            "Cached objects/PCH/archives have no complete source provenance.",
+            "Log action labels are observations, not a complete executed action graph.",
+            "Selected evidence and changed hashes do not establish full source-to-binary binding.",
+        ],
+    }
+    code = 1
+    try:
+        if os.geteuid() != 1000 or os.getegid() != 1000:
+            raise ValueError("build task requires 1000:1000")
+        resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
+        resource.setrlimit(resource.RLIMIT_FSIZE, (MAX_FILE, MAX_FILE))
+        if list(output.iterdir()):
+            raise ValueError("build output directory must be empty")
+        require_dependencies(ROOTS)
+        result["tools"] = tool_identities(ROOTS)
+        result["image_link_inputs"] = image_link_input_identities()
+        initial_free = shutil.disk_usage(output).free
+        if initial_free < 320 * GIB:
+            raise ValueError("BUILD_RESERVE: 256 GiB reserve plus 64 GiB growth required")
+        result["disk_budget"] = {
+            "initial_free": initial_free, "reserve_bytes": 256 * GIB,
+            "build_growth_bytes": 64 * GIB,
+        }
+        result["failure_stage"] = "inventory-before"
+        before = inventory(ROOTS, output / "artifacts-before.jsonl")
+        check_disk_budget(output, initial_free)
+        result["failure_stage"] = "ubt"
+        result["ubt_exit"] = run_build(output)
+        result["failure_stage"] = "inventory-after"
+        after = inventory(ROOTS, output / "artifacts-after.jsonl")
+        check_disk_budget(output, initial_free)
+        actions = log_actions(output / "ubt.stdout")
+        result["observed_actions"] = actions
+        result.update(classify(before, after, actions, result["ubt_exit"]))
+        result["inventory"] = {
+            name: file_identity(output / name, MAX_INVENTORY)
+            for name in ("artifacts-before.jsonl", "artifacts-after.jsonl")
+        }
+        if result["status"] == "BUILD_OUTPUT_PARTIAL":
+            result["failure_stage"] = "stage"
+            validate_target_receipt(ROOTS["carla"] / RECEIPT)
+            require_arm64_elf(ROOTS["carla"] / BINARY)
+            stage = output / "stage"
+            stage.mkdir(mode=0o700)
+            result["stage"] = {
+                name: copy_stage(ROOTS["carla"] / relative, stage / name, initial_free)
+                for name, relative in (("CarlaUnreal", BINARY), ("CarlaUnreal.target", RECEIPT))
+            }
+        code = result["ubt_exit"] if result["ubt_exit"] else \
+            0 if result["status"] == "BUILD_OUTPUT_PARTIAL" else 3
+        result["failure_stage"] = "complete" if code == 0 else "ubt" \
+            if result["ubt_exit"] else "new-output-proof"
+    except (OSError, ValueError, subprocess.SubprocessError, RecursionError) as error:
+        result["status"] = "MISSING_DEPENDENCY" if "MISSING_DEPENDENCY" in str(error) \
+            else "BUILD_TASK_FAILED"
+        result["errors"].append({"stage": result["failure_stage"], "error": str(error)})
+        result["source_to_binary"] = "UNKNOWN"
+    code = code if 0 <= code <= 255 else 1
+    result["task_exit"] = code
+    write_json(output / "task-result.json", result)
+    return result, code
+
+
+def main() -> int:
+    # There are deliberately no command, source, resource, or target arguments.
+    import sys
+    if len(sys.argv) != 1:
+        raise ValueError("fixed build task accepts no arguments")
+    _, code = execute_task()
+    return code if 0 <= code <= 255 else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -1,0 +1,182 @@
+# Isolated Compile Baseline Runner
+
+This entry runs the existing CarlaUnreal Game / LinuxArm64 / arm64 /
+Development target in the prepared copies. GPU and UE/CARLA runtime execution
+remain paused, all five runtime scope fields remain false, and the Vulkan
+bridge remains `NOT_IMPLEMENTED`.
+
+The only real CLI options are `--execute` and the required
+`--preparation-dir`. Planning needs no existing preparation directory and
+does not copy inputs, contact Docker, or create files:
+
+```bash
+python3 -B scripts/carla/run_isolated_baseline.py \
+  --preparation-dir /home/my/workspace/autodrive/my-ad/artifacts/carla-isolated-baseline/baseline-<UTC>-<unique>
+```
+
+After coordinator review, execution uses the same path with `--execute`:
+
+```bash
+python3 -B scripts/carla/run_isolated_baseline.py --execute \
+  --preparation-dir /home/my/workspace/autodrive/my-ad/artifacts/carla-isolated-baseline/baseline-<UTC>-<unique>
+```
+
+Execution requires uid/gid `1000:1000`, the fixed local preparation helper,
+and an existing prepared receipt. The runner dynamically imports
+`prepare_isolated_baseline.validate_prepared_snapshot(Path)` before creating
+the container and again before starting it. It requires the canonical
+extended receipt, all three fixed source/snapshot roots, and the fixed image
+ID. A missing helper or validator fails closed. It never prepares another
+copy, substitutes a validator, repairs inputs, installs dependencies, or
+pulls/builds an image.
+
+The runner seals `preparation.json`, the streamed snapshot manifest, and each
+original identity/patch receipt by bytes and SHA256. It pins bind source
+ancestry and rechecks the effective container configuration at the start
+boundary. After execution it uses the separate read-only
+`validate_original_sources(Path)` interface, including after a stopped timed
+out attempt; it does not compare modified build copies with their pre-build
+contents.
+
+## Fixed Execution
+
+The pinned cached image is
+`sha256:6dd61c0cc7b860865e1b2ef14a54af1a097d7f6e5fed4a0bb9407a6cec79a064`.
+Docker connects only to `unix:///var/run/docker.sock` with an empty private
+client config and a clean client environment.
+
+The task invokes this fixed command directly, with an empty inherited
+environment replaced by the recorded fixed build environment:
+
+```text
+/usr/share/dotnet/dotnet
+/workspace/unreal-engine/Engine/Binaries/DotNET/UnrealBuildTool/UnrealBuildTool.dll
+CarlaUnreal LinuxArm64 Development -architecture=arm64
+-project=/workspace/carla/Unreal/CarlaUnreal/CarlaUnreal.uproject
+-game -NoDumpSyms -MaxParallelActions=2
+-NoUBA -NoUBALocal -NoXGE -NoFASTBuild -NoSNDBS
+-Verbose -Log=/output/ubt.log
+```
+
+The working directory is `/workspace/unreal-engine/Engine/Source`.
+No `Build.sh`, `.unrealrc`, CMake invocation, dependency rebuild, independent
+SCW invocation, target executable, shader probe, or runtime probe is launched.
+UBT can invoke its required existing build tools, including UHT.
+
+The container has a read-only rootfs, explicit `runc`, user `1000:1000`,
+network/IPC isolation, private cgroup namespace, dropped `ALL` capabilities,
+no-new-privileges, no restart, no healthcheck, and daemon logging `none`.
+GPU/device requests, driver mounts, additional binds, and socket mounts are
+rejected. The exact binds are:
+
+| Prepared Input | Container Destination | Access |
+| --- | --- | --- |
+| `snapshot/carla` | `/workspace/carla` | writable |
+| `snapshot/unreal-engine` | `/workspace/unreal-engine` | writable |
+| `snapshot/cmake-cache` | `/workspace/cmake-cache` | read-only |
+| same isolated cache | `/artifacts/carla/cmake-ue-arm64` | read-only |
+| attempt's fixed task copy | `/task` | read-only |
+| attempt's initially empty output | `/output` | writable |
+
+The duplicate cache source is required for the four rewritten `.def` links
+and the existing generated link response. No original source or historical
+artifact directory is mounted. Cache archives, `.def` files, and selected
+include directories come from preparation's narrow manifest.
+
+The task preflights and hashes dotnet, UBT, the copied clang wrappers,
+`/usr/lib/llvm-18/bin/clang` and `clang++`, and all nine exact approved SDK
+image-tool links. It records requested and resolved executable paths. UBT
+runtimeconfig/deps JSON and companion assemblies are included in the
+artifact inventory. The two fixed image libc++/libc++abi static archives
+are hashed separately as selected link inputs. Missing or non-executable tools fail without execution,
+installation, or network repair.
+
+## Limits And Reports
+
+CPU quota and build parallelism are both 2. Memory and memory-plus-swap are
+32 GiB, PID count is 512, and the whole attached container attempt is limited
+to four hours. Core size is zero; individual build files can reach 8 GiB.
+There is no address-space restriction or UID-wide `RLIMIT_NPROC`, so the old
+CPU fixture's much smaller limits remain untouched.
+
+Private tmpfs HOME and tmp are 256 MiB and 1 GiB respectively. Each attached
+stream and each UBT stdout/stderr file is bounded to 128 MiB; `ubt.log` is
+monitored and an oversized copy is truncated to that bound after the build
+process group stops, with a recorded failure. Docker does not retain its own
+unbounded log copy. A build starts only with 256 GiB free reserve plus a
+64 GiB growth budget; the task rechecks free space every five seconds while
+UBT runs and checks reserve before staging.
+
+Evidence enumeration/hashing is bounded to 500,000 files, 600 GiB logical
+bytes, 256 MiB per JSONL inventory, 64 KiB per inventory line, and 30 minutes
+per inventory/hash pass; each file also has an 8 GiB limit. These additional
+bounds may reject a preparation that exceeds the runner's evidence budget.
+Incomplete inventories and failure reports remain on disk.
+
+Each invocation gets a fresh
+`preparation/output/carla-isolated-<UTC>-<unique>/` directory containing:
+
+- Host image, pre-start, start-boundary, and post-build inspect JSON;
+  bounded attached stdout/stderr and `runner-result.json`.
+- A sealed small task source copy and the original preparation identity
+  references, selection, and cache policy.
+- Task `output/task-result.json`, bounded UBT logs, and streamed before/after
+  artifact inventories with hashes for selected response/definition files,
+  unity/generated sources, headers, PCH, objects, static libraries, linker
+  scripts, target receipts, and UBT assemblies.
+- For a proven changed binary with an observed successful link, a new
+  `output/stage/CarlaUnreal` and `CarlaUnreal.target`, each independently
+  hashed by the host and compared with the isolated source output.
+
+The host binds the before inventory to the sealed preparation manifest,
+checks the after selection and file hashes, checks the fixed target receipt
+and AArch64 ELF header, and checks stage copies. It never follows paths from
+logs or receipts to launch commands or discover arbitrary target outputs.
+
+Cleanup uses only the full container ID, matching owner/run/image labels,
+and a freshly proven stopped state. Stop/kill actions recheck ownership;
+there is no broad prune or forced removal of running containers. Cleanup
+failure is separate evidence and forces `ISOLATED_BUILD_FAILED` with
+`cleaned=false`.
+
+## Meaning Of Results
+
+`BUILD_NO_NEW_OUTPUT` means a zero UBT exit did not prove a changed binary
+plus an observed link. The task exits 3 and the runner exits nonzero.
+An existing ELF, an unchanged hash, a timestamp, or receipt `BuildId` cannot
+promote that result. A byte-identical rebuild is conservatively unproved.
+
+`BUILD_OUTPUT_PARTIAL` means UBT/container exits were zero, a link action was
+observed in retained logs, binary content changed relative to the sealed
+pre-build inventory, and the host verified the fixed binary/receipt and
+stage copies. `action_kind` distinguishes observed `COMPILATION`, `RELINK`,
+and `NO_ACTION`; receipt content reuse is recorded separately.
+The CLI returns zero for this completed partial attempt, not for a complete
+source provenance gate.
+
+This implementation never emits `BUILD_COMPLETE` or a full
+source-to-binary claim. Cached objects, PCH and libraries are explicitly
+`CACHED_UNPROVED`, even when hashed. Log labels do not provide complete
+executed compiler/linker argv or dependency closure, and a changed binary
+does not prove every input was rebuilt. Source-to-binary therefore remains
+`PARTIAL` or `UNKNOWN`. Establishing full binding requires an independently
+reviewed clean rebuild scope and complete executed action/input records.
+New outputs do not establish the origin of any historical executable.
+
+`BUILD_FAILED`, `MISSING_DEPENDENCY`, `BUILD_TASK_FAILED`, and
+`ISOLATED_BUILD_FAILED` preserve the failing stage, real exits where
+available, incomplete evidence, and cleanup outcome. These results cannot
+pass through a successful cleanup or an existing binary.
+
+## Fixture Verification
+
+```bash
+python3 -B -m unittest discover -s tests -p test_carla_isolated_build.py -v
+```
+
+The tests use small temporary trees, fake Docker, and a bounded local
+transport fixture. They exercise path/schema/identity rejection, receipt
+sealing, exact mounts and isolation mutations, final inspect, real simulated
+UBT exits, timeout/cleanup, output drift, manifest binding, cache/no-op
+classification, tool preflight, and missing dependencies. They do not copy
+the real source trees, start a container, or invoke UBT/a compiler/runtime.

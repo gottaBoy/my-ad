@@ -1,0 +1,776 @@
+#!/usr/bin/env python3
+"""Plan or run the fixed, offline, isolated CarlaUnreal compile baseline."""
+
+from __future__ import annotations
+
+import argparse
+from contextlib import ExitStack
+from datetime import datetime, timezone
+import importlib.util
+import json
+import os
+from pathlib import Path
+import re
+import selectors
+import shutil
+import subprocess
+import sys
+import time
+import uuid
+
+
+HERE = Path(__file__).resolve().parent
+PROJECT_ROOT = Path("/home/my/workspace/autodrive/my-ad")
+OUTPUT_ROOT = PROJECT_ROOT / "artifacts/carla-isolated-baseline"
+SOURCE_ROOTS = {
+    "carla": PROJECT_ROOT / "third_party/carla",
+    "ue": PROJECT_ROOT / "third_party/unreal-engine",
+    "cmake_cache": PROJECT_ROOT / "artifacts/carla/cmake-ue-arm64",
+}
+IMAGE_ID = "sha256:6dd61c0cc7b860865e1b2ef14a54af1a097d7f6e5fed4a0bb9407a6cec79a064"
+LABEL = "com.carla.isolated-baseline"
+DOCKER_PATH = "/usr/bin:/usr/local/bin:/bin"
+DOCKER_ENDPOINT = "unix:///var/run/docker.sock"
+MEMORY = 32 * 1024**3
+TMPFS = {
+    "/tmp": "rw,nosuid,nodev,size=1073741824,uid=1000,gid=1000,mode=0700",
+    "/home/build": "rw,nosuid,nodev,size=268435456,uid=1000,gid=1000,mode=0700",
+}
+ZERO_TIME = "0001-01-01T00:00:00Z"
+PREPARATION_FIELDS = {
+    "schema_version", "status", "run_dir", "source_roots", "snapshot_roots",
+    "image_id", "scope", "snapshot_manifest", "source_identity", "cache_policy",
+    "limits", "selection", "verification", "errors",
+}
+
+
+def load_module(path: Path, name: str):
+    if path.is_symlink() or not path.is_file():
+        raise ValueError(f"required reviewed helper is missing: {path.name}")
+    spec = importlib.util.spec_from_file_location(name, path)
+    if spec is None or spec.loader is None:
+        raise ValueError(f"cannot load reviewed helper: {path.name}")
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+task = load_module(HERE / "isolated_build_task.py", "isolated_build_task")
+TASK_SOURCE_IDENTITY = task.file_identity(HERE / "isolated_build_task.py", task.MAX_JSON)
+
+
+def preparation_module():
+    module = load_module(HERE / "prepare_isolated_baseline.py", "prepare_isolated_baseline")
+    for name in ("validate_prepared_snapshot", "validate_original_sources"):
+        if not callable(getattr(module, name, None)):
+            raise ValueError(f"preparation helper lacks required {name}")
+    return module
+
+
+def require_run_path(path: Path) -> None:
+    if not path.is_absolute() or ".." in path.parts or path.parent != OUTPUT_ROOT \
+            or not re.fullmatch(r"baseline-[A-Za-z0-9_-]+", path.name):
+        raise ValueError("preparation directory must be a canonical fixed baseline output path")
+    if any(character in str(path) for character in (",", "\n", "\r", "\0")):
+        raise ValueError("preparation path contains unsupported mount characters")
+    with task.directory_fd(path) as fd:
+        metadata = os.fstat(fd)
+        if metadata.st_uid != os.geteuid() or metadata.st_mode & 0o022:
+            raise ValueError("preparation directory must be user-owned and private")
+
+
+def validate_receipt(path: Path, receipt: object) -> dict:
+    require_run_path(path)
+    if not isinstance(receipt, dict) or not PREPARATION_FIELDS.issubset(receipt):
+        raise ValueError("preparation receipt schema is incomplete")
+    if type(receipt["schema_version"]) is not int or receipt["schema_version"] != 1 \
+            or receipt["status"] != "ISOLATED_BASELINE_PREPARED" \
+            or receipt["run_dir"] != str(path) or receipt["image_id"] != IMAGE_ID:
+        raise ValueError("preparation identity/status differs")
+    if receipt["source_roots"] != {key: str(value) for key, value in SOURCE_ROOTS.items()}:
+        raise ValueError("preparation original source roots differ")
+    snapshots = {
+        "carla": str(path / "snapshot/carla"),
+        "ue": str(path / "snapshot/unreal-engine"),
+        "cmake_cache": str(path / "snapshot/cmake-cache"),
+    }
+    if receipt["snapshot_roots"] != snapshots:
+        raise ValueError("preparation snapshot roots differ")
+    if receipt["scope"] != task.SCOPE or any(value is not False for value in receipt["scope"].values()):
+        raise ValueError("preparation scope must keep all runtime gates false")
+    if receipt.get("source_to_binary", "UNKNOWN") != "UNKNOWN":
+        raise ValueError("preparation cannot claim source-to-binary proof")
+    if receipt["errors"] != []:
+        raise ValueError("preparation contains errors")
+    manifest = receipt["snapshot_manifest"]
+    if not isinstance(manifest, dict) or manifest.get("path") != "snapshot-manifest.jsonl" \
+            or type(manifest.get("entries")) is not int or not 0 < manifest["entries"] <= task.MAX_ENTRIES:
+        raise ValueError("preparation manifest identity differs")
+    if not isinstance(receipt["limits"], dict) \
+            or receipt["limits"].get("build_growth_bytes") != 64 * task.GIB:
+        raise ValueError("preparation must reserve the fixed 64 GiB build growth budget")
+    if not isinstance(receipt["source_identity"], dict) \
+            or set(receipt["source_identity"]) != set(SOURCE_ROOTS):
+        raise ValueError("original source identity roots differ")
+    return receipt
+
+
+def seal_preparation(path: Path, receipt: dict) -> dict:
+    seals = {"preparation.json": task.file_identity(path / "preparation.json", task.MAX_JSON)}
+    identities = [receipt["snapshot_manifest"]]
+    for root in SOURCE_ROOTS:
+        identity = receipt["source_identity"][root]
+        if not isinstance(identity, dict):
+            raise ValueError("original source identity is malformed")
+        identities.extend(identity.get(key) for key in ("tracked_patch", "bounded_identity"))
+    for identity in identities:
+        if not isinstance(identity, dict):
+            raise ValueError("missing sealed preparation identity")
+        relative = task.relative_path(identity.get("path"))
+        observed = task.file_identity(path / relative, task.MAX_INVENTORY)
+        if observed != {key: identity.get(key) for key in ("bytes", "sha256")}:
+            raise ValueError(f"sealed preparation content changed: {relative}")
+        if relative in seals:
+            raise ValueError("duplicate sealed preparation path")
+        seals[relative] = observed
+    disk = task.strict_json(task.read_bytes(path / "preparation.json"))
+    if disk != receipt:
+        raise ValueError("preparation validator returned a different receipt")
+    return seals
+
+
+class BindPins:
+    """Keep every bind source ancestor open, then recheck names before start."""
+
+    def __init__(self, sources: list[Path]):
+        self.sources = sources
+        self.stack = ExitStack()
+        self.pins = []
+
+    def __enter__(self):
+        try:
+            for source in self.sources:
+                if any(character in str(source) for character in (",", "\n", "\r")):
+                    raise ValueError("unsafe bind source syntax")
+                fd = self.stack.enter_context(task.directory_fd(source))
+                metadata = os.fstat(fd)
+                if metadata.st_uid != os.geteuid() or metadata.st_mode & 0o022:
+                    raise ValueError("bind source must be owned and private")
+                self.pins.append((source, fd, metadata.st_dev, metadata.st_ino))
+            return self
+        except BaseException:
+            self.stack.close()
+            raise
+
+    def check(self):
+        for source, fd, device, inode in self.pins:
+            with task.directory_fd(source) as current:
+                metadata = os.fstat(current)
+                if (metadata.st_dev, metadata.st_ino) != (device, inode) \
+                        or (os.fstat(fd).st_dev, os.fstat(fd).st_ino) != (device, inode):
+                    raise ValueError("bind source ancestry or inode changed")
+
+    def __exit__(self, *args):
+        return self.stack.__exit__(*args)
+
+
+def planned_command() -> list[str]:
+    environment = [f"{key}={value}" for key, value in task.build_environment().items()]
+    return [
+        "/usr/bin/env", "-i", *environment,
+        "/usr/bin/python3", "-I", "-B", "-S", "/task/isolated_build_task.py",
+    ]
+
+
+def mount_table(path: Path, attempt: Path) -> dict[str, tuple[Path, bool]]:
+    return {
+        "/workspace/carla": (path / "snapshot/carla", False),
+        "/workspace/unreal-engine": (path / "snapshot/unreal-engine", False),
+        "/workspace/cmake-cache": (path / "snapshot/cmake-cache", True),
+        "/artifacts/carla/cmake-ue-arm64": (path / "snapshot/cmake-cache", True),
+        "/task": (attempt / "input", True),
+        "/output": (attempt / "output", False),
+    }
+
+
+def labels(name: str) -> dict[str, str]:
+    return {LABEL: "compile-only", f"{LABEL}.run": name,
+            f"{LABEL}.owner": "1000", f"{LABEL}.image": IMAGE_ID}
+
+
+def create_arguments(path: Path, attempt: Path, name: str) -> list[str]:
+    args = [
+        "container", "create", "--pull=never", "--platform=linux/arm64", "--name", name,
+        "--runtime", "runc", "--user", "1000:1000", "--workdir", "/output",
+        "--read-only", "--network", "none", "--ipc", "none", "--cgroupns", "private",
+        "--cap-drop", "ALL", "--security-opt", "no-new-privileges=true",
+        "--restart", "no", "--no-healthcheck", "--log-driver", "none",
+        "--pids-limit", "512", "--memory", str(MEMORY), "--memory-swap", str(MEMORY),
+        "--cpus", "2.0", "--ulimit", "core=0:0",
+        "--ulimit", f"fsize={task.MAX_FILE}:{task.MAX_FILE}",
+    ]
+    for key, value in labels(name).items():
+        args.extend(("--label", f"{key}={value}"))
+    for destination, options in TMPFS.items():
+        args.extend(("--tmpfs", f"{destination}:{options}"))
+    for destination, (source, readonly) in mount_table(path, attempt).items():
+        args.extend(("--mount", f"type=bind,src={source},dst={destination},bind-propagation=rprivate"
+                     + (",readonly" if readonly else "")))
+    return [*args, "--entrypoint", "/usr/bin/env", IMAGE_ID, *planned_command()[1:]]
+
+
+def json_inspect(data: bytes) -> dict:
+    if len(data) > task.MAX_JSON:
+        raise ValueError("Docker inspect exceeds bound")
+    def unique(pairs):
+        value = {}
+        for key, item in pairs:
+            if key in value:
+                raise ValueError("duplicate Docker inspect field")
+            value[key] = item
+        return value
+    parsed = json.loads(data, object_pairs_hook=unique)
+    if not isinstance(parsed, list) or len(parsed) != 1 or not isinstance(parsed[0], dict):
+        raise ValueError("Docker inspect must contain exactly one object")
+    return parsed[0]
+
+
+def safe_loader_environment(config: dict) -> None:
+    environment = config.get("Env")
+    if not isinstance(environment, list) or any(not isinstance(value, str) for value in environment):
+        raise ValueError("image/container environment is unavailable")
+    for value in environment:
+        name = value.split("=", 1)[0]
+        if name.startswith("LD_") or name in (
+            "GLIBC_TUNABLES", "GCONV_PATH", "LOCPATH", "NLSPATH",
+        ):
+            raise ValueError("unsafe initial loader environment")
+
+
+def validate_image(image: dict) -> None:
+    if image.get("Id") != IMAGE_ID or image.get("Os") != "linux" \
+            or image.get("Architecture") != "arm64":
+        raise ValueError("cached image is not the pinned Linux/arm64 image")
+    config = image.get("Config")
+    if not isinstance(config, dict):
+        raise ValueError("image config is missing")
+    safe_loader_environment(config)
+    for field in ("Volumes", "OnBuild", "Healthcheck"):
+        if config.get(field):
+            raise ValueError(f"image declares unexpected {field}")
+    if config.get("Entrypoint") not in (None, []) or config.get("Cmd") != ["bash"] \
+            or config.get("WorkingDir") != "/workspace":
+        raise ValueError("image defaults differ from the reviewed cached toolchain")
+    rootfs = image.get("RootFS", {})
+    layers = rootfs.get("Layers")
+    if rootfs.get("Type") != "layers" or not isinstance(layers, list) or not 0 < len(layers) <= 256 \
+            or any(not re.fullmatch(r"sha256:[0-9a-f]{64}", str(layer)) for layer in layers):
+        raise ValueError("image layer identity is missing")
+
+
+def require_owned_container(value: dict, identifier: str, name: str) -> None:
+    config = value.get("Config")
+    if not re.fullmatch(r"[0-9a-f]{64}", identifier) \
+            or value.get("Id") != identifier or value.get("Name") != "/" + name \
+            or value.get("Image") != IMAGE_ID or not isinstance(config, dict) \
+            or config.get("Image") != IMAGE_ID:
+        raise ValueError("container full identity differs")
+    observed = config.get("Labels")
+    if not isinstance(observed, dict) or any(observed.get(key) != wanted
+                                           for key, wanted in labels(name).items()):
+        raise ValueError("container ownership labels differ")
+
+
+def validate_container(value: dict, identifier: str, name: str, path: Path, attempt: Path) -> None:
+    require_owned_container(value, identifier, name)
+    config, host, state = (value.get(key) for key in ("Config", "HostConfig", "State"))
+    if not isinstance(host, dict) or not isinstance(state, dict):
+        raise ValueError("effective container configuration is unavailable")
+    safe_loader_environment(config)
+    expected_config = {
+        "User": "1000:1000", "WorkingDir": "/output", "Entrypoint": ["/usr/bin/env"],
+        "Cmd": planned_command()[1:],
+    }
+    for key, wanted in expected_config.items():
+        if config.get(key) != wanted:
+            raise ValueError(f"effective container config differs: {key}")
+    if value.get("Path") != "/usr/bin/env" or value.get("Args") != planned_command()[1:] \
+            or config.get("Volumes") not in (None, {}) \
+            or config.get("Healthcheck") not in (None, {"Test": ["NONE"]}):
+        raise ValueError("effective command/volumes/healthcheck differ")
+    expected_host = {
+        "Runtime": "runc", "NetworkMode": "none", "IpcMode": "none", "PidMode": "",
+        "UTSMode": "", "UsernsMode": "", "CgroupnsMode": "private",
+        "Privileged": False, "ReadonlyRootfs": True, "AutoRemove": False,
+        "PidsLimit": 512, "Memory": MEMORY, "MemorySwap": MEMORY,
+        "NanoCpus": 2_000_000_000, "PublishAllPorts": False,
+        "RestartPolicy": {"Name": "no", "MaximumRetryCount": 0},
+        "LogConfig": {"Type": "none", "Config": {}},
+        "Tmpfs": TMPFS,
+    }
+    for key, wanted in expected_host.items():
+        if host.get(key) != wanted or type(host.get(key)) is not type(wanted):
+            raise ValueError(f"effective isolation differs: {key}")
+    if host.get("CapAdd") or host.get("CapDrop") != ["ALL"] \
+            or host.get("SecurityOpt") not in (["no-new-privileges=true"], ["no-new-privileges"]):
+        raise ValueError("capability/privilege policy differs")
+    for key in (
+        "Devices", "DeviceRequests", "DeviceCgroupRules", "Links", "VolumesFrom",
+        "PortBindings", "GroupAdd", "ExtraHosts", "LxcConf", "Binds", "StorageOpt",
+        "Sysctls", "CgroupParent", "Annotations", "ContainerIDFile", "Init",
+        "CpuPeriod", "CpuQuota", "CpusetCpus", "CpusetMems", "OomKillDisable",
+    ):
+        if host.get(key):
+            raise ValueError(f"unexpected effective host setting: {key}")
+    limits = host.get("Ulimits")
+    expected_limits = [
+        {"Name": "core", "Soft": 0, "Hard": 0},
+        {"Name": "fsize", "Soft": task.MAX_FILE, "Hard": task.MAX_FILE},
+    ]
+    if not isinstance(limits, list) or sorted(limits, key=lambda item: item.get("Name", "")) != expected_limits:
+        raise ValueError("effective build ulimits differ; no UID-wide nproc allowed")
+    if any(type(item.get(key)) is not int for item in limits for key in ("Soft", "Hard")):
+        raise ValueError("effective build ulimits must be integer values")
+    expected_mounts = mount_table(path, attempt)
+    mounts = value.get("Mounts")
+    declarations = host.get("Mounts")
+    if not isinstance(mounts, list) or not isinstance(declarations, list):
+        raise ValueError("effective mounts unavailable")
+    binds = [mount for mount in mounts if mount.get("Type") == "bind"]
+    tmpfs = [mount for mount in mounts if mount.get("Type") == "tmpfs"]
+    if len(binds) != len(expected_mounts) or len(binds) + len(tmpfs) != len(mounts) \
+            or len(declarations) != len(expected_mounts):
+        raise ValueError("unexpected effective mount count/type")
+    if tmpfs and (len(tmpfs) != len(TMPFS)
+                  or {item.get("Destination") for item in tmpfs} != set(TMPFS)
+                  or any(item.get("RW") is not True for item in tmpfs)):
+        raise ValueError("unexpected tmpfs mounts")
+    for destination, (source, readonly) in expected_mounts.items():
+        candidates = [mount for mount in binds if mount.get("Destination") == destination]
+        declared = [mount for mount in declarations if mount.get("Target") == destination]
+        if len(candidates) != 1 or len(declared) != 1:
+            raise ValueError("missing or duplicated bind mount")
+        mount, declaration = candidates[0], declared[0]
+        if mount.get("Source") != str(source) or mount.get("RW") is not (not readonly) \
+                or mount.get("Propagation") != "rprivate":
+            raise ValueError("effective bind source/mode/propagation differs")
+        if declaration.get("Type") != "bind" or declaration.get("Source") != str(source) \
+                or declaration.get("ReadOnly", False) is not readonly \
+                or declaration.get("VolumeOptions") or declaration.get("TmpfsOptions") \
+                or (declaration.get("BindOptions") or {}).get("Propagation") != "rprivate":
+            raise ValueError("effective bind declaration differs")
+    expected_state = {
+        "Status": "created", "Running": False, "Paused": False, "Restarting": False,
+        "Dead": False, "Pid": 0, "OOMKilled": False, "Error": "", "ExitCode": 0,
+        "StartedAt": ZERO_TIME, "FinishedAt": ZERO_TIME,
+    }
+    if any(state.get(key) != wanted or type(state.get(key)) is not type(wanted)
+           for key, wanted in expected_state.items()) or type(value.get("RestartCount")) is not int \
+            or value["RestartCount"] != 0:
+        raise ValueError("container is not fresh and never-started")
+
+
+class DockerCLI:
+    """Local-only transport; authoritative attached streams have independent bounds."""
+
+    def __init__(self, attempt: Path):
+        binary = shutil.which("docker", path=DOCKER_PATH)
+        if not binary:
+            raise ValueError("Docker CLI missing; no installation permitted")
+        config = attempt / "docker-config"
+        config.mkdir(mode=0o700)
+        self.prefix = [binary, "--host", DOCKER_ENDPOINT, "--config", str(config)]
+
+    def call(self, args: list[str], timeout: int = 30, sinks=None, check: bool = True):
+        if tuple(args[:2]) not in {
+            ("image", "inspect"), ("container", "create"), ("container", "inspect"),
+            ("container", "start"), ("container", "stop"), ("container", "kill"), ("container", "rm"),
+        }:
+            raise ValueError("Docker operation outside fixed launcher scope")
+        deadline = time.monotonic() + timeout
+        captures, sizes = [bytearray(), bytearray()], [0, 0]
+        limit = task.MAX_LOG if sinks else task.MAX_JSON
+        with subprocess.Popen(
+            [*self.prefix, *args], env={"PATH": DOCKER_PATH, "LANG": "C", "LC_ALL": "C"},
+            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+        ) as process:
+            try:
+                with selectors.DefaultSelector() as selector:
+                    selector.register(process.stdout, selectors.EVENT_READ, 0)
+                    selector.register(process.stderr, selectors.EVENT_READ, 1)
+                    while selector.get_map():
+                        if time.monotonic() >= deadline:
+                            raise subprocess.TimeoutExpired(args, timeout)
+                        for key, _ in selector.select(0.25):
+                            block = os.read(key.fileobj.fileno(), 65536)
+                            if not block:
+                                selector.unregister(key.fileobj)
+                                continue
+                            index = key.data
+                            sizes[index] += len(block)
+                            if sizes[index] > limit:
+                                raise ValueError("Docker stream exceeds byte bound")
+                            if sinks:
+                                sinks[index].write(block)
+                                sinks[index].flush()
+                            else:
+                                captures[index].extend(block)
+                process.wait(timeout=max(0.1, deadline - time.monotonic()))
+                if check and process.returncode:
+                    raise ValueError(f"Docker {' '.join(args[:2])} exited {process.returncode}")
+            finally:
+                if process.poll() is None:
+                    process.kill()
+                process.wait(timeout=10)
+        return subprocess.CompletedProcess(args, process.returncode, *map(bytes, captures))
+
+    def image_inspect(self):
+        return json_inspect(self.call(["image", "inspect", IMAGE_ID]).stdout)
+
+    def create(self, arguments):
+        value = self.call(arguments).stdout.decode("ascii").strip()
+        if not re.fullmatch(r"[0-9a-f]{64}", value):
+            raise ValueError("Docker create returned an invalid full ID")
+        return value
+
+    def inspect(self, identifier):
+        return json_inspect(self.call(["container", "inspect", identifier]).stdout)
+
+    def start_attached(self, identifier, stdout, stderr):
+        return self.call(["container", "start", "--attach", identifier],
+                         task.MAX_SECONDS, (stdout, stderr), False).returncode
+
+    def stop(self, identifier):
+        self.call(["container", "stop", "--time", "5", identifier], timeout=20)
+
+    def kill(self, identifier):
+        self.call(["container", "kill", identifier], timeout=20)
+
+    def remove(self, identifier):
+        return self.call(["container", "rm", identifier]).stdout.decode("ascii").strip()
+
+
+def cleanup_container(docker, identifier: str, name: str) -> dict:
+    result = {"attempted": True, "stopped": False, "removed": False}
+    try:
+        value = docker.inspect(identifier)
+        require_owned_container(value, identifier, name)
+        if value.get("State", {}).get("Running") is True:
+            try:
+                docker.stop(identifier)
+            except (OSError, ValueError, subprocess.SubprocessError) as error:
+                result["stop_error"] = str(error)
+            value = docker.inspect(identifier)
+            require_owned_container(value, identifier, name)
+            if value.get("State", {}).get("Running") is True:
+                docker.kill(identifier)
+                result["kill_used"] = True
+        value = docker.inspect(identifier)
+        require_owned_container(value, identifier, name)
+        state = value.get("State", {})
+        if state.get("Running") is not False or state.get("Pid") != 0 \
+                or state.get("Status") not in ("created", "exited", "dead") \
+                or state.get("Restarting") is not False or state.get("Paused") is not False:
+            raise ValueError("container is not proven stopped")
+        result["stopped"] = True
+        result["stopped_inspect"] = value
+        if docker.remove(identifier) != identifier:
+            raise ValueError("Docker rm did not confirm the full owned ID")
+        result["removed"] = True
+    except (OSError, ValueError, subprocess.SubprocessError) as error:
+        result["error"] = str(error)
+    return result
+
+
+def read_inventory(path: Path, roots: dict[str, Path] | None = None) -> dict:
+    records, total = {}, 0
+    deadline = time.monotonic() + task.SCAN_SECONDS
+    with task.regular_file(path, task.MAX_INVENTORY) as (stream, _):
+        while line := stream.readline(65536):
+            if len(line) >= 65536 or len(records) >= task.MAX_ENTRIES:
+                raise ValueError("artifact inventory exceeds line/count bound")
+            row = task.strict_json(line)
+            root, relative = row.get("root"), task.relative_path(row.get("path"))
+            key = (root, relative)
+            if root not in SOURCE_ROOTS or key in records:
+                raise ValueError("artifact inventory has an unknown/duplicate path")
+            identity = {field: row.get(field) for field in ("bytes", "sha256")}
+            if type(identity["bytes"]) is not int or not 0 <= identity["bytes"] <= task.MAX_FILE \
+                    or not re.fullmatch(r"[0-9a-f]{64}", str(identity["sha256"])):
+                raise ValueError("artifact inventory identity is malformed")
+            total += identity["bytes"]
+            if total > task.MAX_HASH_BYTES:
+                raise ValueError("artifact inventory hash byte bound exceeded")
+            if time.monotonic() > deadline:
+                raise ValueError("artifact validation time bound exceeded")
+            if roots is not None and task.file_identity(roots[root] / relative, deadline=deadline) != identity:
+                raise ValueError("host artifact hash differs from container evidence")
+            records[key] = identity
+    return records
+
+
+def prepared_inventory(path: Path) -> dict:
+    """Bind the before-inventory to sealed host preparation, not task self-report."""
+    expected = {}
+    with task.regular_file(path / "snapshot-manifest.jsonl", task.MAX_INVENTORY) as (stream, _):
+        count = 0
+        while line := stream.readline(65536):
+            count += 1
+            if count > task.MAX_ENTRIES or len(line) >= 65536:
+                raise ValueError("preparation manifest exceeds evidence bounds")
+            row = task.strict_json(line)
+            root, relative = row.get("root"), task.relative_path(row.get("path"))
+            if root not in task.EVIDENCE_DIRS:
+                raise ValueError("unknown prepared artifact root")
+            if row.get("type") != "file":
+                continue
+            if task.selected_evidence(root, relative):
+                expected[(root, relative)] = {key: row.get(key) for key in ("bytes", "sha256")}
+    return expected
+
+
+def validate_task_result(output: Path, path: Path, observed_exit: int) -> dict:
+    value = task.strict_json(task.read_bytes(output / "task-result.json"))
+    if type(value.get("schema_version")) is not int or value["schema_version"] != 1 \
+            or type(value.get("task_exit")) is not int or value.get("scope") != task.SCOPE \
+            or any(flag is not False for flag in value["scope"].values()) \
+            or value.get("bridge") != "NOT_IMPLEMENTED" \
+            or value.get("command") != task.fixed_command() \
+            or value.get("cwd") != "/workspace/unreal-engine/Engine/Source" \
+            or value.get("environment") != task.build_environment() \
+            or value.get("task_exit") != observed_exit:
+        raise ValueError("fixed build task identity, scope, or exit differs")
+    if value.get("source_to_binary") not in ("PARTIAL", "UNKNOWN") \
+            or value.get("full_action_binding", False) is not False:
+        raise ValueError("task fabricates full source-to-binary binding")
+    if value.get("status") in ("MISSING_DEPENDENCY", "BUILD_TASK_FAILED"):
+        if observed_exit == 0 or not value.get("errors"):
+            raise ValueError("failed task has no real failure/exit evidence")
+        return value
+    tools = value.get("tools")
+    if not isinstance(tools, dict) or set(tools) != set(task.tool_paths(task.ROOTS)):
+        raise ValueError("build tool identities are incomplete")
+    for name, requested in task.tool_paths(task.ROOTS).items():
+        identity = tools[name]
+        if not isinstance(identity, dict) or identity.get("path") != str(requested) \
+                or type(identity.get("bytes")) is not int or not 0 < identity["bytes"] <= task.MAX_FILE \
+                or not re.fullmatch(r"[0-9a-f]{64}", str(identity.get("sha256"))) \
+                or not isinstance(identity.get("resolved_path"), str) \
+                or not any(Path(identity["resolved_path"]).is_relative_to(root)
+                           for root in (Path("/usr"), task.ROOTS["ue"])):
+            raise ValueError("build tool executable identity differs")
+    image_inputs = value.get("image_link_inputs")
+    if not isinstance(image_inputs, dict) or set(image_inputs) != set(task.IMAGE_LINK_INPUTS):
+        raise ValueError("selected image link input identities are missing")
+    for identity in image_inputs.values():
+        if not isinstance(identity, dict) or type(identity.get("bytes")) is not int \
+                or not 0 < identity["bytes"] <= task.MAX_FILE \
+                or not re.fullmatch(r"[0-9a-f]{64}", str(identity.get("sha256"))) \
+                or not isinstance(identity.get("resolved_path"), str) \
+                or not Path(identity["resolved_path"]).is_relative_to("/usr"):
+            raise ValueError("selected image link input identity differs")
+    roots = {key: Path(source) for key, source in value_roots(path).items()}
+    before = read_inventory(output / "artifacts-before.jsonl")
+    if before != prepared_inventory(path):
+        raise ValueError("pre-build inventory differs from sealed preparation manifest")
+    after = read_inventory(output / "artifacts-after.jsonl", roots)
+    if set(after) != set(task.evidence_paths(roots)):
+        raise ValueError("post-build artifact inventory omits or adds selected evidence")
+    for name, requested in task.tool_paths(task.ROOTS).items():
+        if requested.is_relative_to(task.ROOTS["ue"]) and requested.name not in task.IMAGE_SDK_TOOLS:
+            key = ("ue", requested.relative_to(task.ROOTS["ue"]).as_posix())
+            identity = {field: tools[name][field] for field in ("bytes", "sha256")}
+            if before.get(key) != identity or after.get(key) != identity:
+                raise ValueError("snapshot build tool hash differs from sealed and retained evidence")
+    for name in ("artifacts-before.jsonl", "artifacts-after.jsonl"):
+        if task.file_identity(output / name, task.MAX_INVENTORY) != value.get("inventory", {}).get(name):
+            raise ValueError("task artifact inventory hash differs")
+    actions = task.log_actions(output / "ubt.stdout")
+    if value.get("observed_actions") != actions:
+        raise ValueError("task action labels disagree with retained logs")
+    ubt_exit = value.get("ubt_exit")
+    if type(ubt_exit) is not int:
+        raise ValueError("missing UBT real exit")
+    classification = task.classify(before, after, actions, ubt_exit)
+    if any(value.get(key) != wanted for key, wanted in classification.items()):
+        raise ValueError("task output classification differs from host evidence")
+    if value["status"] == "BUILD_OUTPUT_PARTIAL":
+        if observed_exit != 0 or ubt_exit != 0:
+            raise ValueError("new output claim with failing UBT/container exit")
+        task.validate_target_receipt(roots["carla"] / task.RECEIPT)
+        task.require_arm64_elf(roots["carla"] / task.BINARY)
+        for name, relative in (("CarlaUnreal", task.BINARY), ("CarlaUnreal.target", task.RECEIPT)):
+            identity = task.file_identity(output / "stage" / name)
+            if identity != value.get("stage", {}).get(name) \
+                    or identity != task.file_identity(roots["carla"] / relative):
+                raise ValueError("host stage/source output identity differs")
+    elif observed_exit == 0:
+        raise ValueError("no-output or failed UBT task cannot exit successfully")
+    for name in ("ubt.stdout", "ubt.stderr", "ubt.log"):
+        if (output / name).exists():
+            task.file_identity(output / name, task.MAX_LOG)
+    return value
+
+
+def value_roots(path: Path) -> dict[str, str]:
+    return {
+        "carla": str(path / "snapshot/carla"),
+        "ue": str(path / "snapshot/unreal-engine"),
+        "cmake_cache": str(path / "snapshot/cmake-cache"),
+    }
+
+
+def plan(path: Path) -> dict:
+    if not path.is_absolute() or ".." in path.parts or path.parent != OUTPUT_ROOT \
+            or not re.fullmatch(r"baseline-[A-Za-z0-9_-]+", path.name):
+        raise ValueError("plan requires a canonical fixed preparation directory")
+    return {
+        "schema_version": 1, "status": "PLAN_ONLY", "preparation_dir": str(path),
+        "image_id": IMAGE_ID, "scope": task.SCOPE.copy(), "bridge": "NOT_IMPLEMENTED",
+        "source_to_binary": "UNKNOWN", "command": task.fixed_command(),
+        "snapshot_roots": value_roots(path),
+        "limits": {"cpus": 2, "jobs": 2, "memory": MEMORY, "memory_swap": MEMORY,
+                   "pids": 512, "wall_seconds": task.MAX_SECONDS,
+                   "log_bytes_each": task.MAX_LOG, "file_bytes": task.MAX_FILE},
+    }
+
+
+def execute(path: Path, docker_factory=DockerCLI) -> dict:
+    require_run_path(path)
+    if (os.geteuid(), os.getegid()) != (1000, 1000):
+        raise ValueError("isolated build requires invoking uid:gid 1000:1000")
+    output_root = path / "output"
+    with task.directory_fd(output_root) as output_fd:
+        metadata = os.fstat(output_fd)
+        if metadata.st_uid != os.geteuid() or metadata.st_mode & 0o022:
+            raise ValueError("preparation output root must be user-owned and private")
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    name = f"carla-isolated-{stamp}-{uuid.uuid4().hex}"
+    attempt = output_root / name
+    attempt.mkdir(mode=0o700)
+    result = {
+        **plan(path), "status": "ISOLATED_BUILD_FAILED", "attempt_dir": str(attempt),
+        "failure_stage": "preparation", "errors": [], "cleaned": False,
+        "container_started": False, "source_to_binary": "UNKNOWN",
+    }
+    docker = identifier = prep = receipt = seals = None
+    try:
+        prep = preparation_module()
+        receipt = validate_receipt(path, prep.validate_prepared_snapshot(path))
+        seals = seal_preparation(path, receipt)
+        result["preparation_seals"] = seals
+        result["source_identity"] = receipt["source_identity"]
+        result["cache_policy"] = receipt["cache_policy"]
+        result["selection"] = receipt["selection"]
+        result["launcher_source"] = task.file_identity(Path(__file__).resolve(), task.MAX_JSON)
+        result["failure_stage"] = "build-reserve"
+        if shutil.disk_usage(path).free < 320 * task.GIB:
+            raise ValueError("build requires 256 GiB reserve plus 64 GiB growth budget")
+        for child in ("input", "output"):
+            (attempt / child).mkdir(mode=0o700)
+        data = task.read_bytes(HERE / "isolated_build_task.py", task.MAX_JSON)
+        if task.file_identity(HERE / "isolated_build_task.py", task.MAX_JSON) != TASK_SOURCE_IDENTITY:
+            raise ValueError("reviewed task source changed since launcher import")
+        task.write_new(attempt / "input/isolated_build_task.py", data)
+        task_hash = task.file_identity(attempt / "input/isolated_build_task.py", task.MAX_JSON)
+        result["task_source"] = task_hash
+        result["failure_stage"] = "image"
+        with BindPins(list(dict.fromkeys(source for source, _ in mount_table(path, attempt).values()))) as pins:
+            docker = docker_factory(attempt)
+            image = docker.image_inspect()
+            validate_image(image)
+            task.write_json(attempt / "image-inspect.json", image)
+            pins.check()
+            result["failure_stage"] = "container-create"
+            identifier = docker.create(create_arguments(path, attempt, name))
+            result["container_id"] = identifier
+            result["failure_stage"] = "container-prestart"
+            observed = docker.inspect(identifier)
+            task.write_json(attempt / "container-prestart.json", observed)
+            validate_container(observed, identifier, name, path, attempt)
+            # Full source/snapshot sealing is only valid before tools modify the copy.
+            current = validate_receipt(path, prep.validate_prepared_snapshot(path))
+            if current != receipt or seal_preparation(path, current) != seals:
+                raise ValueError("preparation changed between validation and start")
+            if task.file_identity(attempt / "input/isolated_build_task.py", task.MAX_JSON) != task_hash:
+                raise ValueError("fixed task source changed before start")
+            pins.check()
+            # Full hashing can take time; inspect effective settings again at the start boundary.
+            observed = docker.inspect(identifier)
+            validate_container(observed, identifier, name, path, attempt)
+            task.write_json(attempt / "container-start-boundary.json", observed)
+            result["failure_stage"] = "build"
+            with (attempt / "container.stdout").open("xb") as stdout, \
+                    (attempt / "container.stderr").open("xb") as stderr:
+                result["container_started"] = True
+                attached_exit = docker.start_attached(identifier, stdout, stderr)
+            ended = docker.inspect(identifier)
+            task.write_json(attempt / "container-postbuild.json", ended)
+            require_owned_container(ended, identifier, name)
+            state = ended.get("State", {})
+            if state.get("Status") != "exited" or state.get("Running") is not False \
+                    or state.get("Pid") != 0 or state.get("OOMKilled") is not False \
+                    or state.get("Restarting") is not False or state.get("Paused") is not False \
+                    or state.get("Dead") is not False or state.get("Error") != "" \
+                    or type(ended.get("RestartCount")) is not int or ended["RestartCount"] != 0 \
+                    or type(state.get("ExitCode")) is not int \
+                    or state["ExitCode"] != attached_exit \
+                    or state.get("StartedAt") in (None, ZERO_TIME) \
+                    or state.get("FinishedAt") in (None, ZERO_TIME):
+                raise ValueError("container exit/OOM/restart evidence differs")
+            result["container_exit"] = state["ExitCode"]
+            result["failure_stage"] = "original-preservation"
+            preserved = validate_receipt(path, prep.validate_original_sources(path))
+            if preserved != receipt or seal_preparation(path, preserved) != seals:
+                raise ValueError("sealed original input identities changed")
+            result["original_sources_preserved"] = True
+            result["failure_stage"] = "output-validation"
+            built = validate_task_result(attempt / "output", path, state["ExitCode"])
+            result["task_result"] = built
+            result["status"] = built["status"]
+            result["source_to_binary"] = built["source_to_binary"]
+            result["failure_stage"] = built["failure_stage"]
+    except (OSError, ValueError, KeyError, TypeError, RecursionError,
+            subprocess.SubprocessError) as error:
+        result["status"] = "ISOLATED_BUILD_FAILED"
+        result["errors"].append({"stage": result["failure_stage"], "error": str(error)})
+    finally:
+        if docker is not None and identifier is not None:
+            result["cleanup"] = cleanup_container(docker, identifier, name)
+            result["cleaned"] = result["cleanup"]["removed"] is True
+            if not result["cleaned"]:
+                result["status"] = "ISOLATED_BUILD_FAILED"
+                result["errors"].append({"stage": "cleanup", "error": "owned container cleanup not confirmed"})
+        if result["container_started"] and not result.get("original_sources_preserved") \
+                and prep is not None and receipt is not None:
+            try:
+                preserved = validate_receipt(path, prep.validate_original_sources(path))
+                if preserved != receipt or seal_preparation(path, preserved) != seals:
+                    raise ValueError("sealed original input identities changed")
+                result["original_sources_preserved"] = True
+            except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as error:
+                result["original_sources_preserved"] = False
+                result["status"] = "ISOLATED_BUILD_FAILED"
+                result["errors"].append({"stage": "original-preservation", "error": str(error)})
+        task.write_json(attempt / "runner-result.json", result)
+    return result
+
+
+def main(argv=None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+    parser.add_argument("--execute", action="store_true")
+    parser.add_argument("--preparation-dir", required=True, type=Path)
+    args = parser.parse_args(argv)
+    try:
+        result = execute(args.preparation_dir) if args.execute else plan(args.preparation_dir)
+    except (OSError, ValueError) as error:
+        print(json.dumps({"status": "ISOLATED_BUILD_FAILED", "error": str(error),
+                          "scope": task.SCOPE, "source_to_binary": "UNKNOWN"}))
+        return 1
+    print(json.dumps(result, indent=2, sort_keys=True))
+    return 0 if result["status"] in ("PLAN_ONLY", "BUILD_OUTPUT_PARTIAL") else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
