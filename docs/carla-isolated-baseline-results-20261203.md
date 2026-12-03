@@ -631,3 +631,25 @@ task SHA256：
 这不属于不可避免的采样间隙，已派原作者把报告预留同时计入
 free reserve/free-loss 与已有 aggregate 预算，补完整宿主路径边界回归。
 处理组执行继续等待该项修复及复核，实际限额尚未改变。
+
+最终报告预留修复 `8217ced` 已以 `230e9de` 合入。通过前保留 1 MiB
+逻辑量、2 MiB 分配量空间；后者同时计入 observed min_free 及 max_free_loss，
+不足时生成失败报告，不因版本命令成功而通过宿主验收。原 reviewer 已安排
+复核其精确边界，没有扩张其它监控或资源范围。
+
+协调者实际运行 `make test-carla-dotnet-startup`：64 项、0.984 秒，
+全部通过、无 skip，新增完整宿主路径的原错误边界、各指标差一字节拒绝、
+free-loss-only 拒绝及恰好预留足够空间的接受验证。实际处理组仍未执行。
+新 launcher SHA256 为
+`8b8ddd3039f7b9bf25810575b3b80444ee04633b7f521cadfab90d801c5a2449`，
+task 与构建 helper 哈希未变。
+
+原 reviewer 已复核原误通过场景及四项定向边界：现在保留版本返回 0，
+同时因最终报告空间不足判宿主失败；足够预留的接受场景实际报告分配量
+16384 字节、序列化 13714 字节，符合预留值。未发现新的执行阻断项。
+
+已派发 `ctx_40c6ba0e9ce3` 执行一次固定 `startup-fsize-2tib` 处理组，
+使用上面核对的脚本身份与宿主监控，stdout 独立保存到
+`artifacts/carla-isolated-baseline-20261203/dotnet-fsize-treatment-execute-001.json`。
+这次明确变更仅该启动实验的进程文件长度上限；原 8 GiB 控制组、准备副本、
+历史失败回执和 UBT 构建策略均不改。执行结果及监控/清理以实际回执为准。
