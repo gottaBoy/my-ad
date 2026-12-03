@@ -518,3 +518,18 @@ fallback，stdout 单对象、stderr 为空、exit 0；有资源限制的独立�
 随后 `make test-carla-compat` 为 307/307，`make test-waymax` 为 44/44，
 均无 skip；源码审计仍为 `SOURCE_AUDIT_VERIFIED`，Craft manifest 为 `VERIFIED`。
 本阶段记录已完成，仍不宣称真实 UE/C++ bridge 安全或解除 GPU 暂停。
+
+## 下一阶段：Callback Wait-For 分析
+
+用户要求继续。按[callback 等待契约](carla-callback-wait-contract.md)执行：
+
+| 待办 | 状态 | 交付 |
+| --- | --- | --- |
+| 源码观察与条件性等待边对应 | PLANNED | 复用既有 finding IDs，明确假设与未知，不假报真实死锁 |
+| 固定十图分析与负测 | PLANNED | shared/exclusive 冲突、真实环见证、UNKNOWN 不升级为 safe |
+| 独立契约/实现审查 | PENDING | 模型通过与真实 profile 可启用严格分开 |
+| 集成、实际运行、记录与推送 | PENDING | 复核 CPU 与源码证据，仍不修改 UE |
+
+本轮只把 callback/caller-held lock 的等待关系具体化。完成后应集中判断
+真实接入缺口，不继续用增加假设模型代替 producer 注册、target build、
+callback 传递调用和真实失败语义的证据。GPU 复测仍暂停。
