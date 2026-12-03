@@ -51,6 +51,7 @@ carla   = project/third_party/carla
 ue      = project/third_party/unreal-engine
 image   = sha256:6dd61c0cc7b860865e1b2ef14a54af1a097d7f6e5fed4a0bb9407a6cec79a064
 output  = project/artifacts/carla-isolated-baseline/baseline-<UTC>-<unique>/
+cmake_cache = project/artifacts/carla/cmake-ue-arm64
 ```
 
 新目录包含：
@@ -59,13 +60,15 @@ output  = project/artifacts/carla-isolated-baseline/baseline-<UTC>-<unique>/
 preparation.json
 snapshot/carla/
 snapshot/unreal-engine/
+snapshot/cmake-cache/
 output/
 ```
 
 snapshot 是独立 inode 的普通拷贝或经验证的 CoW copy，不是指向原文件的
 hardlink、原目录 symlink 或可写 bind。只允许本地已有输入，不 fetch。
 初步扫描整个原目录的 `du` 曾在 45 秒限额内超时，不能假装已知总量。
-复制前必须按实际选定集合估算大小，保留至少 256 GiB 磁盘余量；
+复制前必须按实际选定集合估算分配量，再加 64 GiB 构建增长预算及
+至少 256 GiB 磁盘余量；复制和构建期间也要复核余量；
 选定逻辑字节上限 600 GiB、有限扫描时间/文件数，停止时保存失败记录。
 可以明确排除未用于编译的 runtime logs/DerivedDataCache 等，不得静默遗漏
 依赖并自称完整源码闭包。symlink 必须清单化且确认不能逃逸隔离输入；
@@ -89,7 +92,7 @@ cache_policy: {copied cached input categories, omitted categories, unknowns}
 errors: [structured stage/error]
 ```
 
-manifest 使用有界 JSONL 流，每行含 `root=carla|ue`、规范相对 `path`、
+manifest 使用有界 JSONL 流，每行含 `root=carla|ue|cmake_cache`、规范相对 `path`、
 `type=file|symlink`；file 有 bytes/SHA256，symlink 有经过检查的目标。
 把大目录清单与小型 preparation.json 分开，清单自身有文件数/大小界限，
 不能把整份文件内容或数百万条目一次载入内存。
@@ -98,6 +101,35 @@ manifest 使用有界 JSONL 流，每行含 `root=carla|ue`、规范相对 `path
 不能各自默默实现互不兼容的字段。runner 必须调用 preparation 的验证函数，
 并在 start 前复核 identity/manifest，不能只信任 `status` 字符串。
 
+### 2026-12-03 接口细化与外部缓存
+
+初审发现已有链接响应文件引用 `cmake_cache` 下五个静态库，CARLA 插件的
+四个 `.def` 也通过绝对 symlink 指向该目录。仅复制两个源码根不能完成
+依赖闭包。本轮增加固定 `cmake_cache` 根，仍不运行 CMake 或下载依赖。
+只选择 `Unreal/{Definitions,Includes,Libraries,Options}.def`、五个库和
+`Includes.def` 明确列出的该根下头文件目录；去重并合并嵌套目录，不复制
+整个历史 artifacts。生成的路径只能引用这三个固定容器根；未知路径失败。
+
+五个固定库相对路径为 `liblibsqlite3.a`、`LibCarla/libcarla-server.a`、
+`_deps/zlib-build/libz.a`、`_deps/libpng-build/libpng16.a`、
+`_deps/rpclib-build/librpc.a`。所有选定文件纳入同一个 JSONL manifest、
+original 身份验证及资源上限。缓存不是 Git 源码根，`source_identity` 中
+其 `head` 为 null，`tracked_patch` 是明确记录的空文件。
+
+为兼容主机副本和容器里的相对 symlink，`snapshot/cmake-cache` 同时只读
+挂载至 `/workspace/cmake-cache` 和原生成路径 `/artifacts/carla/cmake-ue-arm64`；
+这是唯一允许的重复 bind source。CARLA 的四个 `.def` symlink 在副本内
+重写为指向 `snapshot/cmake-cache/Unreal/` 的相对路径，原 symlink 不改。
+容器同样的 `/workspace` 兄弟目录使这些相对路径成立；其他未知外部
+symlink 仍拒绝，不通过挂载原始目录绕过。
+
+小型 preparation.json 额外固定 `limits`、`selection`、`verification`；
+`limits.build_growth_bytes=68719476736`。公开只读接口为
+`validate_prepared_snapshot(Path(run_dir)) -> dict`，失败抛出异常、不修复；
+完整核对副本内容及原始输入。构建后副本会变化，使用独立接口
+`validate_original_sources(Path(run_dir)) -> dict` 核对原始输入与封存回执；
+不要求构建后的副本仍等于构建前。
+
 ## 构建执行边界
 
 Docker 仅连接本机 socket，空临时 client config，精确镜像无网络：
@@ -105,15 +137,19 @@ Docker 仅连接本机 socket，空临时 client config，精确镜像无网络�
 - `runc`、Linux/arm64、非 root `1000:1000`。
 - 只读 rootfs，drop ALL capabilities，no-new-privileges。
 - 无 GPU/DeviceRequests/NVIDIA runtime、无驱动/设备/宿主 socket 挂载。
-- 仅 snapshot 两根可写到 `/workspace/carla`、`/workspace/unreal-engine`；
+- 仅两个源码 snapshot 可写到 `/workspace/carla`、`/workspace/unreal-engine`；
+  上述固定缓存副本两处只读挂载；
   独立 output 和私有 HOME/tmp。原始源码不挂为可写。
 - CPU quota 2、build jobs 2、memory/swap 均 32 GiB、pids 512。
 - 构建 wall timeout 4 小时，日志每路最多 128 MiB，禁 core；构建产物文件
   限额须能容纳大 ELF/debug（例如 8 GiB），与原小型 CPU fixture 的 1 GiB
   AS/4 MiB 文件限制分开说明，不修改那些既有测试限制。
+- Docker daemon 日志使用 `none`，保留有界 attached stdout/stderr，
+  不让 daemon 的默认 json-file 日志绕过 128 MiB 限额。
 
 不得直接调用旧 `make carla-ue-build`：它默认原源码 rw、host network，
 并混合 CMake/依赖构建。新的容器 task 只运行明确固定的已有 UBT 目标命令，
+直接调用固定的已有 UBT DLL，避开 `Build.sh` 的 `.unrealrc` 钩子；
 不运行新造出的 target executable、UE startup、shader/device probe。
 构建工具若缺失、要求网络、权限不满足或源码副本路径不兼容，明确失败，
 不得安装/提升权限或回写原目录绕过。
