@@ -1,6 +1,6 @@
 # Bridge Owner Admission 与 Producer Quiescence CPU 契约
 
-日期：2026-12-02。背景证据见
+日期：2026-12-03，Asia/Shanghai。背景证据见
 [UE owner 审计](carla-bridge-owner-audit-20261202.md)和
 [cache/callback 审计](carla-bridge-cache-audit-20261202.md)。
 
@@ -35,6 +35,28 @@ active tokens 归零，随后要求 worker `join()`，最后才能允许 owner d
 或只等待 `vkDeviceWaitIdle`。模型中的 `poisoned` 状态禁止新 driver call；
 已在 poison 前完成 irrevocable dispatch decision 的 in-flight operation 继续
 完成并传播真实结果。
+
+### 首次访问与关闭竞争
+
+token 取得、首次 owner access 许可、backend dispatch 是三个不同决定点。
+首次访问许可必须在与 `begin_shutdown()` 关闭准入相同的 gate mutex 下
+原子检查和记录，不能先读 raw owner 再检查状态：
+
+- token 已取得，但 shutdown 先将 gate 变为 `Closing`：首次访问许可拒绝，
+  调用以明确的模型 cancellation/decline 结束，释放 token；owner access、
+  backend、fallback 和结果发布均不发生，不编造 backend result。
+- 首次访问许可先完成：该外层操作可在 `Closing` 期间继续完成已保护的
+  访问、dispatch 或原路径 fallback、consume 和 publication。原 token
+  持续有效，shutdown 必须等它释放，不能把“禁止新准入”解释为 owner 已销毁。
+- `close_producer()` 只阻止该 producer 后续 `enter()`；在 gate 仍开放时，
+  已取得的 token 仍可申请首次访问许可。它不同于全服务 shutdown。
+- `poison` 独立禁止新的 backend dispatch 决定，即使外层访问许可已取得，
+  也不能绕过 poison 再 fallback。只有 backend commit 已先于 poison 的
+  调用才能继续传播实际 backend result/handle。
+
+首次访问许可的检查和记录结束后释放 gate mutex，不持锁执行资源访问、
+backend 或等待。模型使用 event/latch 固定上述两种竞争顺序，并另外验证
+producer close 的区别；补充负测不改变下表 10 个场景的字段或计数。
 
 ## 固定场景
 
@@ -78,8 +100,9 @@ event/latch，不用 sleep 或随机重试。成功 JSON 必须恰为：
 
 ## 必须覆盖的负测
 
-- enter 之后、首个 owner access 之前 shutdown：调用必须能完成明确的
-  `Declined`/engine cancellation disposition，不能使用已关闭的 owner。
+- enter 之后、首次 owner access 许可之前 shutdown 先获 gate：
+  模型明确 cancellation/decline，禁止资源访问和 fallback；相反顺序则
+  验证已有访问许可的操作在 `Closing` 期间排空并保持 token。
 - token 已取得但 producer 被关闭：已有调用可完成，新调用必须拒绝。
 - direct destroy 在 `PrepareForDestroy` 未调用时仍能关闭同一服务，不能双 join。
 - shutdown 不能持有 worker/callback 需要的锁；不会用 `wait_idle` 冒充 admission。

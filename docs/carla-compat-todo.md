@@ -469,8 +469,19 @@ direct destroy、generation 和 poison 的边界。
 
 | 待办 | 状态 | 验收 |
 | --- | --- | --- |
-| 固定 10 场景模型 | PLANNED | deterministic latch，无 sleep，计数和 JSON 固定 |
-| active token 覆盖 fallback/consume/publication | PLANNED | 资源在 token 释放前不销毁 |
-| direct destroy 与正常 shutdown 共用 gate | PLANNED | 幂等 close、无双 join、无 wait-idle 冒充 |
-| producer close/generation/poison 失败语义 | PLANNED | 新调用拒绝，in-flight 真实结果保留 |
+| 固定 10 场景模型 | IN_PROGRESS | deterministic latch，无 sleep，计数和 JSON 固定 |
+| active token 覆盖 fallback/consume/publication | IN_PROGRESS | 资源在 token 释放前不销毁 |
+| direct destroy 与正常 shutdown 共用 gate | IN_PROGRESS | 幂等 close、无双 join、无 wait-idle 冒充 |
+| producer close/generation/poison 失败语义 | IN_PROGRESS | 新调用拒绝，in-flight 真实结果保留 |
 | 独立审查、回归、记录、推送 | PENDING | 仍不修改 UE，不解锁 GPU bridge |
+
+2026-12-03（Asia/Shanghai）按用户要求继续。计划提交 `a90219f` 后，
+实现 agent `ctx_f6defd6b6847` 和契约审查 agent `ctx_0963e028b81f` 均已
+启动。当前为模型开发和契约审查，不是实际 UE 接入或模型验收完成。
+
+首次契约审查提出 enter 后与 shutdown 竞争的语义问题。已补充固定决定点：
+token 取得不等于允许首次资源访问，首次访问许可与 shutdown 在同一 gate
+mutex 下决定；shutdown 先赢则无资源访问/无 fallback 地取消并释放 token，
+访问许可先赢则已有操作保持 token 在 Closing 期间排空。producer close
+不撤销已有 token；poison 另外禁止新的 backend dispatch 决定。
+实现 agent 已收到补测要求，固定 10 场景的字段和计数保持不变。
