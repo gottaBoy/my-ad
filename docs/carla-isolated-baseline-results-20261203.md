@@ -591,3 +591,17 @@ call/returned/信号顺序与回溯共同建立了本次 `.NET --version` 的直
 该结论只针对诊断中的启动失败。首次未追踪 UBT 的具体 syscall、
 后续编译是否通过、源码到 binary 的完整关联以及驱动/UE/CARLA/GPU
 runtime 均未因本次诊断自动通过。
+
+## 固定启动处理组开始实现
+
+资源策略评估已完成，具体实施边界见
+[文件长度启动对照计划](carla-dotnet-fsize-treatment-plan.md)。
+选择在现有四个诊断文件内增加固定 `startup-fsize-2tib` profile，
+默认仍是 8 GiB control、只打印计划。新 profile 仅运行同一
+`dotnet --version`，明确记录 2 TiB fsize 软/硬上限；不运行 GDB/UBT。
+
+其他隔离、内存、CPU、tmpfs、截止时间和捕获流预算不变；增加有界宿主
+监控，即使进程不输出也核对直接文件、分配量、磁盘余量和实际采样间隔。
+普通文件 8 GiB、attempt/观察磁盘变化 64 MiB 属于采样停止/验收阈值，
+不标为内核硬限额；共享磁盘归因、未链接文件和停止超出的局限写入计划。
+当前开始实现与临时测试，实际限额仍未改变，处理组尚未执行。
