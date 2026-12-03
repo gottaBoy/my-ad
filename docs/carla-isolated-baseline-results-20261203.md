@@ -167,3 +167,16 @@ artifacts/carla-isolated-baseline/baseline-20261203T181701Z-9444b350a2e545d7aa68
 456659 字节，可用空间 1263828480000 字节。这些是当时的进度，
 不是最终副本大小或全量验证成功声明。stdout 最终回执需等命令退出才完整；
 尚未启动 Docker、编译或 runtime/GPU。
+
+18:22:52 UTC 的后续回报：同一复制命令仍运行，manifest 增至
+14685937 字节，最后完整条目仍在 CARLA asset 输入中；可用空间为
+1220926107648 字节，余量检查持续有效，没有终止错误或重试。
+这些观察仅来自新 run 的有界文件尾及磁盘元数据，没有重复扫描原树。
+
+runner 原 reviewer 用八项定向 fixture 确认祖先身份/目录 fd 写入 P1
+已解决，包括末级 inode 保留时拒绝父目录替换、失败回执留在原 attempt、
+不写入替换目录，以及 Docker client config fd 继承。另发现一项 P2：
+`os.walk(followlinks=False)` 在分类时仍会调用跟随目标的
+`DirEntry.is_dir`，发生在 image alias 被过滤前。原作者需改为不跟随
+链接的有界条目遍历，并增加拦截 DirEntry 目标查询的回归；实际构建继续
+等待这项小修复及准备成功回执。
