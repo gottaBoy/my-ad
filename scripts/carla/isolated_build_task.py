@@ -293,40 +293,77 @@ def selected_evidence(root: str, relative: str) -> bool:
 
 def evidence_paths(roots: dict[str, Path]):
     count, deadline = 0, time.monotonic() + SCAN_SECONDS
+    cache_links = {
+        f"{PROJECT}/Plugins/Carla/{name}.def": roots["cmake_cache"] / "Unreal" / f"{name}.def"
+        for name in DEFINITIONS
+    }
     for root, directories in EVIDENCE_DIRS.items():
         seen = set()
         fixed = [BINARY, RECEIPT] if root == "carla" else list(CACHE_LIBRARIES) \
             if root == "cmake_cache" else []
         for relative in fixed:
             path = roots[root] / relative
-            if path.exists():
-                seen.add(relative)
-                yield root, relative
-        for relative in directories:
-            base = roots[root] / relative
-            if not base.exists():
+            if time.monotonic() > deadline:
+                raise ValueError("evidence enumeration time bound exceeded")
+            try:
+                with directory_fd(path.parent) as parent:
+                    metadata = os.stat(path.name, dir_fd=parent, follow_symlinks=False)
+            except FileNotFoundError:
                 continue
-            with directory_fd(base):
-                pass
-            for current, dirs, files in os.walk(base, followlinks=False):
-                for name in dirs:
-                    if (Path(current) / name).is_symlink():
-                        raise ValueError("symlink directory in selected evidence")
-                for name in sorted(files):
-                    count += 1
-                    if count > MAX_ENTRIES or time.monotonic() > deadline:
-                        raise ValueError("evidence enumeration bound exceeded")
-                    path = Path(current) / name
-                    key = path.relative_to(roots[root]).as_posix()
-                    if key in seen or not selected_evidence(root, key):
+            if not stat.S_ISREG(metadata.st_mode):
+                raise ValueError("fixed evidence is not a regular file")
+            seen.add(relative)
+            yield root, relative
+        for relative in directories:
+            pending = [(relative, None)]
+            while pending:
+                current, expected = pending.pop()
+                if time.monotonic() > deadline:
+                    raise ValueError("evidence enumeration time bound exceeded")
+                with ExitStack() as stack:
+                    try:
+                        parent = stack.enter_context(directory_fd(roots[root] / current))
+                    except FileNotFoundError:
+                        if expected is not None:
+                            raise
                         continue
-                    # Selected plugin .def links are represented by the cache files.
-                    if root == "carla" and key in {
-                        f"{PROJECT}/Plugins/Carla/{name}.def" for name in DEFINITIONS
-                    } and path.is_symlink():
-                        continue
-                    seen.add(key)
-                    yield root, key
+                    metadata = os.fstat(parent)
+                    if expected is not None and expected != (metadata.st_dev, metadata.st_ino):
+                        raise ValueError("evidence directory changed during traversal")
+                    entries = []
+                    with os.scandir(parent) as iterator:
+                        for entry in iterator:
+                            count += 1
+                            if count > MAX_ENTRIES or time.monotonic() > deadline:
+                                raise ValueError("evidence enumeration bound exceeded")
+                            entries.append(entry)
+                    children = []
+                    for entry in sorted(entries, key=lambda item: item.name):
+                        if time.monotonic() > deadline:
+                            raise ValueError("evidence enumeration time bound exceeded")
+                        key = f"{current}/{entry.name}"
+                        # Identify exact aliases before any directory/file classification.
+                        image_target = IMAGE_TOOL_LINKS.get(key) if root == "ue" else None
+                        metadata = entry.stat(follow_symlinks=False)
+                        if image_target is not None:
+                            if not stat.S_ISLNK(metadata.st_mode) \
+                                    or os.readlink(entry.name, dir_fd=parent) != image_target:
+                                raise ValueError("image tool evidence link differs from exact allowlist")
+                            continue
+                        if stat.S_ISDIR(metadata.st_mode):
+                            children.append((key, (metadata.st_dev, metadata.st_ino)))
+                        elif stat.S_ISLNK(metadata.st_mode):
+                            if root != "carla" or key not in cache_links \
+                                    or os.readlink(entry.name, dir_fd=parent) != os.path.relpath(
+                                        cache_links[key], (roots[root] / key).parent
+                                    ):
+                                raise ValueError("unexpected symlink in selected evidence")
+                        elif not stat.S_ISREG(metadata.st_mode):
+                            raise ValueError("special file in selected evidence")
+                        elif key not in seen and selected_evidence(root, key):
+                            seen.add(key)
+                            yield root, key
+                    pending.extend(reversed(children))
 
 
 def inventory(roots: dict[str, Path], destination: Path) -> dict:

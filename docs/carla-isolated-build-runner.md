@@ -108,6 +108,13 @@ artifact inventory. The two fixed image libc++/libc++abi static archives
 are hashed separately as selected link inputs. Missing or non-executable tools fail without execution,
 installation, or network repair.
 
+Evidence traversal uses directory FDs, bounded `scandir`, and no-follow
+entry metadata. It recognizes exact image aliases before classification
+and checks only their own symlink type/text; it never follows their targets
+through `DirEntry.is_dir` or `stat`. Recognized generated `.def` cache links
+remain represented by the cache files; other symlinks and special entries
+fail closed.
+
 ## Limits And Reports
 
 CPU quota and build parallelism are both 2. Memory and memory-plus-swap are
@@ -126,7 +133,7 @@ UBT runs and checks reserve before staging.
 
 Sealing accepts preparation's canonical streamed manifest/identity receipts
 up to 1 GiB each and 2,000,000 preparation entries. The separate selected
-build evidence enumeration/hashing is bounded to 500,000 files, 600 GiB logical
+build evidence enumeration/hashing is bounded to 500,000 traversed entries, 600 GiB logical
 bytes, 256 MiB per JSONL inventory, 64 KiB per inventory line, and 30 minutes
 per inventory/hash pass; each file also has an 8 GiB limit. These additional
 bounds may reject a preparation that exceeds the runner's evidence budget.
@@ -214,10 +221,12 @@ the real source trees, start a container, or invoke UBT/a compiler/runtime.
 Injected Docker fixture factories receive `(attempt_path, AttemptDirectory)`;
 the second argument supplies the pinned directory used by the real client.
 
-On 2026-12-03, all 44 runner tests passed, including exact UBT alias
+On 2026-12-03, all 49 runner tests passed, including exact UBT alias
 target/basename rejection, host no-follow inventory checks, preserved-leaf
 ancestor replacement, attempt creation/write races, failure-report retention,
-and Docker client config FD inheritance. The initial
+Docker client config FD inheritance, and five focused no-follow evidence
+tests that trap `DirEntry` target classification and preserve ordinary
+selection, missing-evidence checks, and traversal limits. The initial
 32-test delivery also passed integration with preparation
 `89daca86196d55df90f5d3e26858e8541263b910` using its real small-copy fixture,
 both real read-only validators, FakeDocker compilation, and host output

@@ -8,6 +8,7 @@ import io
 import json
 import os
 from pathlib import Path
+import stat
 import subprocess
 import sys
 import tempfile
@@ -117,11 +118,19 @@ class Fixture:
             put(self.roots["cmake_cache"] / name)
         manifest = []
         for root, directory in self.roots.items():
-            for current, dirs, files in os.walk(directory):
-                for name in sorted(files):
-                    path = Path(current) / name
+            pending = [directory]
+            while pending:
+                current = pending.pop()
+                with os.scandir(current) as iterator:
+                    entries = sorted(iterator, key=lambda item: item.name)
+                for entry in entries:
+                    path = current / entry.name
+                    metadata = entry.stat(follow_symlinks=False)
+                    if stat.S_ISDIR(metadata.st_mode):
+                        pending.append(path)
+                        continue
                     row = {"root": root, "path": path.relative_to(directory).as_posix()}
-                    if path.is_symlink():
+                    if stat.S_ISLNK(metadata.st_mode):
                         scope = "image" if root == "ue" and row["path"] in task.IMAGE_TOOL_LINKS \
                             else "snapshot"
                         row.update(type="symlink", target=os.readlink(path), target_scope=scope)
@@ -858,6 +867,106 @@ class IsolatedBuildTests(unittest.TestCase):
         for relative in task.IMAGE_TOOL_LINKS:
             self.assertNotIn(("ue", relative), selected)
             self.assertNotIn(("ue", relative), retained)
+
+    def test_evidence_scan_direntries_never_follow_image_targets(self):
+        aliases = {self.fixture.roots["ue"] / relative for relative in task.IMAGE_TOOL_LINKS}
+        original_scandir = os.scandir
+        checked = set()
+        testcase = self
+        class Entry:
+            def __init__(self, entry, directory):
+                self.entry, self.full = entry, directory / entry.name
+            def __getattr__(self, name):
+                return getattr(self.entry, name)
+            def check(self, follow_symlinks):
+                if self.full in aliases:
+                    testcase.assertFalse(follow_symlinks, "image alias target classification attempted")
+                    checked.add(self.full)
+            def is_dir(self, *, follow_symlinks=True):
+                self.check(follow_symlinks)
+                return self.entry.is_dir(follow_symlinks=follow_symlinks)
+            def is_file(self, *, follow_symlinks=True):
+                self.check(follow_symlinks)
+                return self.entry.is_file(follow_symlinks=follow_symlinks)
+            def stat(self, *, follow_symlinks=True):
+                self.check(follow_symlinks)
+                return self.entry.stat(follow_symlinks=follow_symlinks)
+        class Scan:
+            def __init__(self, path="."):
+                self.directory = Path(os.readlink(f"/proc/self/fd/{path}")) \
+                    if isinstance(path, int) else Path(path)
+                self.iterator = original_scandir(path)
+            def __enter__(self):
+                self.iterator.__enter__()
+                return self
+            def __exit__(self, *args):
+                return self.iterator.__exit__(*args)
+            def __iter__(self):
+                return self
+            def __next__(self):
+                return Entry(next(self.iterator), self.directory)
+        with mock.patch.object(task.os, "scandir", Scan):
+            result = self.run_fixture()
+        self.assertEqual(checked, aliases)
+        self.assertEqual(result["status"], "BUILD_OUTPUT_PARTIAL", result.get("errors"))
+        output = Path(result["attempt_dir"]) / "output"
+        before = launcher.read_inventory(output / "artifacts-before.jsonl")
+        after = launcher.read_inventory(output / "artifacts-after.jsonl")
+        old_object = f"{task.TARGET_INTERMEDIATE}/arm64/CarlaUnreal/Development/Old.o"
+        self.assertIn(("carla", old_object), before)
+        self.assertIn(("ue", f"{task.SDK_BIN}/clang++"), after)
+        self.assertIn(("cmake_cache", "Unreal/Includes.def"), after)
+        self.assertNotIn(("carla", f"{task.PROJECT}/Plugins/Carla/Includes.def"), after)
+        self.assertNotEqual(before[("carla", task.BINARY)], after[("carla", task.BINARY)])
+        self.assertIn(("carla", f"{task.TARGET_INTERMEDIATE}/new.o"), after)
+
+    def test_evidence_scan_rejects_unknown_symlinks_and_special_files(self):
+        unknown = self.fixture.roots["ue"] / task.UBT
+        unknown = unknown.parent / "unapproved"
+        for target in (self.fixture.roots["cmake_cache"] / "Unreal",
+                       Path("/usr/bin/llvm-ar-18")):
+            with self.subTest(target=target):
+                unknown.symlink_to(target)
+                with self.assertRaisesRegex(ValueError, "unexpected symlink"):
+                    list(task.evidence_paths(self.fixture.roots))
+                unknown.unlink()
+        os.mkfifo(unknown)
+        with self.assertRaisesRegex(ValueError, "special file"):
+            list(task.evidence_paths(self.fixture.roots))
+
+    def test_evidence_scan_rejects_malformed_exact_image_aliases(self):
+        relatives = [f"{task.SDK_BIN}/llvm-ar", *task.UBT_IMAGE_ALIASES]
+        for relative in relatives:
+            link = self.fixture.roots["ue"] / relative
+            target = task.IMAGE_TOOL_LINKS[relative]
+            with self.subTest(relative=relative):
+                link.unlink()
+                put(link, b"not a symlink")
+                with self.assertRaisesRegex(ValueError, "image tool evidence link"):
+                    list(task.evidence_paths(self.fixture.roots))
+                link.unlink()
+                link.symlink_to(target + "-wrong")
+                with self.assertRaisesRegex(ValueError, "image tool evidence link"):
+                    list(task.evidence_paths(self.fixture.roots))
+                link.unlink()
+                link.symlink_to(target)
+
+    def test_missing_ordinary_evidence_still_fails_sealed_manifest_check(self):
+        path = self.fixture.roots["carla"] / task.TARGET_INTERMEDIATE \
+            / "arm64/CarlaUnreal/Development/Old.o"
+        path.unlink()
+        result = self.run_fixture(mode="noop")
+        self.assertEqual(result["status"], "ISOLATED_BUILD_FAILED")
+        self.assertIn("pre-build inventory differs", result["errors"][0]["error"])
+        self.assertTrue(result["cleaned"])
+
+    def test_evidence_scan_retains_count_and_time_bounds(self):
+        with mock.patch.object(task, "MAX_ENTRIES", 1), \
+                self.assertRaisesRegex(ValueError, "enumeration bound exceeded"):
+            list(task.evidence_paths(self.fixture.roots))
+        with mock.patch.object(task, "SCAN_SECONDS", 0), \
+                self.assertRaisesRegex(ValueError, "enumeration time bound exceeded"):
+            list(task.evidence_paths(self.fixture.roots))
 
     def test_host_rejects_forged_ubt_alias_target_and_writable_resolution(self):
         alias = "ubt_llvm-ar"
