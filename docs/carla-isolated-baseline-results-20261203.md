@@ -93,3 +93,10 @@ python3 -B -m unittest -v tests.test_carla_isolated_preparation tests.test_carla
 清空继承环境、禁用 system/global 配置，仅读取两个实际原仓库当前有效的
 filter clean/process 配置键；均无匹配。这个检查不是历史保全证明，
 更不能代替修复和回归测试。实际大目录复制、Docker 和编译仍未执行。
+
+runner 独立审查还复现一项 P1：`BindPins` 仅比较末级目录 inode，
+父目录换成新的普通目录、再移回同一末级目录时仍接受。保留打开的
+父目录 fd 并不等于后续操作确实验证了父目录身份。构建入口作者需逐级
+固定并核对祖先目录，同时保护 attempt 创建、日志及结果写入，包括失败
+分支，防止写入被替换的目录；增加“父目录替换但末级 inode 不变”的回归。
+复现同样仅使用临时目录，没有启动 Docker。修复与独立复核完成前不执行构建。
