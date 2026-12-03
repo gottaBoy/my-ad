@@ -29,7 +29,7 @@
 | bridge CPU mock 实现 | CPU_MOCK_PASS | 已实现并完成 17 场景与补充测试；真实 UE/Vulkan bridge 未实现，不代表驱动修复 |
 | GPU 受控 A/B/A 复测 S5 | PAUSED | 另行安排可中断设备/维护窗口；保留真实 UE 退出、device loss 和宿主 Xid |
 | CARLA 完整产品验收 S6 | NOT_ACCEPTED | world、同步 tick、RGB/LiDAR、帧对齐、持续运行、正常退出分别通过 |
-| 上一阶段推送已验证提交 | PUSHED | 已推送至 `a93d818`，包含历史 CPU、pool、bridge CPU mock、源码审计和 owner 模型；本轮 callback 分析见末节 |
+| 上一阶段推送已验证提交 | PUSHED | 已推送至 `0109059`，包含历史 CPU、pool、bridge CPU mock、源码审计、owner 和 callback 模型；本轮 target 审计见末节 |
 
 ## 下一阶段：历史镜像 CPU 对照
 
@@ -602,13 +602,66 @@ callback 传递等待和真实失败语义五项证据；不再用增加假设�
 
 | 待办 | 状态 | 可确认的结果 |
 | --- | --- | --- |
-| 历史诊断 binary 与 `.target` 身份 | PLANNED | 字节 hash/ELF/receipt 字段分开，核对历史 c9def 声明 |
-| CarlaUnreal Game 编译上下文 | PLANNED | 固定 response/definitions 的明确宏、条件和缺失关联 |
-| 双报告关联与独立审查 | PENDING | 不用相同 HEAD、mtime 或目录名冒充同次构建 |
-| 记录、输入复核、提交推送 | PENDING | UNKNOWN 如实保留，不运行或修改 UE |
+| 历史诊断 binary 与 `.target` 身份 | REVIEWED | `d877ac8`：独立复核 7 输入与 ELF 通过，hash 匹配历史声明，receipt/build 关联仍 UNKNOWN |
+| CarlaUnreal Game 编译上下文 | REVIEWED | `e9757dd`：24 输入及明确宏/条件/link/UBT 日志已独立复核，profile 绑定 UNKNOWN |
+| 双报告关联与独立审查 | DONE | 两报告审查无待修正问题；不用 HEAD、mtime、目录名冒充同次构建 |
+| 记录与输入复核 | DONE | JSON/中文报告、42 项定向留痕测试和结果记录完成，本阶段按授权统一提交推送 |
 
 已从历史 REA command 定位原诊断 stage，发现同路径 `.target` 声称
 LinuxArm64 Development Game；也找到对应项目 VulkanRHI 的 response/
 definitions。初查旧 build manifest 主要记录源码/工具链，尚不能证明最终
 binary 与当前源码/宏完全绑定。本轮不调用旧 manifest capture/verify，
 不读取权限受限目录或执行其中命令，不启动 GPU。
+
+计划提交 `2052605` 后，binary agent `ctx_32746ea3ed3b` 和 compile agent
+`ctx_e05e93e4972c` 均已从 `main` 启动独立工作树。当时无本阶段身份匹配
+或 compile profile 已获证明的结论，交付后再交叉核对与独立审查。
+
+binary agent 交付 `1ea99fe`，主线以 `d877ac8` 合并，详见
+[诊断目标身份报告](carla-target-binary-audit-20261203.md)。
+7 份只读输入中的 executable 为 196052224 字节，完整 SHA256 与历史
+`c9defcb3...d99a3e8` 声明一致，ELF 为 AArch64、GNU build-id 为
+`3ef77b2f7641b244`。这是当前文件与历史声明的匹配，不是新的运行证据。
+同目录 `.target` 的 Version.BuildId 和旧 manifest 仍未与这些输出字节
+绑定，target compile profile/build gate 保持 `UNKNOWN`。报告进入独立
+语义/文件核对，当时 compile 审计仍在进行，没有启用 profile 或修改 UE。
+
+compile agent 随后交付 `2242401`，主线以 `e9757dd` 合并，见
+[Game 编译上下文报告](carla-target-compile-audit-20261203.md)。
+24 份输入共 969568 字节，保留 response、shared definitions、源码条件宏、
+link 输入、两份 target receipt 和有限 UBT 日志。当前 link 表含四个
+VulkanRHI unity object 与 Pipeline object，没有单列 Debug object；
+这不证明 Debug 未编入，也不证明保存的 Debug response 被实际使用。
+两 receipt 的 Version.BuildId 不同，compile/PCH/unity/link/stage-copy
+仍没有同次内容 hash 关联，target compile profile 维持 UNKNOWN。
+
+独立 reviewer 已完成 binary 审查：7 份输入、完整流式 hash、ELF notes、
+receipt/manifest 字段均匹配，没有待修正问题。compile 报告随后进入独立审查，
+没有追加 fake 模型或重跑历史构建，也不启用 profile。
+
+主工作区随后用既有只读 helper 复核 compile 报告全部 24 份文件，
+969568 字节、SHA256 和 recorded identities 均一致，最终路径复查通过。
+两报告共享的 diagnostic `.target` 路径/大小/hash 相同；原 owner/cache
+源码收据仍为 `SOURCE_AUDIT_VERIFIED`（27 文件/181 区间）。
+这是输入一致性和报告关联核对，不将 UNKNOWN 升为 compile-profile PASS。
+compile 独立审查 dispatch 为 `ctx_d32748a5d35f`，当时结果尚未返回。
+
+### 最终独立审查与交付
+
+compile reviewer 后续复核 24 份输入共 969568 字节，大小/hash/身份、
+明确宏及有限缺席项、PCH/平台路由未知、unity/link 关联限制和两个 receipt
+的 Version.BuildId 差异均与报告一致，未发现待修正问题。两个报告共
+30 个不同输入路径，只有诊断 `.target` 重合。
+
+主工作区定向执行 `tests.test_carla_build_manifest` 与
+`tests.test_carla_fork_provenance` 共 42 项，通过、无 skip；仅使用临时
+fixture，没有对历史 manifest capture/verify、编译、启动或修改 UE/stage。
+原 owner/cache 源码收据仍为 `SOURCE_AUDIT_VERIFIED`，27 文件/181 区间。
+本阶段只新增报告，不将上一阶段完整兼容/Waymax 数量写成本轮重跑。
+
+本轮结果、关键词、输入/输出绑定缺口和文件用途见
+[target profile 学习记录](carla-target-profile-results-20261203.md)。
+审计交付完成，target compile profile/build gate 仍 UNKNOWN。
+下一步仅优先找已保存的同次 action/PCH/unity/link/stage 关联；如果未保存，
+如实记录历史证据缺失，不能用未来新构建追认旧 binary 来源。
+真实 owner/producer/callback/failure 接入证据与 GPU/CARLA 验收仍开放。

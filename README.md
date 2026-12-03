@@ -76,6 +76,8 @@ docs/                      # 方案和验证文档
 另有[callback 等待图分析](docs/carla-callback-wait-results-20261203.md)，
 区分条件性等待环与未知路径；`make carla-callback-wait` 可重放，
 结果不会启用真实 bridge。
+已完成[诊断 binary 与编译配置核对](docs/carla-target-profile-results-20261203.md)：
+binary hash 匹配历史声明，现存编译上下文与该 binary 的同次构建关联仍未知。
 CARLA 历史构建和诊断仍保存在 [`docs/carla-dgx-audit.md`](docs/carla-dgx-audit.md)，
 不作为 Waymax 的前置条件。sensing、localization、perception、fusion、
 planning、control 的其它学习路线见
