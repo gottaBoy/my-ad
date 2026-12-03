@@ -740,3 +740,9 @@ HostConfig 结构对照只有预期 fsize 和新 attempt 的挂载来源路径�
 才运行，仍要求 `CARLA_PREPARATION_DIR`；原控制入口不变。
 接下来只安排一次固定新 profile 尝试，先重新执行 launcher 的完整输入
 验证与封存，不把联合测试或启动处理组当作 UBT 已通过。
+
+helper pin、Make 入口和契约补充已提交 `64e136a`。已派发实际第二次
+构建任务 `ctx_96dcecd70b1f`，使用同一独立准备副本和已审查新 profile，
+stdout 独立保存为 `artifacts/carla-isolated-baseline-20261203/build-execute-002.json`。
+任务先执行完整输入/封存校验；本节仅记录已派发，不声称容器或 UBT 已启动。
+不覆盖首次失败，不运行生成的 CARLA target 或 GPU/runtime。

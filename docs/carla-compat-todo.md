@@ -675,7 +675,7 @@ fixture，没有对历史 manifest capture/verify、编译、启动或修改 UE/
 | --- | --- | --- |
 | 隔离副本、选定输入和资源预检 | PREPARED | 真实退出 0，589837 条目，独立副本/原始输入全量验证通过，保留非原子限制 |
 | 无 GPU 的固定 UBT 构建入口 | BUILD_FAILED | 真实 UBT=-25/SIGXFSZ，无动作/新输出；原始输入保全与自身容器清理通过 |
-| 隔离 UBT 的显式兼容进程限额 | READY_FOR_ATTEMPT | `5342f3a`已合入，180项联合测试及独立复核通过，诊断精确helper pin已更新，待单次实际尝试 |
+| 隔离 UBT 的显式兼容进程限额 | BUILD_002_DISPATCHED | 180项联合测试及独立复核通过，精确helper pin已更新；第二次实际尝试已派发，先完整输入校验 |
 | 本轮 compile/link/output 关联记录 | RECORDED_FAILURE | 实际失败/前后选定输入摘要已留存；源码关联仍 UNKNOWN |
 | 独立审查与实际准备/构建尝试 | ATTEMPT_RECORDED | 准备成功、首次构建失败已核对；下一步定位启动 SIGXFSZ |
 | 固定 `.NET` 启动诊断与信号错误记录 | TREATMENT_VERIFIED | 固定2TiB version实际通过且独立控制/处理组/空间复核通过；只移除该版本命令启动障碍，UBT待验证 |
