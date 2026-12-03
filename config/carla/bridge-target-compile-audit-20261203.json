@@ -1,0 +1,157 @@
+{
+  "schema_version": 1,
+  "audit": "carla-target-compile-context-20261203",
+  "observed_at": "2026-12-03T23:34:33+08:00",
+  "mode": "READ_ONLY/STATIC",
+  "result": "CONTEXT_OBSERVED",
+  "target_compile_profile": "UNKNOWN",
+  "target_binary_binding": "UNKNOWN",
+  "placement": "this machine (local), user-named local DGX Spark workspace",
+  "original_root": "/home/my/workspace/autodrive/my-ad",
+  "plan": "docs/carla-target-profile-plan-20261203.md",
+  "scope": {
+    "profile_enabled": false,
+    "engine_integration": false,
+    "gpu_runtime_tested": false,
+    "carla_runtime_accepted": false,
+    "fault_reproduced": false
+  },
+  "historical_binary_claim": {
+    "path": "artifacts/carla/cooked-client-diagnostic-20261007T1400/CarlaUnreal/Binaries/LinuxArm64/CarlaUnreal",
+    "sha256": "c9defcb3ee951ef3e7da09230f030921f8c1cfc99cea0a073633b9c72d99a3e8",
+    "status": "PLAN_CLAIM_NOT_BINARY_VERIFIED_BY_THIS_AUDIT",
+    "compile_context_bound": false
+  },
+  "read_policy": {
+    "selected_file_limit": 24,
+    "selected_files_read": 24,
+    "per_file_byte_limit": 2097152,
+    "hash": "SHA256 of all bytes read",
+    "identity_fields": ["dev", "ino", "mode", "size_bytes", "mtime_ns", "ctime_ns"],
+    "method": "Each selected path component below original_root was lstat-checked against symlinks; leaf was a regular file <=2 MiB, opened O_RDONLY|O_NOFOLLOW; path lstat before, fd fstat before/after and path lstat after matched identity; observed byte length matched size; no selected content was executed.",
+    "identity_record": "One common identity per file below; read_consistent means all four observations matched it. Nanoseconds and identity numbers are decimal strings.",
+    "snapshot_limit": "Per-file read consistency and later hash recheck do not establish one historical build input snapshot.",
+    "allowed_prefix_mapping": {
+      "/workspace/carla": "third_party/carla",
+      "/workspace/unreal-engine": "third_party/unreal-engine"
+    },
+    "other_paths": "Stored as text only; no /artifacts, sysroot, toolchain, system include or arbitrary external path followed.",
+    "compiler_preprocessor_build_invocations": 0,
+    "binary_or_pch_content_reads": 0
+  },
+  "files": [
+    {"id":"F01","path":"third_party/carla/Unreal/CarlaUnreal/Intermediate/Build/LinuxArm64/arm64/CarlaUnreal/Development/VulkanRHI/VulkanPipeline.cpp.o.rsp","size_bytes":2560,"sha256":"3d3b19d8b9c499668b9a2a1cf79dee22dabfe88cf91b9c7b88b8ccfdbb981872","dev":"66306","ino":"13393399","mode":"33188","mtime_ns":"1790270360290976513","ctime_ns":"1790270360290976513","read_consistent":true},
+    {"id":"F02","path":"third_party/carla/Unreal/CarlaUnreal/Intermediate/Build/LinuxArm64/arm64/CarlaUnreal/Development/VulkanRHI/VulkanDebug.cpp.o.rsp","size_bytes":2551,"sha256":"3fe65f5e0dd677abb929eac499ebb5c4ad65c7779de94bf08e73d7dd8ba194ad","dev":"66306","ino":"13393186","mode":"33188","mtime_ns":"1790856695251093565","ctime_ns":"1790856695251093565","read_consistent":true},
+    {"id":"F03","path":"third_party/carla/Unreal/CarlaUnreal/Intermediate/Build/LinuxArm64/arm64/CarlaUnreal/Development/VulkanRHI/VulkanRHI.Shared.rsp","size_bytes":12912,"sha256":"a3cc21581a406a1986f9829456d810f1e6414e763c76a39cd643aaa6986af9a8","dev":"66306","ino":"13391233","mode":"33188","mtime_ns":"1790149279811110655","ctime_ns":"1790149279811110655","read_consistent":true},
+    {"id":"F04","path":"third_party/carla/Unreal/CarlaUnreal/Intermediate/Build/LinuxArm64/arm64/CarlaUnreal/Development/VulkanRHI/Definitions.VulkanRHI.h","size_bytes":950,"sha256":"b59b3ca0524b27c3dc74f8ce94aedb10945a6ca597d6c9d0b40173d0a0d90071","dev":"66306","ino":"13391232","mode":"33188","mtime_ns":"1789364434022749368","ctime_ns":"1789364434022749368","read_consistent":true},
+    {"id":"F05","path":"third_party/carla/Unreal/CarlaUnreal/Intermediate/Build/LinuxArm64/arm64/CarlaUnreal/Development/Engine/SharedDefinitions.Engine.Cpp20.h","size_bytes":5255,"sha256":"e62a3c74b40bd4621d1c8c4931ae95b2782e25a52fdc78b5038771b6fa981ed7","dev":"66306","ino":"12598987","mode":"33188","mtime_ns":"1789305519537071861","ctime_ns":"1789305519537071861","read_consistent":true},
+    {"id":"F06","path":"third_party/unreal-engine/Engine/Source/Runtime/VulkanRHI/Public/VulkanConfiguration.h","size_bytes":8099,"sha256":"6d689ab03baf5fff1145b8ddc76df2d20b192747398c5b2c2bf86c222878dacb","dev":"66306","ino":"8393805","mode":"33204","mtime_ns":"1789280036213972318","ctime_ns":"1789280036213972318","read_consistent":true},
+    {"id":"F07","path":"third_party/unreal-engine/Engine/Source/Runtime/VulkanRHI/Private/Linux/VulkanLinuxPlatform.h","size_bytes":2111,"sha256":"afc095f49fa42deecf4b104bb015017f710452f52e42c09028644e9864dd0a03","dev":"66306","ino":"8393735","mode":"33204","mtime_ns":"1789280036209637749","ctime_ns":"1789280036209637749","read_consistent":true},
+    {"id":"F08","path":"third_party/unreal-engine/Engine/Source/Runtime/Core/Public/Linux/LinuxPlatform.h","size_bytes":378,"sha256":"ef1bb755e711429467b64549c649f9c5d1898ed7cd43574953734c4457fb75ee","dev":"66306","ino":"8149461","mode":"33204","mtime_ns":"1789280035698306515","ctime_ns":"1789280035698306515","read_consistent":true},
+    {"id":"F09","path":"third_party/unreal-engine/Engine/Source/Runtime/Core/Public/Misc/Build.h","size_bytes":17518,"sha256":"8002ea12094ab8ad8f61303e54a473e1cda68bad5ca741f4b2632c2e4e57ad4a","dev":"66306","ino":"8149659","mode":"33204","mtime_ns":"1789280035703967939","ctime_ns":"1789280035703967939","read_consistent":true},
+    {"id":"F10","path":"third_party/unreal-engine/Engine/Source/Runtime/Core/Public/HAL/LowLevelMemTracker.h","size_bytes":58970,"sha256":"5f4f722fd1b2add39d496fb84f378b7c3dda1d0704f07c061ac10e4563fbd18b","dev":"66306","ino":"8149303","mode":"33204","mtime_ns":"1789280035694456173","ctime_ns":"1789280035694456173","read_consistent":true},
+    {"id":"F11","path":"third_party/unreal-engine/Engine/Source/Runtime/VulkanRHI/Private/VulkanRHIPrivate.h","size_bytes":34302,"sha256":"cd7f03e743bb4d6f3143c5c3339f283b11f6fee2d31cbc0f476206dede2fc57b","dev":"66306","ino":"8393776","mode":"33204","mtime_ns":"1789280036211513264","ctime_ns":"1789280036211513264","read_consistent":true},
+    {"id":"F12","path":"third_party/unreal-engine/Engine/Source/Runtime/VulkanRHI/Private/VulkanMemory.h","size_bytes":33315,"sha256":"0fc0d42d7239f8fba732139b698d183c82a6f51cc72ab52b8e37b9d402ed238b","dev":"66306","ino":"8393764","mode":"33204","mtime_ns":"1789280036210513258","ctime_ns":"1789280036210513258","read_consistent":true},
+    {"id":"F13","path":"third_party/unreal-engine/Engine/Source/Runtime/VulkanRHI/Private/VulkanMemory.cpp","size_bytes":192128,"sha256":"bf985e30f46377d8693f49aabf1fe82ba6f95f24bcd4c5428e143f47fd7d93a9","dev":"66306","ino":"8393763","mode":"33204","mtime_ns":"1790606331298117983","ctime_ns":"1790606331298117983","read_consistent":true},
+    {"id":"F14","path":"third_party/unreal-engine/Engine/Source/Runtime/VulkanRHI/Private/VulkanDebug.cpp","size_bytes":169810,"sha256":"e3f74ff5c5d132e396b7ec822bea0482fe0bf00b8b657e9373c2fe0a378fd254","dev":"66306","ino":"8393749","mode":"33204","mtime_ns":"1790865697559125231","ctime_ns":"1790865697559125231","read_consistent":true},
+    {"id":"F15","path":"third_party/unreal-engine/Engine/Source/Runtime/VulkanRHI/Private/VulkanCommandWrappers.h","size_bytes":129658,"sha256":"f48aac5067168bc7ea6209535742fd0fec771d27aa92106414537e63bfee1bdf","dev":"66306","ino":"8393745","mode":"33204","mtime_ns":"1789280036209637749","ctime_ns":"1789280036209637749","read_consistent":true},
+    {"id":"F16","path":"third_party/carla/Unreal/CarlaUnreal/Intermediate/Build/LinuxArm64/arm64/CarlaUnreal/Development/CarlaUnreal.rsp","size_bytes":68515,"sha256":"f47dc283f73199b3d1b10114f68b848a682b9dfde1e475d95da591701be78cbf","dev":"66306","ino":"12585150","mode":"33188","mtime_ns":"1791381209986741270","ctime_ns":"1791381209986741270","read_consistent":true},
+    {"id":"F17","path":"third_party/carla/Unreal/CarlaUnreal/Binaries/LinuxArm64/CarlaUnreal.target","size_bytes":75607,"sha256":"486ef4d9aa96006f996756b057c20bde53862e02413800b8d256ebfdd5283c50","dev":"66306","ino":"13392678","mode":"33188","mtime_ns":"1791381330873508291","ctime_ns":"1791381330873508291","read_consistent":true},
+    {"id":"F18","path":"artifacts/carla/cooked-client-diagnostic-20261007T1400/CarlaUnreal/Binaries/LinuxArm64/CarlaUnreal.target","size_bytes":75607,"sha256":"d4112d74b2e42c474323afebb27b124e49f7b3cba12caf4752e03ff6b41e2576","dev":"66306","ino":"27680665","mode":"33188","mtime_ns":"1791002134187542138","ctime_ns":"1791381711660219513","read_consistent":true},
+    {"id":"F19","path":"third_party/unreal-engine/Engine/Source/Runtime/Core/Public/HAL/LowLevelMemTrackerDefines.h","size_bytes":940,"sha256":"4b86c45450ccf2435663d4c2cfb1df35eeb09d49d36bbb8f4cdf1d2584a221dd","dev":"66306","ino":"8149304","mode":"33204","mtime_ns":"1789280035694456173","ctime_ns":"1789280035694456173","read_consistent":true},
+    {"id":"F20","path":"third_party/unreal-engine/Engine/Source/Runtime/Core/Public/Unix/UnixPlatform.h","size_bytes":5646,"sha256":"f8648b8d0cf758b14edcf248a08f8c32ef28627f3c94763bfa9488c858f10a3a","dev":"66306","ino":"8150107","mode":"33204","mtime_ns":"1789280035715025025","ctime_ns":"1789280035715025025","read_consistent":true},
+    {"id":"F21","path":"third_party/unreal-engine/Engine/Source/Runtime/VulkanRHI/Private/VulkanPlatform.h","size_bytes":163,"sha256":"a8944ff0bd52c929460880f173ab383b2b96e62527bc908f04d46d54d670f90c","dev":"66306","ino":"8393771","mode":"33204","mtime_ns":"1789280036210513258","ctime_ns":"1789280036210513258","read_consistent":true},
+    {"id":"F22","path":"third_party/carla/Unreal/CarlaUnreal/Intermediate/Build/LinuxArm64/arm64/CarlaUnreal/Development/Engine/SharedPCH.Engine.Cpp20.h","size_bytes":413,"sha256":"0d93ed57824d1d604ab42a66f72f74e5f94ea7295f748fd9872deaa041f88d48","dev":"66306","ino":"12598988","mode":"33188","mtime_ns":"1789305519537111909","ctime_ns":"1789305519537111909","read_consistent":true},
+    {"id":"F23","path":"third_party/unreal-engine/Engine/Source/Runtime/VulkanRHI/Private/VulkanLayers.cpp","size_bytes":17460,"sha256":"de4325dfe9b4836947e0b0c2a58b6da938e23b460d2666101eb1c59937a5a359","dev":"66306","ino":"8393761","mode":"33204","mtime_ns":"1789280036209637749","ctime_ns":"1789280036209637749","read_consistent":true},
+    {"id":"F24","path":"third_party/unreal-engine/Engine/Programs/UnrealBuildTool/Log.txt","size_bytes":54700,"sha256":"456803187b32b25935fa7c498f578907e910e63ea445711bb58d1f6a1f20fb92","dev":"66306","ino":"9843171","mode":"33188","mtime_ns":"1791381331097509712","ctime_ns":"1791381331097509712","read_consistent":true}
+  ],
+  "selected_explicit_facts": [
+    {
+      "kind": "EXPLICIT_ARGUMENT",
+      "sources": ["F01:47,52-53,68-76", "F02:47,52-53,68-76", "F03:183,188-189,204-205"],
+      "observed": {"target":"aarch64-unknown-linux-gnueabi","language_standard":"c++20 (F01/F02)","defines":{"PLATFORM_EXCEPTIONS_DISABLED":"1","USE_DEBUG_LOGGING":"0","USE_EVENT_LOGGING":"0"}},
+      "note": "USE_DEBUG_LOGGING is a distinct macro; its zero does not establish VULKAN_HAS_DEBUGGING_ENABLED=0."
+    },
+    {
+      "kind": "EXPLICIT_REFERENCE",
+      "sources": ["F01:70-72", "F02:70-72", "F04:3", "F22:1-3"],
+      "observed": "Both object responses reference F03, then the Engine SharedPCH.Engine.Cpp20.h.gch, then F04; F04 includes F05; the current text PCH wrapper F22 includes F05 and Runtime/Engine/Public/EngineSharedPCH.h.",
+      "note": "No UnrealEditor definitions substituted; gch and EngineSharedPCH.h contents not read."
+    },
+    {
+      "kind": "EXPLICIT_DEFINITION",
+      "sources": ["F05:3-4,21,46-47,59-60,65,69-72", "F04:13-15"],
+      "observed": {"IS_PROGRAM":"0","UE_GAME":"1","WITH_ENGINE":"1","WITH_EDITOR":"0","WITH_EDITORONLY_DATA":"0","UBT_COMPILED_PLATFORM":"LinuxArm64","UBT_COMPILED_TARGET":"Game","PLATFORM_LINUX":"1","OVERRIDE_PLATFORM_HEADER_NAME":"Linux","PLATFORM_LINUXARM64":"1","UE_BUILD_DEVELOPMENT":"1","UE_TARGET_NAME":"CarlaUnreal","UE_MODULE_NAME":"VulkanRHI"},
+      "note": "Values are declarations in current selected text, not preprocessor-effective or historical-binary values."
+    },
+    {
+      "kind": "ABSENT_FROM_SELECTED_EXPLICIT_INPUTS",
+      "sources": ["F01", "F02", "F03", "F04", "F05"],
+      "observed": ["UE_BUILD_SHIPPING", "UE_BUILD_DEBUG", "UE_BUILD_TEST", "PLATFORM_CPU_ARM_FAMILY", "ENABLE_LOW_LEVEL_MEM_TRACKER", "LLM_ENABLED_IN_CONFIG", "LLM_ENABLED_ON_PLATFORM", "PLATFORM_SUPPORTS_LLM", "PLATFORM_USES_FIXED_GMalloc_CLASS", "VULKAN_SHOULD_USE_LLM", "VULKAN_USE_LLM", "VULKAN_CUSTOM_MEMORY_MANAGER_ENABLED", "VULKAN_HAS_DEBUGGING_ENABLED", "VULKAN_SHOULD_DEBUG_IN_DEVELOPMENT", "VULKAN_VALIDATION_DEFAULT_VALUE", "VULKAN_ENABLE_DUMP_LAYER", "VULKAN_ENABLE_IMAGE_TRACKING_LAYER", "VULKAN_ENABLE_BUFFER_TRACKING_LAYER", "VULKAN_ENABLE_WRAP_LAYER", "VULKAN_SHOULD_USE_COMMANDWRAPPERS", "VULKAN_COMMANDWRAPPERS_ENABLE"],
+      "note": "No corresponding -D/-U or #define/#undef in these five files; absence here does not exclude PCH, compiler defaults or other includes."
+    }
+  ],
+  "conditional_interpretations": [
+    {"sources":["F09:10-21,42-45"],"kind":"SOURCE_CONDITIONAL","chain":"UE_BUILD_DEBUG/TEST/SHIPPING default to 0 under #ifndef; Build.h checks that the four build-config macros sum to 1.","interpretation":"Consistent with the explicit Development declaration only if no unseen override; Shipping=0 is not an observed explicit argument/definition.","effective_value":null},
+    {"sources":["F08:11","F20:13,37,100-103"],"kind":"SOURCE_CONDITIONAL","chain":"LinuxPlatform.h includes UnixPlatform.h; UnixPlatform.h includes ClangPlatform.h, declares PLATFORM_64BITS=1 and guards NEON settings with PLATFORM_LINUXARM64.","interpretation":"Supports the Linux/arm64 source interpretation; PLATFORM_CPU_ARM_FAMILY and full platform include routing remain unresolved.","effective_value":null},
+    {"sources":["F19:8,19-24","F10:5-21"],"kind":"SOURCE_CONDITIONAL","chain":"LLM_ENABLED_IN_CONFIG defaults under #ifndef to !UE_BUILD_SHIPPING && (!UE_BUILD_TEST || ALLOW_LOW_LEVEL_MEM_TRACKER_IN_TEST) && WITH_ENGINE; PLATFORM_SUPPORTS_LLM defaults to 1; LLM_ENABLED_ON_PLATFORM=(PLATFORM_SUPPORTS_LLM && !PLATFORM_USES_FIXED_GMalloc_CLASS); ENABLE_LOW_LEVEL_MEM_TRACKER=(LLM_ENABLED_IN_CONFIG && LLM_ENABLED_ON_PLATFORM).","interpretation":"LowLevelMemTracker.h rejects a separately defined ENABLE_LOW_LEVEL_MEM_TRACKER; fixed-GMalloc/platform/PCH state not closed, so no numeric effective LLM value claimed.","effective_value":null},
+    {"sources":["F06:68-85,255-258,279-286","F13:5165-5182,5191-5249"],"kind":"SOURCE_CONDITIONAL","chain":"SHOULD_USE_LLM defaults to 0; USE_LLM defaults to ENABLE_LOW_LEVEL_MEM_TRACKER && SHOULD_USE_LLM; CUSTOM_MEMORY_MANAGER_ENABLED defaults to USE_LLM, all under #ifndef. VULKAN_CPU_ALLOCATOR is GetMemoryAllocator(nullptr) when custom is enabled, otherwise nullptr; the enabled helper returns &GAllocationCallbacks for a null input.","interpretation":"An override-free default path gives a null allocation-callback pointer even if engine LLM is enabled; this is not the target binary profile. The enabled source branch registers Alloc/Realloc/Free and two notifications despite pUserData=nullptr.","effective_value":null},
+    {"sources":["F07:8-11","F06:22-40,42-62,80-85","F11:16-22","F21:5-7","F15:13-40"],"kind":"SOURCE_CONDITIONAL","chain":"Linux Vulkan header declares dynamic loading=1, dump layer=0, SHOULD_DEBUG_IN_DEVELOPMENT=1 and draw markers=(UE_BUILD_DEBUG || UE_BUILD_DEVELOPMENT). Configuration defaults HAS_DEBUGGING_ENABLED to !IS_PROGRAM && (UE_BUILD_DEBUG || (UE_BUILD_DEVELOPMENT && SHOULD_DEBUG_IN_DEVELOPMENT)); validation default to UE_BUILD_DEBUG ? 2 : 0; image/buffer tracking defaults to 0; tracking OR dump drives WRAP_LAYER, then SHOULD_USE_COMMANDWRAPPERS, then COMMANDWRAPPERS_ENABLE.","interpretation":"Given the intended Linux header and no overrides, Development Game can retain debugging/draw markers while validation defaults to 0 and wrappers default off. VulkanRHIPrivate.h places platform before configuration, but full COMPILED_PLATFORM_HEADER routing, PCH state and transitive overrides were not resolved.","effective_value":null},
+    {"sources":["F14:22,204-236","F23:22-33,281-292,310-334,387-449"],"kind":"SOURCE_CONDITIONAL","chain":"Debug source is guarded by HAS_DEBUGGING_ENABLED; SetupDebugLayerCallback selects the active debug-utils extension and function availability, sets pfnUserCallback=DebugUtilsCallback, and passes a null allocation-callback pointer to create/destroy messenger. Layers source supports external layers/extensions, command-line validation changes and debug-utils activation.","interpretation":"Null VULKAN_CPU_ALLOCATOR, null messenger allocator or zero-initialized callback user data do not mean debug callback free; actual compiled and runtime state is UNKNOWN.","effective_value":null}
+  ],
+  "build_binding_observations": {
+    "link_response": {
+      "source": "F16:235-239",
+      "vulkan_inputs": ["Module.VulkanRHI.1.cpp.o","Module.VulkanRHI.2.cpp.o","Module.VulkanRHI.3.cpp.o","Module.VulkanRHI.4.cpp.o","VulkanPipeline.cpp.o"],
+      "standalone_vulkan_debug_object_present": false,
+      "note": "Object/library input list; no -o/--output or build-id option observed. It neither proves final artifact bytes nor proves that either saved per-source response was used. Unity contents and object/PCH bytes not read."
+    },
+    "receipts": {
+      "sources": ["F17:2-9,20", "F18:2-9,20"],
+      "common_claims": {"TargetName":"CarlaUnreal","Platform":"LinuxArm64","Configuration":"Development","TargetType":"Game","Architecture":"arm64","Launch":"$(ProjectDir)/Binaries/LinuxArm64/CarlaUnreal"},
+      "current_receipt_build_id": "22a9736d-e5cc-45e8-9f38-7932143f32e1",
+      "diagnostic_stage_receipt_build_id": "e083e7c8-2d51-444c-ae39-b972655e30ca",
+      "json_structural_difference_pointers": ["/Version/BuildId"],
+      "note": "Different receipt bytes and BuildId; all other parsed fields equal. Both list CarlaUnreal as an Executable BuildProduct without executable digest. Receipt BuildId is not ELF GNU build-id."
+    },
+    "finite_existing_build_log": {
+      "source": "F24",
+      "started_at_claim": "2026-10-07T13:53:27Z (line 1)",
+      "target_claim": "CarlaUnreal LinuxArm64 Development, -game (line 28)",
+      "compiler_claim": "Ubuntu clang 18.1.8, v23 SDK clang++ path (line 82); recorded text only",
+      "observed_actions": ["unity sources updated (272-276)","link response updated (397-399)","VulkanPipeline excluded from unity (434)","Compile four VulkanRHI unity objects and VulkanPipeline (460-463,518)","Link (lld) CarlaUnreal and WriteMetadata CarlaUnreal.target (528-529)","Total execution time 124.07 seconds (531)"],
+      "note": "No standalone VulkanDebug compile action observed. No final binary SHA256, receipt BuildId or content-hashed compile/PCH input snapshot binding found in this finite log; its recorded timestamp and named actions do not close provenance."
+    },
+    "metadata_only_missing_log_probes": [
+      {"path":"third_party/carla/Unreal/CarlaUnreal/Saved/Logs/UnrealBuildTool.log","result":"ENOENT","content_read":false},
+      {"path":"third_party/carla/Unreal/CarlaUnreal/Saved/Logs/Build.log","result":"ENOENT","content_read":false}
+    ],
+    "exact_historical_binary_binding": "UNKNOWN"
+  },
+  "unknowns": [
+    "The exact c9defcb3ee951ef3e7da09230f030921f8c1cfc99cea0a073633b9c72d99a3e8 diagnostic binary was not read by this compile audit; even independent binary hash agreement would not bind these current intermediates.",
+    "No same-invocation provenance binds hashed compiler executable, complete argv/cwd/environment, source/includes/generated definitions, PCH and object hashes through actual link invocation to final binary digest and staged copy.",
+    "Saved VulkanDebug.cpp.o.rsp is not evidence of a link input: current link response and log show unity objects, but their source membership and historical compile responses were not audited.",
+    "PCH gch contents, its producing response and macro state, EngineSharedPCH.h transitive includes, COMPILED_PLATFORM_HEADER helper/Linux Vulkan platform-defines routing, fixed-GMalloc defaults and possible include overrides are unresolved within the 24-file limit.",
+    "Current -fpch-validate-input-files-content text is not proof of an executed historical compiler validation or of a complete input snapshot.",
+    "Effective shipping/debug/test/LLM/Vulkan allocator/debug/wrapper macros and runtime layers, validation CVar, extension availability and actual callback activation remain UNKNOWN.",
+    "The two receipt BuildIds differ; neither receipt binds executable content, and neither is automatically comparable with ELF GNU build-id.",
+    "Filenames, directory profile names, mtimes, current source hashes or matching source HEAD alone cannot turn this result into compile-profile PASS."
+  ],
+  "required_next_evidence": [
+    "Historical same-build content-addressed compile action record: compiler/toolchain identity, argv and response contents in order, cwd/environment, actual generated/source/transitive include inputs, PCH construction inputs/state and output object hashes, including the VulkanDebug unity membership/action.",
+    "Historical actual link invocation and complete content-hashed inputs/outputs, with the exact final executable digest tied to the c9def diagnostic stage copy and its corresponding receipt; resolve the receipt BuildId discrepancy.",
+    "A complete macro-state record from that same historical action sufficient to resolve the LLM/custom-allocator/debug/wrapper chains; do not substitute current defaults or an unbound future build.",
+    "Target-bound callback/layer configuration and activation evidence, followed by the separately authorized owner/lifetime/reentrancy/lock-order checks required for real bridge acceptance."
+  ],
+  "delivery_validation": {
+    "json_parse": "OK",
+    "unique_selected_paths": 24,
+    "selected_total_bytes": 969568,
+    "maximum_selected_file_bytes": 192128,
+    "final_identity_and_sha256_recheck": "24/24 unchanged against the receipts above, using bounded reads and the same nonsymlink identity checks",
+    "structured_fact_assertions": "OK: explicit declarations/absence in F01-F05, F16 selected link inputs, sole F17/F18 JSON difference, F24 absence of binary hash/BuildId/standalone VulkanDebug",
+    "meaning": "Deliverable/input consistency validation only; target compile profile and binary binding remain UNKNOWN."
+  },
+  "preservation": "Existing receipts, source, intermediates, diagnostic stage and prior reports were read only; only this JSON and its companion Chinese report are deliverables."
+}
