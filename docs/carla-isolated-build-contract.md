@@ -53,6 +53,13 @@ Make 入口 `make carla-isolated-prepare` 对应默认只读计划，
 `make test-carla-isolated` 运行准备/runner 两组临时 fixture 测试；
 退出、产物和源码关联状态的含义见[构建用法](carla-isolated-build-runner.md)。
 
+启动诊断及真实处理组通过后，新增精确 `dotnet-fsize-2tib` profile，详见
+[进程长度策略](carla-dotnet-ubt-fsize-plan.md)。原默认 control 保持 8 GiB；
+新 profile 的进程长度精确 2 TiB，文件取证/hash/stage 验收仍为 8 GiB，
+增加宿主静默期间的磁盘采样监控。这不是 memfd-only 例外或磁盘硬配额。
+`make carla-isolated-build-dotnet CARLA_PREPARATION_DIR=/absolute/run` 只计划，
+同名加 `-execute` 的入口才执行；仍必须显式提供固定准备目录。
+
 固定原始根：
 
 ```text

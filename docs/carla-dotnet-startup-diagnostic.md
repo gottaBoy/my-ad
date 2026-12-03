@@ -209,11 +209,13 @@ The root's named identity is compared before/after opening with its FD
 identity; ancestry or root replacement prevents attempt creation/start.
 All later attempts and writes use private-root pins. No shared directory
 is chmodded, and the build helper's private-leaf rule is unchanged.
-Only the exact reviewed pairs from `613ffac` and current main `d8483e0`
-are accepted, with `helper_revision` and both hashes recorded. The latter
-adds build process-error reporting without changing these isolation APIs;
-the older pair remains explicit fixture/baseline compatibility and is not
-described as current main.
+Only the exact pairs from `613ffac`, `d8483e0` and `b033190` are accepted,
+with `helper_revision` and both hashes recorded. The current `b033190`
+contents add an explicit UBT process profile and host disk monitor while
+keeping the reused default command, inspector, transport and cleanup APIs.
+The coordinator reviewed that default/isolation diff before adding the
+precise pair; arbitrary helper changes still fail before Docker. Earlier
+pairs remain explicit fixture/baseline compatibility, not current main.
 
 The same effective restrictions remain required: runc, Linux/arm64,
 1000:1000, read-only rootfs, network/IPC none, private cgroup namespace,

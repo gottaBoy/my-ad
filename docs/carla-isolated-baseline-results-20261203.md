@@ -711,3 +711,32 @@ HostConfig 结构对照只有预期 fsize 和新 attempt 的挂载来源路径�
 71478 的报告前逻辑量加 19527 等于最终 91005；磁盘变化监控、报告预算、
 身份保护和清理一致。没有因此重跑诊断、扫描大树或改写历史结果。
 该结论及后续原始输入封存、profile/取证限额分离和监控前提已同步实现 agent。
+
+## 构建兼容实现与联合验证
+
+实现 `b033190` 已以 `5342f3a` 合入；其本地 alignment parent 不合入，
+只整合四个原构建文件的 feature 差异。新增固定 `dotnet-fsize-2tib`、
+独立 2 TiB 进程限额和 8 GiB 取证上限；其它 UBT 命令和资源/隔离保持。
+宿主磁盘监控在既有 attached 循环中运行，1 秒目标/5 秒最大观察间隔、
+64 有界样本、256 GiB 余量和 64 GiB 观察增长，并预留 8 MiB 报告分配空间。
+
+协调者核对默认接口/隔离差异后，在诊断入口只追加精确 helper 哈希对
+`b033190`，旧版本记录保留，未绕过身份检查。当前诊断 plan 正常识别新对，
+独立 reviewer 也确认默认命令和三参数创建 argv 与旧版本逐字节相同，
+五参数 inspector 与旧 transport 调用及诊断的默认自定义接口兼容。
+
+协调者实际联合运行准备、构建、诊断三组临时测试：180 项、16.713 秒，
+全部通过、无 skip（37 + 79 + 64）。两个新/旧用途的真实 CLI 计划均为
+`PLAN_ONLY`，未联系 Docker。独立 reviewer 的十五项定向检查通过，
+未发现执行阻断项，确认输入/封存/原始文件及输出分类验证保持。
+
+| 当前文件 | SHA256 |
+| --- | --- |
+| `run_isolated_baseline.py` | `95d324f6387ca16a68a17182752e980f894a811e25d73b34a7390eb76a2bfa45` |
+| `isolated_build_task.py` | `ec45f713bdfd18f3f6b937449d3ea48f2f9fb5c1bfb74b8843c87469af95b51b` |
+| 追加精确 pin 后的 `run_dotnet_startup_diagnostic.py` | `500d5a63aeb7c74943232ff3cdb1a80207a9345b791b6c60ec44a0efa7a26db2` |
+
+新增 `make carla-isolated-build-dotnet` 只计划，带 `-execute` 的独立目标
+才运行，仍要求 `CARLA_PREPARATION_DIR`；原控制入口不变。
+接下来只安排一次固定新 profile 尝试，先重新执行 launcher 的完整输入
+验证与封存，不把联合测试或启动处理组当作 UBT 已通过。

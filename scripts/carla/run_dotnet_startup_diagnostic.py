@@ -35,6 +35,10 @@ HELPER_REVISIONS = {
         "run_isolated_baseline.py": "aa6ecca6c300ca5f802e5b5c58a21d81ca4f05103081b6ac297b1c6a9081bb65",
         "isolated_build_task.py": "252074e3873bf06419e3d3d7ad478523a168839d490a81f801fc2247188bbe53",
     },
+    "b033190": {
+        "run_isolated_baseline.py": "95d324f6387ca16a68a17182752e980f894a811e25d73b34a7390eb76a2bfa45",
+        "isolated_build_task.py": "ec45f713bdfd18f3f6b937449d3ea48f2f9fb5c1bfb74b8843c87469af95b51b",
+    },
 }
 MAX_ARTIFACTS = 64 * 1024**2
 HOST_STREAM = 8 * 1024**2
@@ -57,7 +61,7 @@ def load(path: Path, name: str):
 
 
 observed_helpers = {}
-for filename in HELPER_REVISIONS["d8483e0"]:
+for filename in HELPER_REVISIONS["b033190"]:
     candidate = HERE / filename
     if candidate.is_symlink() or not candidate.is_file():
         raise ValueError("reviewed isolation helper identity differs")

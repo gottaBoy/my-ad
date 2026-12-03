@@ -102,6 +102,7 @@ test-carla-tls-offline:
 .PHONY: carla-callback-wait test-carla-callback-wait
 .PHONY: carla-isolated-prepare carla-isolated-prepare-execute test-carla-isolated-prepare
 .PHONY: carla-isolated-build carla-isolated-build-execute test-carla-isolated
+.PHONY: carla-isolated-build-dotnet carla-isolated-build-dotnet-execute
 .PHONY: carla-dotnet-startup carla-dotnet-startup-execute test-carla-dotnet-startup
 .PHONY: carla-dotnet-startup-treatment carla-dotnet-startup-treatment-execute
 
@@ -132,6 +133,20 @@ carla-isolated-build-execute:
 	env -u LD_LIBRARY_PATH -u LD_DEBUG -u LD_DEBUG_OUTPUT \
 		-u LD_AUDIT -u LD_PRELOAD PYTHONDONTWRITEBYTECODE=1 \
 		python3 -B scripts/carla/run_isolated_baseline.py --execute \
+			--preparation-dir "$(CARLA_PREPARATION_DIR)"
+
+carla-isolated-build-dotnet:
+	@test -n "$(CARLA_PREPARATION_DIR)" || { echo "CARLA_PREPARATION_DIR is required"; exit 64; }
+	env -u LD_LIBRARY_PATH -u LD_DEBUG -u LD_DEBUG_OUTPUT \
+		-u LD_AUDIT -u LD_PRELOAD PYTHONDONTWRITEBYTECODE=1 \
+		python3 -B scripts/carla/run_isolated_baseline.py --profile dotnet-fsize-2tib \
+			--preparation-dir "$(CARLA_PREPARATION_DIR)"
+
+carla-isolated-build-dotnet-execute:
+	@test -n "$(CARLA_PREPARATION_DIR)" || { echo "CARLA_PREPARATION_DIR is required"; exit 64; }
+	env -u LD_LIBRARY_PATH -u LD_DEBUG -u LD_DEBUG_OUTPUT \
+		-u LD_AUDIT -u LD_PRELOAD PYTHONDONTWRITEBYTECODE=1 \
+		python3 -B scripts/carla/run_isolated_baseline.py --profile dotnet-fsize-2tib --execute \
 			--preparation-dir "$(CARLA_PREPARATION_DIR)"
 
 test-carla-isolated:
