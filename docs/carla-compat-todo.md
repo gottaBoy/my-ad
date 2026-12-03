@@ -485,3 +485,10 @@ mutex 下决定；shutdown 先赢则无资源访问/无 fallback 地取消并释
 访问许可先赢则已有操作保持 token 在 Closing 期间排空。producer close
 不撤销已有 token；poison 另外禁止新的 backend dispatch 决定。
 实现 agent 已收到补测要求，固定 10 场景的字段和计数保持不变。
+
+契约审查完成，另补两项确定性测试：两个独立 token 的 queued-poison
+必须断言 peak 2、backend 1、fallback 0；固定单 token 场景保持 peak 1。
+并发 `begin_shutdown()` 与 `direct_destroy()` 必须实际交错，断言两个
+关闭者返回但 worker 只 join 一次、owner 只销毁一次。健康 poison 与
+Open/Closing/Closed 生命周期改为两个独立状态，不以 poison 覆盖关闭进度。
+这些要求已交实现 agent，实施与测试仍未验收。

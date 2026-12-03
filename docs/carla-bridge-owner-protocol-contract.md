@@ -4,12 +4,15 @@
 [UE owner 审计](carla-bridge-owner-audit-20261202.md)和
 [cache/callback 审计](carla-bridge-cache-audit-20261202.md)。
 
-本阶段只验证一个可移植的生命周期模型：
+本阶段只验证一个可移植的生命周期模型。关闭进度与健康状态分别记录：
 
 ```text
-Open -> Closing -> Closed
-             \-> Poisoned
+lifecycle: Open -> Closing -> Closed
+health:    Healthy -> Poisoned
 ```
+
+poison 不覆盖或回退 lifecycle。它可以发生在 Open 或 Closing 期间，但不能
+让 Closed 重新开放、跳过 active drain/join 或允许新 backend 决定。
 
 它回答“外层调用尚未开始访问 device/manager/layout 前如何准入，以及关闭时
 如何停止 producer、等待 active operations、排空 worker、覆盖 direct destroy”
@@ -91,7 +94,7 @@ event/latch，不用 sleep 或随机重试。成功 JSON 必须恰为：
 | `shutdown-waits-consume` | shutdown 等到结果消费/发布和 token release | 1 | 0 | 1 |
 | `direct-destroy-shared-gate` | direct destroy 与正常 shutdown 使用同一 gate | 1 | 0 | 1 |
 | `generation-reject` | stale generation 在 owner access 前拒绝 | 0 | 0 | 0 |
-| `poison-no-fallback` | poison 后 queued/future work 无 backend/fallback | 1 | 0 | 1 |
+| `poison-no-fallback` | 单 token 触发 poison 后，future work 无 backend/fallback；真实排队由补充测试覆盖 | 1 | 0 | 1 |
 | `inflight-after-poison` | poison 前已 commit 的调用传播真实 result/handle | 2 | 1 | 2 |
 
 整数必须是 JSON integer，布尔值不能冒充整数；字段不能缺失、重复或多出。
@@ -111,6 +114,25 @@ event/latch，不用 sleep 或随机重试。成功 JSON 必须恰为：
 - stale generation、poison 和 closed admission 都不能悄悄 fallback。
 - 已 commit 的 in-flight call 可以在 poison 后返回真实 status/handle，但不能
   创建第二次新 backend call。
+
+### 补充的确定性并发测试
+
+固定 10 场景之外，必须另行执行以下两项测试，不把额外调用混入场景 JSON
+或修改上表计数：
+
+- **两个 token 的 queued poison。** 第一个 outer call 已进入 backend 并由
+  gate 暂停；第二个独立取得 token、访问许可并入队。断言 `active_peak=2`。
+  第一个返回模拟 device loss 后，第二个排队任务完成为明确的无 backend
+  result 终态，不能执行或 fallback；未来调用同样拒绝。总计
+  `backend_calls=1`、`fallback_calls=0`。消费并释放两个 token 后才能 join
+  和销毁 owner，不可用未取得独立 token 的假排队对象代替。
+- **并发 shutdown 与 direct destroy。** 一个 active call 由 gate 暂停，
+  两个独立线程分别调用 `begin_shutdown()` 和 `direct_destroy()`，用
+  latch 确认两者都进入同一关闭协议。owner 在 active operation 完成
+  consume/publication/release 前保持有效；两位关闭者最后均正常返回，
+  worker 实际 join 次数为 1、owner 销毁次数为 1，lifecycle 为 Closed。
+  只有顺序重复调用的幂等检查不能满足本项；测试不得依赖 sleep、调度运气
+  或超时作为通过证据，也不能持有 worker/callback 需要的锁跨等待。
 
 模型报告必须记录 `thread_sanitizer` 为 `NOT_RUN` 或实际结果；不能放宽普通
 地址空间限制来制造 sanitizer PASS。所有 engine/GPU/CARLA 边界字段固定为 false。
