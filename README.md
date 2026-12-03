@@ -73,6 +73,9 @@ docs/                      # 方案和验证文档
 外层 admission 与 producer quiescence 的
 [CPU 模型](docs/carla-owner-protocol-results-20261203.md)
 也已通过 10 个场景；它仍不等价于真实 UE 接入。
+另有[callback 等待图分析](docs/carla-callback-wait-results-20261203.md)，
+区分条件性等待环与未知路径；`make carla-callback-wait` 可重放，
+结果不会启用真实 bridge。
 CARLA 历史构建和诊断仍保存在 [`docs/carla-dgx-audit.md`](docs/carla-dgx-audit.md)，
 不作为 Waymax 的前置条件。sensing、localization、perception、fusion、
 planning、control 的其它学习路线见

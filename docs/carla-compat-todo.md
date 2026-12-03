@@ -29,7 +29,7 @@
 | bridge CPU mock 实现 | CPU_MOCK_PASS | 已实现并完成 17 场景与补充测试；真实 UE/Vulkan bridge 未实现，不代表驱动修复 |
 | GPU 受控 A/B/A 复测 S5 | PAUSED | 另行安排可中断设备/维护窗口；保留真实 UE 退出、device loss 和宿主 Xid |
 | CARLA 完整产品验收 S6 | NOT_ACCEPTED | world、同步 tick、RGB/LiDAR、帧对齐、持续运行、正常退出分别通过 |
-| 上一阶段推送已验证提交 | PUSHED | 已推送至 `48caa3e`，包含历史 CPU、pool、bridge CPU mock 和源码审计；本轮 owner protocol 见末节 |
+| 上一阶段推送已验证提交 | PUSHED | 已推送至 `a93d818`，包含历史 CPU、pool、bridge CPU mock、源码审计和 owner 模型；本轮 callback 分析见末节 |
 
 ## 下一阶段：历史镜像 CPU 对照
 
@@ -525,10 +525,10 @@ fallback，stdout 单对象、stderr 为空、exit 0；有资源限制的独立�
 
 | 待办 | 状态 | 交付 |
 | --- | --- | --- |
-| 源码观察与条件性等待边对应 | IN_PROGRESS | 复用既有 finding IDs，明确假设与未知，不假报真实死锁 |
-| 固定十图分析与负测 | IN_PROGRESS | shared/exclusive 冲突、真实环见证、UNKNOWN 不升级为 safe |
-| 独立契约/实现审查 | IN_PROGRESS | 契约审查已启动，实现交付后再做代码审查 |
-| 集成、实际运行、记录与推送 | PENDING | 复核 CPU 与源码证据，仍不修改 UE |
+| 源码观察与条件性等待边对应 | REVIEWED | `28cca6e`，已独立复核十图与既有 findings，观察/假设/未知保持区分 |
+| 固定十图分析与负测 | MODEL_PASS | `59db7bd`，25 新测及实际十图通过，2 SAFE_IN_MODEL/5 CYCLE/3 UNKNOWN |
+| 独立契约/实现审查 | DONE | `ctx_d581fa61a89e` 审查无待修正问题，9 项针对性测试通过 |
+| 集成、实际运行与记录 | DONE | 332 兼容测试、44 Waymax 测试通过，无 skip；本阶段按授权统一提交推送 |
 
 本轮只把 callback/caller-held lock 的等待关系具体化。完成后应集中判断
 真实接入缺口，不继续用增加假设模型代替 producer 注册、target build、
@@ -536,9 +536,61 @@ callback 传递调用和真实失败语义的证据。GPU 复测仍暂停。
 
 计划提交 `f0181d4` 后，模型 `ctx_6c9af90e790b`、源码对应
 `ctx_c3f8d5ed7160`、契约审查 `ctx_bf78d98dcd48` 三个独立工作树
-均启动成功。当前尚无本阶段分析或测试通过结论。
+均启动成功。当时尚无本阶段分析或测试通过结论。
 
 首次契约审查发现等待边的语义需要收窄：同一阻塞快照中的 actor 必须
 强制等待且保留列出的锁，异步完成依赖或等待前已释放的锁不能拼成环。
 已补契约和对应负测要求，并同步实现及源码对应 agent；固定十图字段与
 预期分类不变，也不把“移除模型持锁边”当作真实 UE 解锁修复建议。
+
+源码对应 agent 交付 `7270571`，主线以 `28cca6e` 合并：
+[源码映射与真实接入条件](carla-callback-wait-source-map-20261203.md)。
+说明列出了十图的 observed/conditional/unknown、持续持锁的同刻阻塞前提，
+以及五项真实接入条件。没有观察到完整 callback 到 ComputePipelineLock、
+cache 写锁或阻塞 log sink 的调用链，不把条件环写成真实死锁。
+agent 复核既有源码收据得到 2 报告/27 文件/181 区间一致。
+当时等待图实现仍在进行，源码说明等待共同语义复核；
+尚无十图实际执行结果，没有启用 profile。
+
+随后模型 agent 交付 `81c1890`，主线以 `59db7bd` 合并，仅新增固定数据、
+脚本、测试、使用说明四项。主工作区执行
+`tests.test_carla_callback_wait` 和既有 source-audit 测试共 65 项通过，
+无 skip，其中新增 25 项。isolated CLI 真实执行十图，得到 2 个
+`SAFE_IN_MODEL`、5 个 `CYCLE`、3 个 `UNKNOWN`，环见证逐边经过负测核对。
+同刻持锁阻塞、等待前释放锁和异步非阻塞的断环测试均已交付。
+模型只核对 finding 引用，原始源码仍由既有 receipt 入口独立校验；
+`profile_enabled` 及四个运行边界字段均为 false，ThreadSanitizer 为 `NOT_RUN`。
+新增 `make carla-callback-wait` 和 `make test-carla-callback-wait`，
+统一兼容回归已加入该模块。当时模型与源码说明进入独立审查，
+最终整体回归、持久化结果和推送待完成。
+
+### 最终审查与实测
+
+独立 reviewer 复核模型与源码对应说明，未发现待修正问题；在保留继承限额的
+2 CPU/1 GiB AS/10 CPU 秒下运行 9 项针对性测试通过。明确确认 expected
+标签不驱动分析，环由真实派生边闭合，unknown/incomplete 不误升为 safe。
+
+主工作区实际运行记录：
+
+```text
+code: 59db7bd
+run: artifacts/carla-callback-wait/callback-wait-20261203T140642Z-o5hR8Nbw
+status: CALLBACK_WAIT_MODEL_PASS
+cases: 10
+classifications: SAFE_IN_MODEL 2 / CYCLE 5 / UNKNOWN 3
+exit: 0
+stderr: empty
+profile_enabled / engine_integration / gpu_runtime_tested / carla_runtime_accepted / fault_reproduced: false
+make test-carla-compat: 332 tests，通过，无 skip
+make test-waymax: 44 tests，通过，无 skip
+source receipts: SOURCE_AUDIT_VERIFIED，2 reports / 27 files / 181 ranges
+Craft manifest: VERIFIED
+```
+
+五个环见证已独立逐边核对，输入 hash 前后未变。限额运行经现有测试辅助入口
+执行，普通 Make 命令不设置测试限额。详情、文件用途、hash、分类解释与
+下一步真实证据见[本轮学习记录](carla-callback-wait-results-20261203.md)。
+
+本阶段已完成，不认定真实 UE 死锁，也未证明真实接入安全。后续集中在
+owner 状态的实际归属、真实 producer/关闭入口、目标 binary/macro profile、
+callback 传递等待和真实失败语义五项证据；不再用增加假设图替代它们。

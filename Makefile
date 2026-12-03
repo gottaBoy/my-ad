@@ -99,6 +99,7 @@ test-carla-tls-offline:
 
 .PHONY: carla-bridge-cpu test-carla-bridge-cpu carla-bridge-source-audit test-carla-bridge-source-audit
 .PHONY: carla-owner-protocol test-carla-owner-protocol
+.PHONY: carla-callback-wait test-carla-callback-wait
 
 test-carla-compat:
 	env -u LD_LIBRARY_PATH -u LD_DEBUG -u LD_DEBUG_OUTPUT \
@@ -109,7 +110,18 @@ test-carla-compat:
 			tests.test_carla_tls_pool_runner tests.test_carla_craft_task \
 			tests.test_carla_vulkan_bridge_design tests.test_carla_bridge_cpu_native \
 			tests.test_carla_bridge_cpu_runner tests.test_carla_bridge_source_audit \
-			tests.test_carla_owner_protocol tests.test_carla_worker
+			tests.test_carla_owner_protocol tests.test_carla_callback_wait \
+			tests.test_carla_worker
+
+test-carla-callback-wait:
+	env -u LD_LIBRARY_PATH -u LD_DEBUG -u LD_DEBUG_OUTPUT \
+		-u LD_AUDIT -u LD_PRELOAD PYTHONDONTWRITEBYTECODE=1 \
+		python3 -B -m unittest -v tests.test_carla_callback_wait
+
+carla-callback-wait:
+	env -u LD_LIBRARY_PATH -u LD_DEBUG -u LD_DEBUG_OUTPUT \
+		-u LD_AUDIT -u LD_PRELOAD PYTHONDONTWRITEBYTECODE=1 \
+		python3 -I -B -S scripts/carla/callback_wait_model.py --all
 
 test-carla-owner-protocol:
 	env -u LD_LIBRARY_PATH -u LD_DEBUG -u LD_DEBUG_OUTPUT \

@@ -124,3 +124,9 @@ The report always has `profile_enabled=false`, `engine_integration=false`,
 ThreadSanitizer is `NOT_RUN` because this is Python graph analysis without an
 instrumented native build. No actual backend or intentionally blocked runtime
 threads are constructed, and no GPU or CARLA acceptance is implied.
+
+The [final main-workspace record](carla-callback-wait-results-20261203.md)
+contains the independently reviewed ten-case result, raw run path, input hashes,
+cycle-witness checks and remaining real integration evidence requirements.
+Use `make carla-callback-wait` to rerun the fixed graphs and
+`make test-carla-callback-wait` for the focused tests.
