@@ -697,3 +697,10 @@ fixture，没有对历史 manifest capture/verify、编译、启动或修改 UE/
 准备/构建 agent 共用回执格式，分别提供构建前完整副本验证和构建后
 原始输入保全验证。磁盘预算增加显式 64 GiB 构建增长量，daemon 日志禁用，
 直接 UBT DLL 入口绕过 `.unrealrc`。上述是已确认的实现要求，实际执行仍待交付。
+
+后续只读审查确认缓存包含所需的 87 个缓存 include 路径和五个库，
+四个重写相对链接在 host/container 均可解析。发现 UE SDK 有九个指向
+image 内 LLVM 18 的绝对 symlink；契约已增加逐路径、逐目标的精确例外，
+主机不跟随，容器预检解析/hash。UBT 固定使用 image 的
+`/usr/share/dotnet/dotnet`。这解决准备策略与现有 SDK 的已知冲突，
+仍不代表完整依赖闭包或缓存源码来源已证明。

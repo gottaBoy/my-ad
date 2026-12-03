@@ -123,6 +123,21 @@ original 身份验证及资源上限。缓存不是 Git 源码根，`source_iden
 容器同样的 `/workspace` 兄弟目录使这些相对路径成立；其他未知外部
 symlink 仍拒绝，不通过挂载原始目录绕过。
 
+另一个精确例外是 UE SDK 的 image-tool 链接。只允许
+`Engine/Extras/ThirdPartyNotUE/SDKs/HostLinux/Linux_x64/v23_clang-18.1.0-rockylinux8/aarch64-unknown-linux-gnueabi/bin/`
+下的 `llvm-ar`、`llvm-nm`、`llvm-objcopy`、`llvm-objdump`、`llvm-ranlib`、
+`llvm-readelf`、`llvm-strip`、`lld`、`ld.lld` 分别原样指向
+`/usr/lib/llvm-18/bin/<同名工具>`。manifest 的 symlink 行增加
+`target_scope=image`，其余链接为 `target_scope=snapshot`。准备与主机验证
+只核对这些精确链接文字及原始身份，不跟随宿主机工具、不把其内容当作
+源码副本。容器预检必须在固定只读 image 内解析并 hash 实际工具及最终
+目标，含 SDK 的 `clang`、`clang++` wrapper 所调用的同目录真实编译器；
+缺失、不可执行或不在 image 内即失败。
+
+UBT 使用精确 `/usr/share/dotnet/dotnet`，不假设 `/usr/bin/dotnet` 存在。
+其自身、已有 UBT DLL、runtimeconfig 与程序集，以及上述 image tools
+分别记录身份；不通过运行生成的 CarlaUnreal 验证编译器或运行时。
+
 小型 preparation.json 额外固定 `limits`、`selection`、`verification`；
 `limits.build_growth_bytes=68719476736`。公开只读接口为
 `validate_prepared_snapshot(Path(run_dir)) -> dict`，失败抛出异常、不修复；
