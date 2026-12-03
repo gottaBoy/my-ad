@@ -653,3 +653,50 @@ task 与构建 helper 哈希未变。
 `artifacts/carla-isolated-baseline-20261203/dotnet-fsize-treatment-execute-001.json`。
 这次明确变更仅该启动实验的进程文件长度上限；原 8 GiB 控制组、准备副本、
 历史失败回执和 UBT 构建策略均不改。执行结果及监控/清理以实际回执为准。
+
+## 固定启动处理组通过
+
+`ctx_40c6ba0e9ce3` 已执行一次新 profile，CLI/task/container 均返回 0，
+状态 `DOTNET_FSIZE_TREATMENT_PASSED`、`errors=[]`。只运行
+`/usr/share/dotnet/dotnet --version`，实际输出 `8.0.425\n`，共 8 字节，
+stderr 为空、无信号/超时/捕获错误。任务与三份实际 inspect 均记录
+fsize 软/硬值 2199023255552，其余环境/镜像/权限/W^X/资源不变。
+真实 run：
+
+```text
+artifacts/carla-dotnet-startup/dotnet-startup-20261203T225619Z-1e2f9a14636042bc9898f8d591d293f1/
+```
+
+| 文件 | 字节 | SHA256 |
+| --- | --- | --- |
+| `dotnet-fsize-treatment-execute-001.json` 与 run 的 `runner-result.json` | 各 19527 | `d41974eeb7f896e4293e28e2b4b936f4f95d41e7efd35b3f46686cc4cca45991` |
+| `output/task-result.json` | 2722 | `b6119b9390c62c120f97467f69a6c0663fb4c330364d33a682c5ce9c12485c3a` |
+| `output/version.stdout` | 8 | `02001ed6d93a3044be97ce543dc812ae0bd32c45046a71286cd34798bfed45ca` |
+
+宿主 watcher 留存 6 个样本，最大实际间隔 0.101333005 秒，最大单文件
+38730 字节、累计逻辑量 71478 字节、累计分配量 106496 字节，
+最少可用空间 1015931539456 字节、最大观察可用量减少 258048 字节。
+无监控错误，finished/closed=true、active=false；最终报告空间预留通过。
+最终 run 的逻辑文件量 91005 字节，含目录分配量 126976 字节，
+外部 stdout 19527 字节另存。观察到的文件系统变化不能全部归因给本次任务。
+
+协调者已只读验证两份结果相等和 task 内嵌一致，重新执行保存证据的
+`validate_result`、`validate_watchdog`、`validate_report_headroom`，并核对
+上述完整 hash。此步骤只读小文件，未启动新 `.NET` 或重新扫描源码。
+
+容器完整 ID
+`405665e28f2489e4e64cf944adc6246f7db26857eb46ef42733c2579eac62023`，
+exit 0、OOM=false、restart=0，完整身份确认后 stopped/removed。
+task source、祖先身份及回执持久化均通过。处理组无源码挂载、GDB、UBT
+或 GPU/runtime；新 run 未观测映射，所以 selected runtime 仍 UNKNOWN。
+原 8 GiB 控制及第一次构建失败保持原样，不回写 `cause_confirmed` 等字段。
+
+## 进入隔离构建兼容策略实现
+
+真实处理组的通过与控制组失败支持 `.NET` 启动文件长度障碍的解释；
+已安排独立 reviewer 比较两组真实记录，核对变量、监控及推断边界。
+新的构建实施契约见[UBT 进程长度计划](carla-dotnet-ubt-fsize-plan.md)：
+默认控制不变，增加显式 `dotnet-fsize-2tib`，进程限额与 8 GiB 文件取证/
+stage 验收上限分离，保留 CPU/内存/输出预算和原始输入保全，并增加宿主
+静默期间的磁盘监控。不声称子进程仍受 8 GiB 生成硬上限。
+当前开始实现、临时测试和审查，尚未进行新 UBT 尝试。
