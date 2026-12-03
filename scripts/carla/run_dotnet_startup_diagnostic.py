@@ -5,16 +5,21 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 import argparse
+from collections import deque
+import copy
 import hashlib
 import importlib.util
 import json
+import math
 import os
 from pathlib import Path
 import re
+import selectors
 import shutil
 import stat
 import subprocess
 import sys
+import time
 import uuid
 
 
@@ -34,6 +39,9 @@ HELPER_REVISIONS = {
 MAX_ARTIFACTS = 64 * 1024**2
 HOST_STREAM = 8 * 1024**2
 MAX_INSPECT = 128 * 1024
+WATCH_INTERVAL = 0.1
+WATCH_MAX_GAP = 1.0
+WATCH_SAMPLES = 64
 
 
 def load(path: Path, name: str):
@@ -66,12 +74,14 @@ if task.build_environment() != helpers.task.build_environment():
     raise ValueError("diagnostic environment differs from fixed build_environment")
 
 
-def planned_command() -> list[str]:
-    return [
+def planned_command(profile: str = task.CONTROL) -> list[str]:
+    task.process_fsize(profile)
+    argv = [
         "/usr/bin/env", "-i",
         *(f"{key}={value}" for key, value in task.build_environment().items()),
         "/usr/bin/python3", "-I", "-B", "-S", "/task/dotnet_startup_diagnostic_task.py",
     ]
+    return argv + (["--profile", profile] if profile == task.TREATMENT else [])
 
 
 def mount_table(_unused: Path, attempt: Path) -> dict[str, tuple[Path, bool]]:
@@ -83,6 +93,230 @@ def mount_table(_unused: Path, attempt: Path) -> dict[str, tuple[Path, bool]]:
 helpers.LABEL = "com.carla.dotnet-startup"
 helpers.planned_command = planned_command
 helpers.mount_table = mount_table
+
+
+def create_arguments(attempt: Path, name: str, profile: str) -> list[str]:
+    fsize = task.process_fsize(profile)
+    args = helpers.create_arguments(attempt, attempt, name)
+    old = f"fsize={task.FILE_LIMIT}:{task.FILE_LIMIT}"
+    if args.count(old) != 1:
+        raise ValueError("reviewed control fsize declaration changed")
+    args[args.index(old)] = f"fsize={fsize}:{fsize}"
+    return args + (["--profile", profile] if profile == task.TREATMENT else [])
+
+
+def validate_container(value: dict, identifier: str, name: str, attempt: Path, profile: str) -> None:
+    fsize = task.process_fsize(profile)
+    if profile == task.TREATMENT:
+        host, config = value.get("HostConfig"), value.get("Config")
+        if type(host) is not dict or type(config) is not dict:
+            raise ValueError("effective treatment configuration missing")
+        expected = [{"Name": "core", "Soft": 0, "Hard": 0},
+                    {"Name": "fsize", "Soft": fsize, "Hard": fsize}]
+        limits = host.get("Ulimits")
+        if type(limits) is not list or any(type(item) is not dict for item in limits) \
+                or sorted(limits, key=lambda item: str(item.get("Name"))) != expected \
+                or any(type(item.get(key)) is not int for item in limits for key in ("Soft", "Hard")):
+            raise ValueError("effective treatment fsize differs")
+        if value.get("Args") != planned_command(profile)[1:] \
+                or config.get("Cmd") != planned_command(profile)[1:]:
+            raise ValueError("effective treatment profile/command differs")
+        # Normalize only the two explicitly reviewed differences for the pinned inspector.
+        value = copy.deepcopy(value)
+        value["HostConfig"]["Ulimits"] = [
+            {"Name": "core", "Soft": 0, "Hard": 0},
+            {"Name": "fsize", "Soft": task.FILE_LIMIT, "Hard": task.FILE_LIMIT},
+        ]
+        value["Args"] = value["Config"]["Cmd"] = planned_command()[1:]
+    helpers.validate_container(value, identifier, name, attempt, attempt)
+
+
+def artifact_layout(profile=task.CONTROL):
+    task.process_fsize(profile)
+    return {
+        "": {"input", "output", "docker-config", "image-inspect.json",
+             "container-prestart.json", "container-start-boundary.json",
+             "container-postdiagnostic.json", "container.stdout", "container.stderr",
+             "runner-result.json"},
+        "input": {"dotnet_startup_diagnostic_task.py"},
+        "output": ({"version.stdout", "version.stderr", "task-result.json"}
+                   if profile == task.TREATMENT else task.OUTPUT_NAMES),
+        "docker-config": set(),
+    }
+
+
+def available_bytes(fd: int) -> int:
+    value = os.fstatvfs(fd)
+    return value.f_bavail * value.f_frsize
+
+
+def watchdog_policy() -> dict:
+    return {"interval_seconds": WATCH_INTERVAL, "max_gap_seconds": WATCH_MAX_GAP,
+            "sample_limit": WATCH_SAMPLES, "regular_file_abort_bytes": task.FILE_LIMIT,
+            "aggregate_abort_bytes": MAX_ARTIFACTS, "reserve_bytes": task.RESERVE,
+            "free_loss_abort_bytes": MAX_ARTIFACTS}
+
+
+class Watchdog:
+    """Synchronous attached-loop observations; no background worker or Docker calls."""
+
+    def __init__(self, artifacts):
+        self.artifacts, self.pins = artifacts, artifacts.pins
+        self.files, self.samples, self.errors = {}, deque(maxlen=WATCH_SAMPLES), []
+        self.active = self.finished = self.closed = False
+        self.last = None
+        self.baseline = available_bytes(artifacts.directory_fd())
+        if type(self.baseline) is not int or self.baseline < task.RESERVE + MAX_ARTIFACTS:
+            raise ValueError("watchdog fresh-attempt reserve plus output budget unavailable")
+        self.count = self.max_file = self.max_logical = self.max_allocated = self.max_loss = 0
+        self.min_free, self.max_gap = self.baseline, 0.0
+
+    def sample(self, force=False):
+        now = time.monotonic()
+        if not force and self.last is not None and now - self.last < WATCH_INTERVAL:
+            return
+        try:
+            self.pins.check()
+            seen, logical, allocated, maximum = set(), 0, 0, 0
+            for relative, names in artifact_layout(task.TREATMENT).items():
+                if self.artifacts.path / relative not in self.pins.pins:
+                    if relative == "docker-config":
+                        continue
+                    raise ValueError("watchdog directory was not pinned")
+                parent = self.artifacts.directory_fd(relative)
+                allocated += os.fstat(parent).st_blocks * 512
+                with os.scandir(parent) as entries:
+                    for entry in entries:
+                        if entry.name not in names or len(seen) >= 32:
+                            raise ValueError("watchdog unknown/count-bounded entry")
+                        metadata = entry.stat(follow_symlinks=False)
+                        key = str(Path(relative) / entry.name)
+                        if relative == "" and entry.name in ("input", "output", "docker-config"):
+                            fd = self.artifacts.directory_fd(entry.name)
+                            if helpers.BindPins.identity(metadata) != helpers.BindPins.identity(os.fstat(fd)):
+                                raise ValueError("watchdog directory replaced")
+                            continue
+                        if not stat.S_ISREG(metadata.st_mode) or metadata.st_nlink != 1 \
+                                or metadata.st_uid != os.geteuid() or metadata.st_mode & 0o022:
+                            raise ValueError("watchdog unsafe/special entry")
+                        identity = helpers.BindPins.identity(metadata)
+                        if key not in self.files:
+                            fd = os.open(entry.name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=parent)
+                            self.files[key] = (fd, identity)
+                        fd, expected = self.files[key]
+                        if identity != expected or helpers.BindPins.identity(os.fstat(fd)) != expected:
+                            raise ValueError("watchdog file replaced")
+                        seen.add(key)
+                        logical += metadata.st_size
+                        allocated += metadata.st_blocks * 512
+                        maximum = max(maximum, metadata.st_size)
+            if set(self.files) != seen:
+                raise ValueError("watchdog previously observed file missing")
+            free = available_bytes(self.artifacts.directory_fd())
+            self.pins.check()
+            ended = time.monotonic()
+            gap = max(0.0, ended - self.last) if self.active and self.last is not None else 0.0
+            self.last = ended
+            self.count += 1
+            loss = max(0, self.baseline - free)
+            self.max_gap, self.min_free = max(self.max_gap, gap), min(self.min_free, free)
+            self.max_file, self.max_logical = max(self.max_file, maximum), max(self.max_logical, logical)
+            self.max_allocated, self.max_loss = max(self.max_allocated, allocated), max(self.max_loss, loss)
+            self.samples.append({"sequence": self.count, "phase": "attached" if self.active else "final",
+                                 "at_seconds": ended, "gap_seconds": gap,
+                                 "file_bytes": maximum, "logical_bytes": logical,
+                                 "allocated_bytes": allocated, "free_bytes": free, "free_loss_bytes": loss})
+            violations = [name for name, failed in (
+                ("gap", gap > WATCH_MAX_GAP), ("regular-file-logical", maximum > task.FILE_LIMIT),
+                ("aggregate-logical", logical > MAX_ARTIFACTS), ("aggregate-allocation", allocated > MAX_ARTIFACTS),
+                ("free-reserve", free < task.RESERVE), ("filesystem-free-loss", loss > MAX_ARTIFACTS),
+            ) if failed]
+            if violations:
+                raise ValueError("watchdog sampled threshold/gap exceeded: " + ", ".join(violations))
+        except Exception as error:
+            self.errors.append(str(error)[:1024])
+            raise ValueError("host watchdog failed: " + str(error)) from error
+
+    def start(self):
+        self.active = True
+        self.last = time.monotonic()
+        self.sample(force=True)
+
+    def finish(self):
+        try:
+            self.sample(force=True)
+        finally:
+            self.active, self.finished = False, True
+
+    def close(self):
+        self.closed = not any(error.startswith("watchdog FD close:") for error in self.errors)
+        for fd, _ in self.files.values():
+            try:
+                os.close(fd)
+            except OSError as error:
+                self.closed = False
+                self.errors.append("watchdog FD close: " + str(error)[:1024])
+        self.files.clear()
+
+    def report(self):
+        return {"schema_version": 1, "driver": "ATTACHED_LOOP", "policy": watchdog_policy(),
+                "baseline_free_bytes": self.baseline, "sample_count": self.count,
+                "max_gap_seconds": self.max_gap, "max_file_bytes": self.max_file,
+                "max_logical_bytes": self.max_logical, "max_allocated_bytes": self.max_allocated,
+                "min_free_bytes": self.min_free, "max_free_loss_bytes": self.max_loss,
+                "samples": list(self.samples), "errors": list(self.errors),
+                "active": self.active, "finished": self.finished, "closed": self.closed}
+
+
+def validate_watchdog(value: dict) -> None:
+    if type(value) is not dict or type(value.get("schema_version")) is not int or value["schema_version"] != 1 \
+            or value.get("driver") != "ATTACHED_LOOP" or value.get("errors") != [] \
+            or any(value.get(key) is not expected for key, expected in (
+                ("active", False), ("finished", True), ("closed", True))) \
+            or json.dumps(value.get("policy"), sort_keys=True) != json.dumps(watchdog_policy(), sort_keys=True):
+        raise ValueError("host watchdog incomplete/failed or policy drift")
+    for key in ("baseline_free_bytes", "sample_count", "max_file_bytes", "max_logical_bytes",
+                "max_allocated_bytes", "min_free_bytes", "max_free_loss_bytes"):
+        if type(value.get(key)) is not int or value[key] < 0:
+            raise ValueError("host watchdog integer evidence missing")
+    gap = value.get("max_gap_seconds")
+    if type(gap) not in (int, float) or not math.isfinite(gap) or not 0 <= gap <= WATCH_MAX_GAP \
+            or value["sample_count"] < 2 or value["min_free_bytes"] < task.RESERVE \
+            or value["max_file_bytes"] > task.FILE_LIMIT \
+            or max(value["max_logical_bytes"], value["max_allocated_bytes"],
+                   value["max_free_loss_bytes"]) > MAX_ARTIFACTS:
+        raise ValueError("host watchdog observed threshold/gap violation")
+    samples = value.get("samples")
+    if type(samples) is not list or len(samples) != min(value["sample_count"], WATCH_SAMPLES):
+        raise ValueError("host watchdog sample evidence missing")
+    previous = None
+    final_seen = False
+    for index, sample in enumerate(samples, value["sample_count"] - len(samples) + 1):
+        if type(sample) is not dict or type(sample.get("sequence")) is not int or sample["sequence"] != index:
+            raise ValueError("host watchdog sample sequence differs")
+        if sample.get("phase") not in ("attached", "final") \
+                or final_seen and sample["phase"] != "final":
+            raise ValueError("host watchdog observation phase differs")
+        final_seen = final_seen or sample["phase"] == "final"
+        for key in ("at_seconds", "gap_seconds"):
+            if type(sample.get(key)) not in (int, float) or not math.isfinite(sample[key]) or sample[key] < 0:
+                raise ValueError("host watchdog time evidence differs")
+        if previous is not None and sample["at_seconds"] < previous:
+            raise ValueError("host watchdog time went backwards")
+        if previous is not None and sample["phase"] == "attached" \
+                and sample["gap_seconds"] != sample["at_seconds"] - previous:
+            raise ValueError("host watchdog sampling interval differs")
+        previous = sample["at_seconds"]
+        for key, summary in (("file_bytes", "max_file_bytes"), ("logical_bytes", "max_logical_bytes"),
+                             ("allocated_bytes", "max_allocated_bytes"), ("free_loss_bytes", "max_free_loss_bytes")):
+            if type(sample.get(key)) is not int or not 0 <= sample[key] <= value[summary]:
+                raise ValueError("host watchdog sample exceeds summary")
+        if type(sample.get("free_bytes")) is not int or sample["free_bytes"] < value["min_free_bytes"] \
+                or sample["free_loss_bytes"] != max(0, value["baseline_free_bytes"] - sample["free_bytes"]) \
+                or sample["gap_seconds"] > gap:
+            raise ValueError("host watchdog free/gap evidence differs")
+    if not any(sample["phase"] == "attached" for sample in samples):
+        raise ValueError("host watchdog has no attached observations")
 
 
 class LimitedSink:
@@ -109,41 +343,73 @@ class DockerCLI(helpers.DockerCLI):
             raise ValueError("diagnostic Docker response exceeds inspect bound")
         return result
 
-    def start_attached(self, identifier, stdout, stderr):
+    def start_attached(self, identifier, stdout, stderr, watcher=None):
+        if watcher is not None:
+            return self._watched_attach(identifier, stdout, stderr, watcher)
         return self.call(["container", "start", "--attach", identifier],
                          timeout=task.MAX_SECONDS, sinks=(stdout, stderr), check=False).returncode
 
+    def _watched_attach(self, identifier, stdout, stderr, watcher):
+        argv = [*self.prefix, "container", "start", "--attach", identifier]
+        deadline = time.monotonic() + task.MAX_SECONDS
+        sinks = (LimitedSink(stdout), LimitedSink(stderr))
+        with subprocess.Popen(
+            argv, env={"PATH": helpers.DOCKER_PATH, "LANG": "C", "LC_ALL": "C"},
+            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            pass_fds=getattr(self, "client_fds", ()),
+        ) as process:
+            try:
+                with selectors.DefaultSelector() as selector:
+                    selector.register(process.stdout, selectors.EVENT_READ, 0)
+                    selector.register(process.stderr, selectors.EVENT_READ, 1)
+                    while selector.get_map() or process.poll() is None:
+                        if time.monotonic() >= deadline:
+                            raise subprocess.TimeoutExpired(argv, task.MAX_SECONDS)
+                        watcher.sample()
+                        for key, _ in selector.select(WATCH_INTERVAL):
+                            block = os.read(key.fileobj.fileno(), 65536)
+                            if not block:
+                                selector.unregister(key.fileobj)
+                                continue
+                            sinks[key.data].write(block)
+                            sinks[key.data].flush()
+                return process.wait(timeout=5)
+            finally:
+                # Kill only the attached client here; serial owned-container cleanup follows.
+                if process.poll() is None:
+                    process.kill()
+                process.wait(timeout=10)
 
-def plan() -> dict:
+
+def plan(profile: str = task.CONTROL) -> dict:
+    fsize = task.process_fsize(profile)
     return {
         "schema_version": 1, "status": "PLAN_ONLY", "image_id": helpers.IMAGE_ID,
+        "profile": profile, "expected_fsize_bytes": fsize,
         "output_root": str(OUTPUT_ROOT), "scope": task.SCOPE.copy(),
         "bridge": "NOT_IMPLEMENTED", "source_to_binary": "UNKNOWN",
         "historical_build_status": "BUILD_FAILED", "cause_status": "UNRESOLVED",
         "cause_confirmed": False, "source_mounts": [], "helper_revision": HELPER_REVISION,
-        "commands": {name: task.command(name) for name in ("list-runtimes", "list-sdks", "version", "gdb")},
-        "gdb_condition": "Only when the initial fixed dotnet --version returns -SIGXFSZ.",
+        "commands": {name: task.command(name) for name in (
+            ("version",) if profile == task.TREATMENT else ("list-runtimes", "list-sdks", "version", "gdb"))},
+        "gdb_condition": (None if profile == task.TREATMENT else
+                          "Only when the initial fixed dotnet --version returns -SIGXFSZ."),
+        "expected_sdk_version": task.EXPECTED_SDK if profile == task.TREATMENT else None,
+        "watchdog_policy": watchdog_policy() if profile == task.TREATMENT else None,
         "environment": task.build_environment(),
         "limits": {
             "cpus": 2, "memory": helpers.MEMORY, "memory_swap": helpers.MEMORY, "pids": 512,
             "container_seconds": task.MAX_SECONDS, "command_seconds": task.COMMAND_SECONDS,
             "gdb_seconds": task.GDB_SECONDS, "command_stream_bytes": task.MAX_STREAM,
             "attached_stream_bytes": HOST_STREAM, "artifact_bytes": MAX_ARTIFACTS,
-            "task_output_bytes": task.MAX_OUTPUT, "file_bytes": task.FILE_LIMIT,
+            "task_output_bytes": task.MAX_OUTPUT, "file_bytes": fsize,
             "core_bytes": 0, "final_reserve_bytes": task.RESERVE,
         },
     }
 
 
-def artifact_usage(attempt: Path) -> int:
-    allowed = {
-        "": {"input", "output", "docker-config", "image-inspect.json",
-             "container-prestart.json", "container-start-boundary.json",
-             "container-postdiagnostic.json", "container.stdout", "container.stderr",
-             "runner-result.json"},
-        "input": {"dotnet_startup_diagnostic_task.py"},
-        "output": task.OUTPUT_NAMES, "docker-config": set(),
-    }
+def artifact_usage(attempt: Path, profile: str = task.CONTROL) -> int:
+    allowed = artifact_layout(profile)
     total, count = 0, 0
     for relative, names in allowed.items():
         directory = attempt / relative
@@ -169,59 +435,83 @@ def artifact_usage(attempt: Path) -> int:
     return total
 
 
-def file_manifest(output: Path) -> dict:
+def file_manifest(output: Path, profile: str = task.CONTROL) -> dict:
+    names = artifact_layout(profile)["output"]
     result = {}
     with helpers.task.directory_fd(output) as parent, os.scandir(parent) as entries:
         for count, entry in enumerate(entries):
-            if count >= len(task.OUTPUT_NAMES) or entry.name not in task.OUTPUT_NAMES:
+            if count >= len(names) or entry.name not in names:
                 raise ValueError("unexpected task output")
             maximum = task.MAX_STREAM if entry.name.endswith((".stdout", ".stderr")) else task.MAX_JSON
             result[entry.name] = helpers.task.file_identity(output / entry.name, maximum)
     return result
 
 
-def validate_result(output: Path, observed_exit: int) -> tuple[dict, dict]:
+def validate_result(output: Path, observed_exit: int, profile: str = task.CONTROL) -> tuple[dict, dict]:
+    fsize = task.process_fsize(profile)
     value = helpers.task.strict_json(helpers.task.read_bytes(output / "task-result.json", task.MAX_JSON))
     for key, expected in (
         ("schema_version", 1), ("task_exit", observed_exit), ("scope", task.SCOPE),
         ("bridge", "NOT_IMPLEMENTED"), ("source_to_binary", "UNKNOWN"),
         ("historical_build_status", "BUILD_FAILED"), ("cause_status", "UNRESOLVED"),
         ("cause_confirmed", False),
+        ("profile", profile), ("expected_fsize_bytes", fsize),
     ):
         if value.get(key) != expected or type(value.get(key)) is not type(expected):
             raise ValueError(f"diagnostic task identity differs: {key}")
     if any(flag is not False for flag in value["scope"].values()):
         raise ValueError("diagnostic cannot promote runtime scope")
-    if value.get("limits") != {
-        "container_seconds": task.MAX_SECONDS, "command_seconds": task.COMMAND_SECONDS,
-        "gdb_seconds": task.GDB_SECONDS, "stream_bytes": task.MAX_STREAM,
-        "output_bytes": task.MAX_OUTPUT, "file_bytes": task.FILE_LIMIT, "core_bytes": 0,
-    }:
+    if json.dumps(value.get("limits"), sort_keys=True) != json.dumps(task.task_limits(profile), sort_keys=True):
         raise ValueError("diagnostic task limits differ")
-    files = file_manifest(output)
+    files = file_manifest(output, profile)
     if sum(identity["bytes"] for identity in files.values()) > task.MAX_OUTPUT:
         raise ValueError("diagnostic task aggregate exceeds bound")
     if value.get("status") == "DOTNET_DIAGNOSTIC_FAILED":
         if observed_exit == 0 or not value.get("errors"):
             raise ValueError("failed diagnostic has no failure evidence")
         return value, files
+    effective = value.get("effective_fsize")
+    if type(effective) is not list or effective != [fsize, fsize] \
+            or any(type(item) is not int for item in effective):
+        raise ValueError("diagnostic effective task fsize differs")
     commands = value.get("commands")
-    if not isinstance(commands, dict) or not {"list-runtimes", "list-sdks", "version"}.issubset(commands) \
-            or set(commands) - {"list-runtimes", "list-sdks", "version", "gdb"}:
+    if not isinstance(commands, dict) or (
+        set(commands) != {"version"} if profile == task.TREATMENT else
+        not {"list-runtimes", "list-sdks", "version"}.issubset(commands)
+        or bool(set(commands) - {"list-runtimes", "list-sdks", "version", "gdb"})
+    ):
         raise ValueError("diagnostic command set differs")
     for name, record in commands.items():
         if not isinstance(record, dict) \
                 or record.get("argv") != task.command(name) or record.get("environment") != task.build_environment() \
                 or record.get("cwd") != "/output" \
                 or record.get("timeout_seconds") != (task.GDB_SECONDS if name == "gdb" else task.COMMAND_SECONDS) \
+                or type(record.get("timeout_seconds")) is not int \
+                or type(record.get("timed_out")) is not bool \
+                or record.get("capture_error") is not None and type(record["capture_error"]) is not str \
                 or type(record.get("returncode")) is not int:
             raise ValueError("diagnostic actual command/environment/exit differs")
         expected_signal = signal_name(record["returncode"])
         if record.get("signal") != expected_signal:
             raise ValueError("diagnostic signal differs from real returncode")
         for suffix in ("stdout", "stderr"):
-            if record.get("logs", {}).get(suffix) != files.get(f"{name}.{suffix}"):
+            if json.dumps(record.get("logs", {}).get(suffix), sort_keys=True) \
+                    != json.dumps(files.get(f"{name}.{suffix}"), sort_keys=True):
                 raise ValueError("diagnostic retained log hash differs")
+    if profile == task.TREATMENT:
+        stdout = helpers.task.read_bytes(output / "version.stdout", task.MAX_STREAM)
+        matches = stdout == (task.EXPECTED_SDK + "\n").encode()
+        expected = task.treatment_status(commands, stdout)
+        if value.get("status") != expected or value.get("version_output_matches") is not matches \
+                or value.get("expected_sdk_version") != task.EXPECTED_SDK \
+                or value.get("selected_runtime") != {"status": "UNKNOWN"} \
+                or any(key.startswith(("gdb", "sdk_", "inventory")) for key in value) \
+                or observed_exit != (0 if expected == "DOTNET_FSIZE_TREATMENT_PASSED" else 1) \
+                or type(value.get("errors")) is not list \
+                or bool(value["errors"]) != (expected == "DOTNET_FSIZE_TREATMENT_FAILED"):
+            raise ValueError("treatment outcome differs from retained fixed version/profile")
+        validate_tools(value, treatment=True)
+        return value, files
     if value.get("inventory_status") != {
         name: "RECORDED" if commands[name]["returncode"] == 0 and not commands[name]["capture_error"]
         else "COMMAND_FAILED" for name in ("list-runtimes", "list-sdks")
@@ -292,9 +582,16 @@ def validate_result(output: Path, observed_exit: int) -> tuple[dict, dict]:
                 raise ValueError("loaded runtime maps/device/inode binding differs")
     if value.get("selected_runtime") != selected:
         raise ValueError("selected runtime promoted without observed CoreCLR")
+    validate_tools(value)
+    return value, files
+
+
+def validate_tools(value, treatment=False):
     tools = value.get("tools")
     if not isinstance(tools, dict):
         raise ValueError("diagnostic image tool identities missing")
+    if treatment and set(tools) != {"dotnet"}:
+        raise ValueError("treatment cannot run additional tools")
     for name, tool in tools.items():
         requested = task.DOTNET if name == "dotnet" else task.GDB if name == "gdb" else None
         if requested is None or not isinstance(tool, dict) or tool.get("path") != requested \
@@ -306,7 +603,6 @@ def validate_result(output: Path, observed_exit: int) -> tuple[dict, dict]:
             raise ValueError("diagnostic image tool identity differs")
     if "dotnet" not in value.get("tools", {}):
         raise ValueError("dotnet tool identity missing")
-    return value, files
 
 
 def signal_name(returncode: int) -> str | None:
@@ -361,14 +657,15 @@ def bootstrap_output_root(pins) -> None:
             os.close(root_fd)
 
 
-def execute(docker_factory=DockerCLI) -> dict:
+def execute(docker_factory=DockerCLI, profile: str = task.CONTROL) -> dict:
+    task.process_fsize(profile)
     if (os.geteuid(), os.getegid()) != (1000, 1000):
         raise ValueError("diagnostic requires invoking user 1000:1000")
     result = {
-        **plan(), "status": "DOTNET_DIAGNOSTIC_FAILED", "failure_stage": "initialization",
+        **plan(profile), "status": "DOTNET_DIAGNOSTIC_FAILED", "failure_stage": "initialization",
         "container_started": False, "cleaned": False, "errors": [], "report_persisted": False,
     }
-    docker = identifier = artifacts = None
+    docker = identifier = artifacts = watcher = None
     name = "dotnet-startup-" + datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ-") + uuid.uuid4().hex
     attempt = OUTPUT_ROOT / name
     result["attempt_dir"] = str(attempt)
@@ -387,6 +684,8 @@ def execute(docker_factory=DockerCLI) -> dict:
             artifacts = helpers.AttemptDirectory(attempt, pins)
             for child in ("input", "output"):
                 artifacts.mkdir(child)
+            if profile == task.TREATMENT:
+                watcher = Watchdog(artifacts)
             result["helper_sources"] = {
                 filename: helpers.task.file_identity(HERE / filename, task.MAX_JSON)
                 for filename in HELPER_HASHES
@@ -407,21 +706,30 @@ def execute(docker_factory=DockerCLI) -> dict:
             artifacts.write_json("image-inspect.json", image)
             result["failure_stage"] = "container-create"
             pins.check()
-            identifier = docker.create(helpers.create_arguments(attempt, attempt, name))
+            identifier = docker.create(create_arguments(attempt, name, profile))
             result["container_id"] = identifier
             for filename in ("container-prestart.json", "container-start-boundary.json"):
                 result["failure_stage"] = "container-prestart"
                 observed = docker.inspect(identifier)
-                helpers.validate_container(observed, identifier, name, attempt, attempt)
+                validate_container(observed, identifier, name, attempt, profile)
                 artifacts.write_json(filename, observed)
                 pins.check()
                 verify_task_source(attempt)
-            artifact_usage(attempt)
+            artifact_usage(attempt, profile)
             result["failure_stage"] = "diagnostic"
             with artifacts.open_new("container.stdout") as stdout, artifacts.open_new("container.stderr") as stderr:
                 pins.check()
-                result["container_started"] = True
-                attached_exit = docker.start_attached(identifier, stdout, stderr)
+                try:
+                    if watcher is not None:
+                        watcher.start()
+                        result["container_started"] = True
+                        attached_exit = docker.start_attached(identifier, stdout, stderr, watcher=watcher)
+                    else:
+                        result["container_started"] = True
+                        attached_exit = docker.start_attached(identifier, stdout, stderr)
+                finally:
+                    if watcher is not None and watcher.active:
+                        watcher.finish()
             ended = docker.inspect(identifier)
             artifacts.write_json("container-postdiagnostic.json", ended)
             helpers.require_owned_container(ended, identifier, name)
@@ -437,18 +745,23 @@ def execute(docker_factory=DockerCLI) -> dict:
                 raise ValueError("diagnostic real exit/OOM/restart evidence differs")
             result["container_exit"] = state["ExitCode"]
             result["failure_stage"] = "output-validation"
-            built, files = validate_result(attempt / "output", state["ExitCode"])
+            built, files = validate_result(attempt / "output", state["ExitCode"], profile)
             verify_task_source(attempt)
             result["task_source_preserved"] = True
             pins.check()
             result["task_result"], result["output_files"] = built, files
             result["status"], result["failure_stage"] = built["status"], built["failure_stage"]
-            result["artifact_bytes_before_report"] = artifact_usage(attempt)
+            result["artifact_bytes_before_report"] = artifact_usage(attempt, profile)
             if shutil.disk_usage(OUTPUT_ROOT).free < task.RESERVE:
                 raise ValueError("diagnostic final disk reserve exhausted")
         except (OSError, ValueError, KeyError, TypeError, RecursionError, subprocess.SubprocessError) as error:
             fail(result["failure_stage"], error)
         finally:
+            if watcher is not None and watcher.active:
+                try:
+                    watcher.finish()
+                except (OSError, ValueError) as error:
+                    fail("host-watchdog", error)
             try:
                 pins.check()
                 result["filesystem_ancestry_preserved"] = True
@@ -460,9 +773,28 @@ def execute(docker_factory=DockerCLI) -> dict:
                 result["cleaned"] = result["cleanup"]["removed"] is True
                 if not result["cleaned"]:
                     fail("cleanup", "owned diagnostic container removal unconfirmed")
+            if watcher is not None:
+                try:
+                    watcher.sample(force=True)
+                except (OSError, ValueError) as error:
+                    fail("host-watchdog", error)
+                finally:
+                    watcher.close()
+                    result["watchdog"] = watcher.report()
+                try:
+                    validate_watchdog(result["watchdog"])
+                    # Keep room for the final bounded report and its allocation rounding.
+                    if watcher.max_logical + task.MAX_JSON > MAX_ARTIFACTS \
+                            or watcher.max_allocated + 2 * task.MAX_JSON > MAX_ARTIFACTS:
+                        raise ValueError("watchdog report reserve exceeds attempt acceptance budget")
+                except (OSError, ValueError) as error:
+                    fail("host-watchdog", error)
             if artifacts is not None:
                 try:
                     result["report_persisted"] = True
+                    if profile == task.TREATMENT and len(
+                            (json.dumps(result, indent=2, sort_keys=True) + "\n").encode()) > task.MAX_JSON:
+                        raise ValueError("bounded treatment report exceeds JSON limit")
                     artifacts.replace_result(result)
                 except (OSError, ValueError) as error:
                     result["report_persisted"] = False
@@ -483,13 +815,16 @@ def execute(docker_factory=DockerCLI) -> dict:
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument("--execute", action="store_true")
+    parser.add_argument("--profile", choices=task.PROFILES, default=task.CONTROL)
     args = parser.parse_args(argv)
     try:
-        result = execute() if args.execute else plan()
+        result = execute(profile=args.profile) if args.execute else plan(args.profile)
     except (OSError, ValueError) as error:
-        result = {**plan(), "status": "DOTNET_DIAGNOSTIC_FAILED", "errors": [str(error)]}
+        result = {**plan(args.profile), "status": "DOTNET_DIAGNOSTIC_FAILED", "errors": [str(error)]}
     print(json.dumps(result, indent=2, sort_keys=True))
-    return int(result["status"] in ("DOTNET_DIAGNOSTIC_FAILED", "DOTNET_STARTUP_OTHER_FAILURE"))
+    return int(result["status"] in (
+        "DOTNET_DIAGNOSTIC_FAILED", "DOTNET_STARTUP_OTHER_FAILURE", "DOTNET_FSIZE_TREATMENT_FAILED",
+    ))
 
 
 if __name__ == "__main__":

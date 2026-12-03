@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Fixed .NET startup observations under the unchanged isolated build limits."""
+"""Fixed control and startup-only file-size treatment; never invoke a build."""
 
 from __future__ import annotations
 
@@ -27,6 +27,11 @@ MAX_STREAM = 16 * 1024**2
 MAX_OUTPUT = 40 * 1024**2
 MAX_JSON = 1024**2
 FILE_LIMIT = 8 * 1024**3
+CONTROL = "control"
+TREATMENT = "startup-fsize-2tib"
+PROFILES = (CONTROL, TREATMENT)
+TREATMENT_FSIZE = 2199023255552
+EXPECTED_SDK = "8.0.425"
 RESERVE = 256 * 1024**3
 OUTPUT = Path("/output")
 SYSCALL_NUMBERS = {"memfd_create": 279, "ftruncate": 46}
@@ -43,6 +48,26 @@ OUTPUT_NAMES = {
     "version.stdout", "version.stderr",
     "gdb.stdout", "gdb.stderr", "gdb-capture.gdb", "gdb-evidence.json", "task-result.json",
 }
+
+
+def process_fsize(profile: str) -> int:
+    if type(profile) is not str or profile not in PROFILES:
+        raise ValueError("unknown fixed diagnostic profile")
+    return TREATMENT_FSIZE if profile == TREATMENT else FILE_LIMIT
+
+
+def task_limits(profile: str) -> dict:
+    return {"container_seconds": MAX_SECONDS, "command_seconds": COMMAND_SECONDS,
+            "gdb_seconds": GDB_SECONDS, "stream_bytes": MAX_STREAM,
+            "output_bytes": MAX_OUTPUT, "file_bytes": process_fsize(profile), "core_bytes": 0}
+
+
+def treatment_status(commands: dict, stdout: bytes) -> str:
+    value = commands.get("version", {})
+    passed = type(value.get("returncode")) is int and value["returncode"] == 0 \
+        and value.get("signal") is None and value.get("capture_error") is None \
+        and value.get("timed_out") is False and stdout == (EXPECTED_SDK + "\n").encode()
+    return "DOTNET_FSIZE_TREATMENT_PASSED" if passed else "DOTNET_FSIZE_TREATMENT_FAILED"
 
 
 def build_environment() -> dict[str, str]:
@@ -634,15 +659,15 @@ def sdk_identities(output: Path) -> list[dict]:
     return result
 
 
-def execute_task(output: Path = OUTPUT) -> tuple[dict, int]:
+def execute_task(output: Path = OUTPUT, profile: str = CONTROL) -> tuple[dict, int]:
+    fsize = process_fsize(profile)
     result = {
         "schema_version": 1, "status": "DOTNET_DIAGNOSTIC_FAILED", "failure_stage": "preflight",
+        "profile": profile, "expected_fsize_bytes": fsize,
         "scope": SCOPE.copy(), "bridge": "NOT_IMPLEMENTED", "source_to_binary": "UNKNOWN",
         "historical_build_status": "BUILD_FAILED", "cause_status": "UNRESOLVED",
         "cause_confirmed": False, "commands": {}, "tools": {}, "errors": [],
-        "limits": {"container_seconds": MAX_SECONDS, "command_seconds": COMMAND_SECONDS,
-                   "gdb_seconds": GDB_SECONDS, "stream_bytes": MAX_STREAM,
-                   "output_bytes": MAX_OUTPUT, "file_bytes": FILE_LIMIT, "core_bytes": 0},
+        "limits": task_limits(profile),
         "limitations": [
             "A startup signal alone does not establish its cause.",
             "Numeric syscall catches require confirmed Linux AArch64; no architecture is forced.",
@@ -651,12 +676,23 @@ def execute_task(output: Path = OUTPUT) -> tuple[dict, int]:
             "No UBT, target build, or UE/CARLA/GPU runtime is invoked.",
         ],
     }
+    if profile == TREATMENT:
+        result["limitations"] = [
+            "Raised process fsize also permits regular files; there is no memfd-only exemption.",
+            "Host file/disk checks are sampled abort/acceptance thresholds, not hard quotas.",
+            "Scheduling/write/stop overshoot, shared-filesystem attribution and unlinked-open-file gaps remain.",
+            "This version-only run does not observe a mapped CoreCLR or invoke UBT/UE/CARLA/GPU.",
+        ]
     code, evidence = 1, None
     try:
         if (os.geteuid(), os.getegid()) != (1000, 1000):
             raise ValueError("diagnostic task requires 1000:1000")
         resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
-        resource.setrlimit(resource.RLIMIT_FSIZE, (FILE_LIMIT, FILE_LIMIT))
+        resource.setrlimit(resource.RLIMIT_FSIZE, (fsize, fsize))
+        result["effective_fsize"] = list(resource.getrlimit(resource.RLIMIT_FSIZE))
+        if result["effective_fsize"] != [fsize, fsize] or any(
+                type(value) is not int for value in result["effective_fsize"]):
+            raise ValueError("effective task fsize differs from fixed profile")
         with output_fd(output) as parent, os.scandir(parent) as entries:
             if next(entries, None) is not None:
                 raise ValueError("diagnostic output must be fresh")
@@ -664,17 +700,19 @@ def execute_task(output: Path = OUTPUT) -> tuple[dict, int]:
             raise ValueError("diagnostic requires final disk reserve plus output budget")
         result["tools"]["dotnet"] = identity(Path(DOTNET), 1024**2, image=True)
         deadline = time.monotonic() + MAX_SECONDS - 15
-        for name in ("list-runtimes", "list-sdks", "version"):
+        names = ("list-runtimes", "list-sdks", "version") if profile == CONTROL else ("version",)
+        for name in names:
             result["failure_stage"] = name
             result["commands"][name] = run_command(name, output, deadline)
-        result["inventory_status"] = {
-            name: "RECORDED" if result["commands"][name]["returncode"] == 0
-            and not result["commands"][name]["capture_error"] else "COMMAND_FAILED"
-            for name in ("list-runtimes", "list-sdks")
-        }
-        result["sdk_inventory"] = sdk_identities(output)
+        if profile == CONTROL:
+            result["inventory_status"] = {
+                name: "RECORDED" if result["commands"][name]["returncode"] == 0
+                and not result["commands"][name]["capture_error"] else "COMMAND_FAILED"
+                for name in ("list-runtimes", "list-sdks")
+            }
+            result["sdk_inventory"] = sdk_identities(output)
         result["selected_runtime"] = {"status": "UNKNOWN"}
-        if result["commands"]["version"]["returncode"] == -signal.SIGXFSZ:
+        if profile == CONTROL and result["commands"]["version"]["returncode"] == -signal.SIGXFSZ:
             result["failure_stage"] = "gdb"
             try:
                 result["tools"]["gdb"] = identity(Path(GDB), 32 * 1024**2, image=True)
@@ -701,8 +739,22 @@ def execute_task(output: Path = OUTPUT) -> tuple[dict, int]:
                     result["gdb_unavailable"] = "No fixed GDB Python evidence was produced."
             except (OSError, ValueError) as error:
                 result["gdb_unavailable"] = str(error)
-        result["status"] = classify(result["commands"], evidence)
+        if profile == TREATMENT:
+            with output_fd(output) as parent:
+                fd = os.open("version.stdout", os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=parent)
+                with os.fdopen(fd, "rb") as stream:
+                    observed = stream.read(128)
+                    matches = observed == (EXPECTED_SDK + "\n").encode() and not stream.read(1)
+            result["expected_sdk_version"] = EXPECTED_SDK
+            result["version_output_matches"] = matches
+            result["status"] = treatment_status(result["commands"], observed if matches else b"")
+            if result["status"] == "DOTNET_FSIZE_TREATMENT_FAILED":
+                result["errors"].append({"stage": "version", "error": "fixed version/SDK treatment failed"})
+        else:
+            result["status"] = classify(result["commands"], evidence)
         result["failure_stage"] = "complete"
+        if result["status"] == "DOTNET_FSIZE_TREATMENT_FAILED":
+            result["failure_stage"] = "version"
         for name, observed in result["commands"].items():
             if observed.get("capture_error"):
                 result["errors"].append({"stage": name, "error": observed["capture_error"]})
@@ -711,6 +763,7 @@ def execute_task(output: Path = OUTPUT) -> tuple[dict, int]:
             raise ValueError("diagnostic final disk reserve exhausted")
         code = 0 if result["status"] in (
             "DOTNET_STARTUP_NOT_REPRODUCED", "DOTNET_SIGXFSZ_CAPTURED", "DOTNET_SIGXFSZ_UNRESOLVED",
+            "DOTNET_FSIZE_TREATMENT_PASSED",
         ) else 1
     except (OSError, ValueError, subprocess.SubprocessError) as error:
         result["status"] = "DOTNET_DIAGNOSTIC_FAILED"
@@ -721,10 +774,10 @@ def execute_task(output: Path = OUTPUT) -> tuple[dict, int]:
 
 
 def main() -> int:
-    import sys
-    if len(sys.argv) != 1:
-        raise ValueError("fixed diagnostic task accepts no arguments")
-    return execute_task()[1]
+    import argparse
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+    parser.add_argument("--profile", choices=PROFILES, default=CONTROL)
+    return execute_task(profile=parser.parse_args().profile)[1]
 
 
 if __name__ == "__main__":

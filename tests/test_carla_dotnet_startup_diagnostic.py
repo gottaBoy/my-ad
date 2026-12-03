@@ -31,6 +31,7 @@ ARCHITECTURE = 'The target architecture is set to "auto" (currently "aarch64").\
 def put(path, data=b""):
     path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     path.write_bytes(data)
+    path.chmod(0o600)
 
 
 def captured():
@@ -64,8 +65,9 @@ def captured():
 
 
 class FakeTask:
-    def __init__(self, version=0, gdb="captured", evidence=None):
+    def __init__(self, version=0, gdb="captured", evidence=None, profile=task.CONTROL, stdout=None):
         self.version, self.gdb, self.calls = version, gdb, []
+        self.profile, self.stdout = profile, stdout
         self.evidence = copy.deepcopy(evidence) if evidence is not None else captured()
 
     def tool(self, path, limit, image=False, executable=True):
@@ -83,6 +85,8 @@ class FakeTask:
             "version": b"8.0.425\n" if self.version == 0 else b"",
             "gdb": b"fixed fixture GDB output\n",
         }[name]
+        if name == "version" and self.stdout is not None:
+            raw = self.stdout
         code = self.version if name == "version" else 1 if name == "gdb" and self.gdb == "blocked" else 0
         put(output / f"{name}.stdout", raw)
         put(output / f"{name}.stderr", b"ptrace blocked\n" if name == "gdb" and self.gdb == "blocked" else b"")
@@ -101,8 +105,10 @@ class FakeTask:
         with mock.patch.object(task, "identity", side_effect=self.tool), \
                 mock.patch.object(task, "run_command", side_effect=self.run), \
                 mock.patch.object(task.shutil, "disk_usage", return_value=SPACE), \
-                mock.patch.object(task.resource, "setrlimit"):
-            return task.execute_task(output)
+                mock.patch.object(task.resource, "setrlimit"), \
+                mock.patch.object(task.resource, "getrlimit",
+                                  return_value=(task.process_fsize(self.profile),) * 2):
+            return task.execute_task(output, self.profile)
 
 
 class FakeDocker:
@@ -125,17 +131,19 @@ class FakeDocker:
         self.calls.append("create")
         self.arguments = arguments
         self.name = arguments[arguments.index("--name") + 1]
+        self.profile = (arguments[arguments.index("--profile") + 1]
+                        if "--profile" in arguments else task.CONTROL)
         return self.identifier
 
     def inspect(self, identifier):
         binds = launcher.mount_table(self.attempt, self.attempt)
         value = {
             "Id": self.identifier, "Name": "/" + self.name, "Image": helpers.IMAGE_ID,
-            "Path": "/usr/bin/env", "Args": launcher.planned_command()[1:], "RestartCount": 0,
+            "Path": "/usr/bin/env", "Args": launcher.planned_command(self.profile)[1:], "RestartCount": 0,
             "Config": {
                 "Image": helpers.IMAGE_ID, "Labels": helpers.labels(self.name),
                 "Env": ["PATH=/usr/bin"], "User": "1000:1000", "WorkingDir": "/output",
-                "Entrypoint": ["/usr/bin/env"], "Cmd": launcher.planned_command()[1:],
+                "Entrypoint": ["/usr/bin/env"], "Cmd": launcher.planned_command(self.profile)[1:],
                 "Volumes": None, "Healthcheck": {"Test": ["NONE"]},
             },
             "HostConfig": {
@@ -148,7 +156,8 @@ class FakeDocker:
                 "LogConfig": {"Type": "none", "Config": {}}, "Tmpfs": helpers.TMPFS.copy(),
                 "CapAdd": [], "CapDrop": ["ALL"], "SecurityOpt": ["no-new-privileges=true"],
                 "Ulimits": [{"Name": "core", "Soft": 0, "Hard": 0},
-                            {"Name": "fsize", "Soft": task.FILE_LIMIT, "Hard": task.FILE_LIMIT}],
+                            {"Name": "fsize", "Soft": task.process_fsize(self.profile),
+                             "Hard": task.process_fsize(self.profile)}],
                 "Mounts": [{"Type": "bind", "Source": str(source), "Target": destination,
                             "ReadOnly": readonly, "BindOptions": {"Propagation": "rprivate"}}
                            for destination, (source, readonly) in binds.items()],
@@ -170,15 +179,19 @@ class FakeDocker:
             self.mutate(value, self)
         return value
 
-    def start_attached(self, identifier, stdout, stderr):
+    def start_attached(self, identifier, stdout, stderr, watcher=None):
         self.calls.append("start")
         self.started = True
+        self.running = True
         if self.timeout:
             self.running = True
             raise subprocess.TimeoutExpired("fake diagnostic", task.MAX_SECONDS)
         _, self.exit = self.fake.execute(self.attempt / "output")
         if self.drift:
             put(self.attempt / "output/version.stdout", b"drift")
+        if watcher is not None:
+            watcher.sample(force=True)
+        self.running = False
         return self.exit
 
     def stop(self, identifier):
@@ -207,18 +220,414 @@ class DiagnosticTests(unittest.TestCase):
         self.patchers = [
             mock.patch.object(launcher, "OUTPUT_ROOT", self.output),
             mock.patch.object(launcher.shutil, "disk_usage", return_value=SPACE),
+            mock.patch.object(launcher, "available_bytes", return_value=SPACE.free),
         ]
         for patcher in self.patchers:
             patcher.start()
             self.addCleanup(patcher.stop)
         self.docker = None
 
-    def run_fixture(self, fake=None, **kwargs):
-        fake = fake or FakeTask()
+    def run_fixture(self, fake=None, profile=task.CONTROL, **kwargs):
+        fake = fake or FakeTask(profile=profile)
         def factory(attempt, artifacts):
             self.docker = FakeDocker(attempt, artifacts, fake, **kwargs)
             return self.docker
-        return launcher.execute(factory)
+        return launcher.execute(factory, profile=profile)
+
+    def watch_fixture(self):
+        count = getattr(self, "watch_count", 0) + 1
+        self.watch_count = count
+        pins = helpers.BindPins([self.artifacts])
+        pins.__enter__()
+        self.addCleanup(pins.__exit__, None, None, None)
+        path = pins.mkdir(self.artifacts, "watch-" + str(count))
+        artifacts = helpers.AttemptDirectory(path, pins)
+        for name in ("input", "output"):
+            artifacts.mkdir(name)
+        watcher = launcher.Watchdog(artifacts)
+        self.addCleanup(watcher.close)
+        return watcher, path
+
+    def test_treatment_plan_is_fixed_readonly_and_rejects_unlisted_or_untyped_profiles(self):
+        with mock.patch.object(launcher, "execute", side_effect=AssertionError("execution")), \
+                mock.patch("sys.stdout", new=io.StringIO()) as output:
+            self.assertEqual(launcher.main(["--profile", task.TREATMENT]), 0)
+        value = json.loads(output.getvalue())
+        self.assertEqual(value["profile"], task.TREATMENT)
+        self.assertEqual(value["commands"], {"version": [task.DOTNET, "--version"]})
+        self.assertEqual(value["expected_fsize_bytes"], 2199023255552)
+        self.assertEqual(value["limits"]["file_bytes"], 2199023255552)
+        self.assertFalse(self.output.exists())
+        for profile in (None, True, 1, 2199023255552, [], {}, "unlimited", "startup-fsize-2tib "):
+            with self.subTest(profile=profile), self.assertRaises(ValueError):
+                launcher.plan(profile)
+        with self.assertRaises(SystemExit), mock.patch("sys.stderr", new=io.StringIO()):
+            launcher.main(["--profile", "unlisted"])
+        self.assertEqual(launcher.plan()["profile"], "control")
+        self.assertEqual(launcher.plan()["limits"]["file_bytes"], 8 * 1024**3)
+
+    def test_treatment_cli_preserves_real_pass_failure_and_fixed_profile(self):
+        for status, code in (("DOTNET_FSIZE_TREATMENT_PASSED", 0), ("DOTNET_FSIZE_TREATMENT_FAILED", 1)):
+            with mock.patch.object(launcher, "execute", return_value={"status": status}) as execute, \
+                    mock.patch("sys.stdout", new=io.StringIO()):
+                self.assertEqual(launcher.main(["--profile", task.TREATMENT, "--execute"]), code)
+                execute.assert_called_once_with(profile=task.TREATMENT)
+
+    def test_treatment_runs_only_version_with_exact_limits_and_no_runtime_promotion(self):
+        fake = FakeTask(profile=task.TREATMENT)
+        result = self.run_fixture(fake, profile=task.TREATMENT)
+        self.assertEqual(result["status"], "DOTNET_FSIZE_TREATMENT_PASSED", result["errors"])
+        self.assertEqual(fake.calls, ["version"])
+        self.assertEqual(set(result["output_files"]), {"version.stdout", "version.stderr", "task-result.json"})
+        self.assertIn("fsize=2199023255552:2199023255552", self.docker.arguments)
+        self.assertEqual(self.docker.arguments[-2:], ["--profile", task.TREATMENT])
+        self.assertEqual(result["task_result"]["effective_fsize"], [2199023255552] * 2)
+        self.assertEqual(result["task_result"]["selected_runtime"], {"status": "UNKNOWN"})
+        self.assertEqual(set(result["task_result"]["tools"]), {"dotnet"})
+        self.assertEqual(result["historical_build_status"], "BUILD_FAILED")
+        self.assertFalse(result["cause_confirmed"])
+        self.assertTrue(result["cleaned"])
+        self.assertTrue(result["watchdog"]["closed"])
+        self.assertFalse(result["watchdog"]["active"])
+        launcher.validate_watchdog(result["watchdog"])
+        self.assertEqual(helpers.task.MAX_FILE, 8 * 1024**3)
+        self.assertEqual(task.FILE_LIMIT, 8 * 1024**3)
+
+    def test_treatment_nonzero_signal_wrong_or_missing_sdk_never_passes_or_runs_gdb(self):
+        for code, stdout in ((1, b""), (-25, b""), (-11, b""), (0, b""),
+                             (0, b"8.0.424\n"), (0, b"8.0.425\nextra"), (0, b"8.0.425")):
+            with self.subTest(code=code, stdout=stdout):
+                fake = FakeTask(code, profile=task.TREATMENT, stdout=stdout)
+                result = self.run_fixture(fake, profile=task.TREATMENT)
+                self.assertEqual(result["status"], "DOTNET_FSIZE_TREATMENT_FAILED", result["errors"])
+                self.assertEqual(result["task_result"]["task_exit"], 1)
+                self.assertEqual(fake.calls, ["version"])
+                self.assertEqual(result["failure_stage"], "version")
+                self.assertTrue(result["cleaned"])
+                launcher.validate_watchdog(result["watchdog"])
+
+    def test_treatment_inspector_allows_only_the_two_explicit_profile_differences(self):
+        for mutation in (
+            lambda value: value["HostConfig"]["Ulimits"][1].update(Soft=2199023255551),
+            lambda value: value["HostConfig"]["Ulimits"][1].update(Hard=2199023255552.0),
+            lambda value: value["HostConfig"]["Ulimits"][0].update(Soft=False),
+            lambda value: value["HostConfig"].update(NetworkMode="host"),
+            lambda value: value["HostConfig"].update(CapAdd=["SYS_PTRACE"]),
+            lambda value: value["HostConfig"].update(DeviceRequests=[{"Count": -1}]),
+            lambda value: value["Config"]["Cmd"].append("--execute"),
+            lambda value: value["Mounts"][0].update(RW=True),
+        ):
+            with self.subTest(mutation=mutation):
+                result = self.run_fixture(
+                    profile=task.TREATMENT, mutate=lambda value, docker: mutation(value))
+                self.assertEqual(result["status"], "DOTNET_DIAGNOSTIC_FAILED")
+                self.assertNotIn("start", self.docker.calls)
+
+    def test_task_effective_limit_mismatch_fails_before_tool_or_command(self):
+        output = self.root / "wrong-task-limit"
+        output.mkdir(mode=0o700)
+        with mock.patch.object(task.resource, "setrlimit"), \
+                mock.patch.object(task.resource, "getrlimit", return_value=(task.FILE_LIMIT,) * 2), \
+                mock.patch.object(task, "identity", side_effect=AssertionError("tool execution")):
+            value, code = task.execute_task(output, task.TREATMENT)
+        self.assertEqual(code, 1)
+        self.assertIn("effective task fsize", value["errors"][0]["error"])
+        self.assertEqual(value["commands"], {})
+
+    def test_host_recomputes_treatment_profile_version_and_effective_evidence(self):
+        variants = (
+            lambda value: value.update(profile=task.CONTROL),
+            lambda value: value.update(profile=True),
+            lambda value: value.update(expected_fsize_bytes=2199023255552.0),
+            lambda value: value.update(effective_fsize=[2199023255552.0] * 2),
+            lambda value: value.update(version_output_matches=False),
+            lambda value: value.update(expected_sdk_version="8.0.424"),
+            lambda value: value.update(selected_runtime={"status": "OBSERVED_CORECLR", "identities": []}),
+            lambda value: value["tools"].update(gdb={"path": task.GDB}),
+            lambda value: value["commands"]["version"].update(timeout_seconds=120.0),
+            lambda value: value["commands"]["version"].update(timed_out=0),
+            lambda value: value["commands"]["version"].update(capture_error=False),
+            lambda value: value["commands"]["version"]["logs"]["stdout"].update(bytes=8.0),
+        )
+        for mutation in variants:
+            with self.subTest(mutation=mutation):
+                fake = FakeTask(profile=task.TREATMENT)
+                execute_task = fake.execute
+                def forged(output):
+                    value, code = execute_task(output)
+                    mutation(value)
+                    (output / "task-result.json").write_text(json.dumps(value))
+                    return value, code
+                fake.execute = forged
+                result = self.run_fixture(fake, profile=task.TREATMENT)
+                self.assertEqual(result["status"], "DOTNET_DIAGNOSTIC_FAILED")
+                self.assertTrue(result["cleaned"])
+
+    def test_watchdog_sparse_file_and_exact_regular_threshold_are_observed(self):
+        watcher, path = self.watch_fixture()
+        target = path / "output/version.stdout"
+        put(target, b"x" * 64)
+        with mock.patch.object(task, "FILE_LIMIT", 64):
+            watcher.start()
+            target.write_bytes(b"x" * 65)
+            with self.assertRaisesRegex(ValueError, "threshold"):
+                watcher.sample(force=True)
+        self.assertEqual(watcher.report()["max_file_bytes"], 65)
+        self.assertTrue(watcher.report()["errors"])
+        other, path = self.watch_fixture()
+        target = path / "output/version.stdout"
+        put(target)
+        with target.open("r+b") as stream:
+            stream.truncate(16384)
+        with mock.patch.object(task, "FILE_LIMIT", 8192), self.assertRaisesRegex(ValueError, "threshold"):
+            other.start()
+        self.assertEqual(other.report()["max_file_bytes"], 16384)
+        self.assertLess(target.stat().st_blocks * 512, target.stat().st_size)
+
+    def test_watchdog_logical_and_allocated_aggregate_boundaries_are_independent(self):
+        watcher, path = self.watch_fixture()
+        for name in ("version.stdout", "version.stderr"):
+            put(path / "output" / name)
+            with (path / "output" / name).open("r+b") as stream:
+                stream.truncate(32768)
+        with mock.patch.object(launcher, "MAX_ARTIFACTS", 65536):
+            watcher.start()
+            with (path / "output/version.stderr").open("r+b") as stream:
+                stream.truncate(32769)
+            with self.assertRaisesRegex(ValueError, "threshold"):
+                watcher.sample(force=True)
+        self.assertEqual(watcher.report()["max_logical_bytes"], 65537)
+        other, path = self.watch_fixture()
+        target = path / "output/version.stdout"
+        put(target, os.urandom(4097))
+        other.start()
+        self.assertGreater(other.max_allocated, other.max_logical)
+        limit = (other.max_allocated + other.max_logical) // 2
+        with mock.patch.object(launcher, "MAX_ARTIFACTS", limit), self.assertRaisesRegex(ValueError, "threshold"):
+            other.sample(force=True)
+        self.assertLess(other.max_logical, limit)
+        self.assertGreater(other.max_allocated, limit)
+
+    def test_watchdog_reserve_and_free_loss_record_real_observed_failures(self):
+        for free in (task.RESERVE - 1, SPACE.free - launcher.MAX_ARTIFACTS - 1):
+            with self.subTest(free=free):
+                watcher, _ = self.watch_fixture()
+                watcher.start()
+                with mock.patch.object(launcher, "available_bytes", return_value=free), \
+                        self.assertRaisesRegex(ValueError, "threshold"):
+                    watcher.sample(force=True)
+                self.assertEqual(watcher.min_free, free)
+                self.assertEqual(watcher.max_loss, SPACE.free - free)
+        watcher, _ = self.watch_fixture()
+        watcher.start()
+        with mock.patch.object(launcher, "available_bytes", return_value=SPACE.free - launcher.MAX_ARTIFACTS):
+            watcher.sample(force=True)
+        self.assertEqual(watcher.max_loss, launcher.MAX_ARTIFACTS)
+
+    def test_watchdog_gap_boundary_and_exception_are_retained(self):
+        clock = SimpleNamespace(now=10.0)
+        clock.monotonic = lambda: clock.now
+        watcher, _ = self.watch_fixture()
+        with mock.patch.object(launcher, "time", clock):
+            watcher.start()
+            clock.now = 11.0
+            watcher.sample(force=True)
+            clock.now = 12.0001
+            with self.assertRaisesRegex(ValueError, "threshold"):
+                watcher.sample(force=True)
+        self.assertGreater(watcher.max_gap, 1)
+        other, _ = self.watch_fixture()
+        with mock.patch.object(launcher, "available_bytes", side_effect=OSError("fixture statvfs failed")), \
+                self.assertRaisesRegex(ValueError, "statvfs"):
+            other.start()
+        self.assertIn("fixture statvfs failed", other.errors[0])
+        with mock.patch.object(launcher, "available_bytes", return_value=task.RESERVE), \
+                self.assertRaisesRegex(ValueError, "fresh-attempt reserve"):
+            self.watch_fixture()
+
+    def test_watchdog_gap_or_exception_cannot_pass_through_full_host_path(self):
+        for mode in ("gap", "exception"):
+            with self.subTest(mode=mode):
+                fake = FakeTask(profile=task.TREATMENT)
+                clock = SimpleNamespace(now=0.0)
+                clock.monotonic = lambda: clock.now
+                original = fake.execute
+                def observed(output):
+                    value, code = original(output)
+                    if mode == "gap":
+                        clock.now = 1.0001
+                    return value, code
+                fake.execute = observed
+                count = 0
+                def available(fd):
+                    nonlocal count
+                    count += 1
+                    if mode == "exception" and count == 3:
+                        raise OSError("fixture external watcher failed")
+                    return SPACE.free
+                with mock.patch.object(launcher, "time", clock), \
+                        mock.patch.object(launcher, "available_bytes", side_effect=available):
+                    result = self.run_fixture(fake, profile=task.TREATMENT)
+                self.assertEqual(result["status"], "DOTNET_DIAGNOSTIC_FAILED")
+                self.assertTrue(result["watchdog"]["errors"])
+                self.assertTrue(result["watchdog"]["closed"])
+                self.assertFalse(result["watchdog"]["active"])
+                self.assertTrue(result["cleaned"])
+                self.assertIn("stop", self.docker.calls)
+                if mode == "gap":
+                    self.assertGreater(result["watchdog"]["max_gap_seconds"], 1)
+
+    def test_watchdog_no_follow_unknown_special_missing_and_replaced_files(self):
+        for kind in ("unknown", "symlink", "fifo", "replaced", "missing"):
+            with self.subTest(kind=kind):
+                watcher, path = self.watch_fixture()
+                target = path / "output/version.stdout"
+                put(target, b"x")
+                watcher.start()
+                if kind == "unknown":
+                    put(path / "output/unknown", b"x")
+                else:
+                    target.unlink()
+                    if kind == "symlink":
+                        target.symlink_to("/dev/null")
+                    elif kind == "fifo":
+                        os.mkfifo(target)
+                    elif kind == "replaced":
+                        put(target, b"x")
+                with self.assertRaises(ValueError):
+                    watcher.sample(force=True)
+                self.assertTrue(watcher.errors)
+
+    def test_silent_transport_is_sampled_synchronously_and_leaves_no_watcher(self):
+        watcher, _ = self.watch_fixture()
+        docker = object.__new__(launcher.DockerCLI)
+        docker.prefix = [sys.executable, "-c", "import time; time.sleep(0.25)"]
+        docker.client_fds = ()
+        watcher.start()
+        self.assertEqual(docker.start_attached("e" * 64, io.BytesIO(), io.BytesIO(), watcher), 0)
+        watcher.finish()
+        watcher.close()
+        self.assertGreaterEqual(watcher.count, 3)
+        launcher.validate_watchdog(watcher.report())
+
+    def test_silent_transport_watch_failure_reaps_attached_client(self):
+        docker = object.__new__(launcher.DockerCLI)
+        docker.prefix = [sys.executable, "-c", "import time; time.sleep(2)"]
+        docker.client_fds = ()
+        watcher = SimpleNamespace(sample=mock.Mock(side_effect=ValueError("fixture watcher exception")))
+        original, processes = subprocess.Popen, []
+        def opened(*args, **kwargs):
+            process = original(*args, **kwargs)
+            processes.append(process)
+            return process
+        with mock.patch.object(launcher.subprocess, "Popen", side_effect=opened), \
+                self.assertRaisesRegex(ValueError, "watcher exception"):
+            docker.start_attached("e" * 64, io.BytesIO(), io.BytesIO(), watcher)
+        self.assertEqual(len(processes), 1)
+        self.assertIsNotNone(processes[0].poll())
+
+    def test_attached_stream_ceiling_checks_before_write_under_treatment(self):
+        docker = object.__new__(launcher.DockerCLI)
+        docker.prefix = [sys.executable, "-c", "import sys; sys.stdout.write('x'*1000)"]
+        docker.client_fds = ()
+        sink = io.BytesIO()
+        watcher = SimpleNamespace(sample=lambda: None)
+        with mock.patch.object(launcher, "HOST_STREAM", 32), self.assertRaisesRegex(ValueError, "exceeds bound"):
+            docker.start_attached("e" * 64, sink, io.BytesIO(), watcher)
+        self.assertEqual(len(sink.getvalue()), 0)
+        with mock.patch.object(launcher, "HOST_STREAM", 32):
+            bounded = launcher.LimitedSink(sink)
+            bounded.write(b"x" * 32)
+            with self.assertRaises(ValueError):
+                bounded.write(b"x")
+        self.assertEqual(len(sink.getvalue()), 32)
+
+    def test_watch_failure_stops_only_owned_container_and_owner_drift_refuses_stop(self):
+        for drift in (False, True):
+            with self.subTest(drift=drift):
+                fake = FakeTask(profile=task.TREATMENT)
+                execute_task = fake.execute
+                def unexpected(output):
+                    value, code = execute_task(output)
+                    put(output / "unknown", b"retained")
+                    return value, code
+                fake.execute = unexpected
+                def mutation(value, docker):
+                    if drift and docker.started:
+                        value["Config"]["Labels"][helpers.LABEL + ".owner"] = "other"
+                result = self.run_fixture(fake, profile=task.TREATMENT, mutate=mutation)
+                self.assertEqual(result["status"], "DOTNET_DIAGNOSTIC_FAILED")
+                self.assertTrue(result["watchdog"]["closed"])
+                self.assertFalse(result["watchdog"]["active"])
+                self.assertTrue(result["watchdog"]["errors"])
+                self.assertEqual("stop" in self.docker.calls, not drift)
+                self.assertEqual(result["cleaned"], not drift)
+                self.assertTrue(result["report_persisted"])
+
+    def test_treatment_ancestry_swap_retains_failure_and_never_writes_replacement(self):
+        fake = FakeTask(profile=task.TREATMENT)
+        execute_task = fake.execute
+        old = self.output.with_name("original-treatment-root")
+        def swapped(output):
+            value, code = execute_task(output)
+            self.output.rename(old)
+            self.output.mkdir(mode=0o700)
+            return value, code
+        fake.execute = swapped
+        result = self.run_fixture(fake, profile=task.TREATMENT)
+        self.assertEqual(result["status"], "DOTNET_DIAGNOSTIC_FAILED")
+        self.assertTrue(result["watchdog"]["closed"])
+        self.assertFalse(result["filesystem_ancestry_preserved"])
+        self.assertTrue(result["report_persisted"])
+        self.assertTrue((old / Path(result["attempt_dir"]).name / "runner-result.json").exists())
+        self.assertEqual(list(self.output.iterdir()), [])
+
+    def test_host_rejects_forged_watchdog_success_and_report_failure_cannot_pass(self):
+        result = self.run_fixture(profile=task.TREATMENT)
+        self.assertEqual(result["status"], "DOTNET_FSIZE_TREATMENT_PASSED", result["errors"])
+        for key, replacement in (("active", True), ("finished", False), ("closed", False),
+                                 ("errors", ["failure"]), ("sample_count", True),
+                                 ("schema_version", True),
+                                 ("max_gap_seconds", 1.01), ("samples", []),
+                                 ("max_free_loss_bytes", launcher.MAX_ARTIFACTS + 1)):
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                launcher.validate_watchdog(dict(result["watchdog"], **{key: replacement}))
+        for phase in (None, True, "unwatched"):
+            evidence = copy.deepcopy(result["watchdog"])
+            evidence["samples"][0]["phase"] = phase
+            with self.assertRaises(ValueError):
+                launcher.validate_watchdog(evidence)
+        evidence = copy.deepcopy(result["watchdog"])
+        evidence["max_gap_seconds"] = 0.5
+        evidence["samples"][1]["gap_seconds"] = 0.5
+        with self.assertRaisesRegex(ValueError, "interval"):
+            launcher.validate_watchdog(evidence)
+        with mock.patch.object(helpers.AttemptDirectory, "replace_result", side_effect=OSError("fixture persistence")):
+            failed = self.run_fixture(profile=task.TREATMENT)
+        self.assertEqual(failed["status"], "DOTNET_DIAGNOSTIC_FAILED")
+        self.assertTrue(failed["watchdog"]["closed"])
+        self.assertTrue(failed["cleaned"])
+        self.assertFalse(failed["report_persisted"])
+
+    def test_watchdog_fd_close_failure_is_retained_and_never_claims_closed(self):
+        watcher, path = self.watch_fixture()
+        put(path / "output/version.stdout", b"x")
+        watcher.start()
+        watcher.finish()
+        fd = next(iter(watcher.files.values()))[0]
+        original = os.close
+        def close(number):
+            if number == fd:
+                raise OSError("fixture FD close failed")
+            original(number)
+        with mock.patch.object(launcher.os, "close", side_effect=close):
+            watcher.close()
+        original(fd)
+        evidence = watcher.report()
+        self.assertFalse(evidence["closed"])
+        self.assertIn("fixture FD close failed", evidence["errors"][0])
+        with self.assertRaises(ValueError):
+            launcher.validate_watchdog(evidence)
 
     def test_plan_only_is_read_only_and_cli_is_frozen(self):
         with mock.patch.object(launcher, "execute", side_effect=AssertionError("execute called")), \

@@ -1,13 +1,16 @@
 # Fixed .NET Startup Diagnostic
 
-This separate entry diagnoses startup under the reviewed build restrictions.
-It does not retry UBT, rebuild a target, change the file cap, disable W^X,
-or promote the failed historical build. UE/CARLA/GPU runtime scope remains
+This separate entry diagnoses startup under two fixed profiles. The default
+`control` retains the reviewed 8 GiB file cap and existing observations;
+`startup-fsize-2tib` changes only the version command's process file-size
+treatment. Neither profile retries UBT, rebuilds a target, disables W^X,
+or promotes the failed historical build. UE/CARLA/GPU runtime scope remains
 false, the bridge remains `NOT_IMPLEMENTED`, source-to-binary remains
 `UNKNOWN`, and cause status remains `UNRESOLVED`.
 
-The only CLI option is `--execute`. Default planning creates no directory
-and makes no Docker call:
+The CLI accepts `--execute` and `--profile` with exactly `control` (default)
+or `startup-fsize-2tib`. Default planning creates no directory and makes no
+Docker call:
 
 ```bash
 python3 -B scripts/carla/run_dotnet_startup_diagnostic.py
@@ -19,7 +22,8 @@ After independent review, the coordinator can execute one fresh attempt:
 python3 -B scripts/carla/run_dotnet_startup_diagnostic.py --execute
 ```
 
-There are no image, command, source, preparation, or resource overrides.
+The two named profiles have fixed settings. There are no arbitrary image,
+command, source, preparation, or numeric resource overrides.
 Fresh private attempts live under
 `/home/my/workspace/autodrive/my-ad/artifacts/carla-dotnet-startup/`.
 No original source, prepared snapshot, or prior receipt is mounted or changed.
@@ -28,7 +32,7 @@ Only the independent fixed diagnostic task input is read-only mounted at
 
 ## Fixed Observations
 
-All direct commands use exactly the existing `build_environment()`:
+The control's direct commands use exactly the existing `build_environment()`:
 
 ```text
 /usr/share/dotnet/dotnet --list-runtimes
@@ -54,6 +58,86 @@ and resource caps. GDB uses batch/nx/nh, disabled auto-load/debuginfod,
 startup-with-shell off, and disable-randomization off to preserve ASLR.
 Its only program is the small fixed task-owned `gdb-capture.gdb`.
 No GDB command is read from logs, receipts, source, or user input.
+
+## Fixed File-Size Treatment
+
+The [authoritative treatment plan](carla-dotnet-fsize-treatment-plan.md)
+adds one standalone startup observation while preserving the control and
+its immutable historical receipts. Planning remains read-only:
+
+```bash
+python3 -B scripts/carla/run_dotnet_startup_diagnostic.py --profile startup-fsize-2tib
+```
+
+Only a separately reviewed execution assignment uses:
+
+```bash
+python3 -B scripts/carla/run_dotnet_startup_diagnostic.py --profile startup-fsize-2tib --execute
+```
+
+The treatment runs only `/usr/share/dotnet/dotnet --version`, with the
+control command's exact cwd/environment/W^X settings. It never runs
+inventory commands, GDB, UBT, a compiler or UE/CARLA/GPU. Docker's fsize
+soft/hard limits and the task's checked effective soft/hard limits are
+exactly 2199023255552 bytes (2 TiB). All other bounds remain fixed.
+The launcher specializes only that ulimit and the fixed task profile argv,
+then reuses the pinned effective inspector for every other field.
+It does not mutate the build helper or its 8 GiB evidence-file limits.
+
+`DOTNET_FSIZE_TREATMENT_PASSED` requires a real zero version exit, no timeout
+or capture error, exact stdout `8.0.425` plus one newline, validated source
+and tool identities, matching host/task profiles and effective limits,
+successful host monitoring and confirmed container cleanup. A nonzero or
+signal exit, missing/wrong version output, monitor failure or incomplete
+cleanup cannot pass. Version failures return nonzero as
+`DOTNET_FSIZE_TREATMENT_FAILED`; infrastructure failures use
+`DOTNET_DIAGNOSTIC_FAILED`. The host recomputes the task outcome from the
+retained command and bytes. Selected runtime remains `UNKNOWN`, since this
+new run observes no loaded CoreCLR mapping. All historical build, cause,
+bridge, source-association and runtime scope fields retain their prior
+failed/unknown/unaccepted values.
+
+Raising process fsize also raises the regular-file length limit for the
+process and its children. This is not a memfd-only exemption and does not
+preserve a kernel-enforced 8 GiB regular-file cap or make 2 TiB a physical
+disk/memory allowance. There is no startup hook, loader patch or late
+limit reset.
+
+The host watcher runs synchronously in the attached-client selector loop,
+including when both streams are silent. It targets 100 ms samples, fails
+on an observed gap greater than one second, and records actual maximum
+gap, maximum direct regular-file length, aggregate logical bytes and
+allocated bytes, minimum available space, maximum filesystem free-space
+loss and the last 64 samples. Each sample distinguishes attached observation
+from the final static check after cleanup. Allocation includes the fixed directories'
+`st_blocks` as well as regular files. The baseline is taken through the
+fresh attempt FD before task input/inspect creation.
+
+Every sample checks held no-follow directory/file FDs and all actual
+ancestor identities. Unknown, special, linked, missing or replaced entries
+fail. A direct regular file over 8 GiB, aggregate logical/allocation over
+64 MiB, available space below 256 GiB or observed free-space loss over
+64 MiB fails. Actual violating extrema and named reasons remain in the
+report. The final report has an explicit byte/allocation allowance inside
+the acceptance budget. Captured streams keep their exact pre-write byte
+ceilings.
+
+These file/disk conditions are sampled abort and acceptance thresholds,
+not hard quotas: scheduling, write speed and stop/cleanup latency can
+overshoot them; shared-filesystem activity affects attribution, and
+unlinked-but-open files escape directory enumeration. Private tmpfs and
+cgroup memory limits remain kernel bounds. No report calls the monitored
+8 GiB/64 MiB thresholds kernel guarantees.
+
+The watcher makes no Docker calls and spawns no thread. On failure, the
+attached client is reaped, observation ends, and the existing serial
+cleanup verifies the full container ID and labels before stopping/removing.
+Changed ownership prevents cleanup; its error remains explicit.
+Final acceptance requires finished/closed, inactive, error-free monitoring
+with valid bounded sample and summary evidence. Watcher or persistence
+failure cannot become a passing treatment report.
+
+## Control Trace
 
 The fixed GDB Python program first records `os.uname()` and bounded
 `show architecture` output. Both must confirm Linux AArch64 before it
@@ -128,7 +212,8 @@ The same effective restrictions remain required: runc, Linux/arm64,
 drop ALL capabilities, no-new-privileges, no GPU/devices/driver/socket
 mounts, no healthcheck/restart, daemon log driver none, private HOME/tmp,
 CPU 2, memory and memory-plus-swap 32 GiB each, and pids 512.
-Core size remains 0 and fsize remains 8 GiB. There is no UID-wide nproc
+Core size remains 0; fsize is 8 GiB for control and exactly 2 TiB only for
+the fixed treatment. There is no UID-wide nproc
 or address-space limit. The inspector is checked twice before start.
 
 The attached container deadline is 600 seconds; simple commands have at
@@ -172,7 +257,7 @@ or incomplete/truncated captures cannot receive that status.
 evidence was unavailable or incomplete; partial traces and their errors
 remain retained, with `gdb_capture_complete=false`. Generated traces mark
 delivery/capture failures `SIGXFSZ_PARTIAL` instead of completed capture.
-These three completed diagnostic outcomes return CLI zero without passing
+These three completed control outcomes return CLI zero without passing
 any build, provenance, or runtime gate.
 
 Other startup failures or infrastructure/capture/cleanup errors report
@@ -229,3 +314,15 @@ by the name-database-free simulation with its original unknown-syscall error.
 The real plan-only CLI passed with the worktree's explicit `613ffac` helper
 revision, and read-only hashes confirmed main still has the accepted
 `d8483e0` pair. No actual diagnostic was executed for this change.
+
+The fixed-treatment implementation adds 20 focused tests while retaining
+all 40 control/numeric tests. Its 60 diagnostic tests and 49 existing runner
+tests pass together (109 tests, no skips). Scaled sparse/dense files and
+fake clocks cover threshold boundaries, free-space loss, interval gaps,
+watcher exceptions, inode/ancestor drift and incomplete evidence. Small
+Python subprocess fixtures exercise silent attached transport and exact
+pre-write ceilings; no Docker daemon, dotnet, GDB or compiler runs.
+Both real CLI plan-only profiles pass with the explicit worktree helper
+revision `613ffac`; the unchanged main helpers still match `d8483e0`.
+No actual treatment, source scan/copy or resource-limit change has been
+performed by this implementation task.
