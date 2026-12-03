@@ -266,3 +266,71 @@ memory/swap 各 32 GiB、无网络/设备/GPU、只读 rootfs、独立副本挂�
 容器、运行目标 UBT 命令，最后核对实际退出、原始输入保全、输出及清理。
 本节只记录任务已派发，不提前声明 UBT 已启动或新 binary 已产生；
 最终结果须区分 no-op、失败和带缓存来源限制的 PARTIAL。
+
+## 第一次真实构建失败
+
+实际任务 `ctx_43b034e52877` 已运行一次固定入口，CLI 返回 1。
+最终 `BUILD_FAILED`，阶段 `ubt`；`ubt_exit=-25`（SIGXFSZ），task/container
+均返回 1。不是编译通过、no-op 成功或新基线 binary 构建完成。
+
+```text
+run/output/carla-isolated-20261203T192206Z-d544887379ec4755aa2c673104c3e761/
+```
+
+上面的 `run` 指本记录已经给出的准备目录。真实命令使用
+`scripts/carla/run_isolated_baseline.py --execute --preparation-dir <该目录>`，
+清理 loader 环境并保持全部已审查参数。运行开始时间字段为
+2026-12-03 20:16:52 UTC，容器结束于 20:18:23 UTC；
+此前 launcher 执行了规定的输入验证、封存和启动前再次验证。
+目录名的时间不是 UBT 或容器实际启动时间。
+
+| 证据 | 实际结果 |
+| --- | --- |
+| `action_kind` | `NO_ACTION`，compile/link/other 均为 0 |
+| 选定前后 inventory | 各 41811 个缓存输入；描述符和实际摘要相同 |
+| 选定产物变化 | 0，`new_binary=false`，没有 stage |
+| container/UBT stdout、stderr | 四个文件均为 0 字节，未生成 `ubt.log` |
+| OOM、restart | false、0 |
+| 原始输入、祖先身份、回执持久化 | 验证均为 true，封存输入摘要保持一致 |
+| 清理 | 完整 owner/run/image 身份核对后确认 stopped、removed，`cleaned=true` |
+| 完整源码关联 | `source_to_binary=UNKNOWN`、`full_action_binding=false` |
+
+容器完整 ID 为
+`2167253b380ddf3e45a06e499696b902f61ea9a735ceb1c5e5c16b62c42ad0ca`。
+保存的实际 inspect 确认固定镜像、runc、user 1000:1000、无网络/设备/GPU、
+只读 rootfs、限定挂载、2 CPU、memory/swap 各 32 GiB、pids 512、
+core 0、文件上限 8589934592 字节和 daemon log none，未改动限制来强行通过。
+
+协调者用不跟随链接的 helper 核对 stdout 与 `runner-result.json`
+内容相等、task-result 与 runner 内嵌结果相等，并核对下列摘要。
+这次仅读取小回执及约 9.3 MiB 的选定清单，没有重复验证整个源码树。
+
+| 文件 | 字节 | SHA256 |
+| --- | --- | --- |
+| `artifacts/carla-isolated-baseline-20261203/build-execute-001.json` 及 attempt 的 `runner-result.json` | 各 36615 | `241b133165e25af00da8b5047af21bc6ab278833cb0c8b6a71cb22e76783eb20` |
+| attempt 的 `output/task-result.json` | 10558 | `c5398c097fc37e3740a6ecb652b0323d0c534ea083635d1f7e199da0d2314e36` |
+| `output/artifacts-before.jsonl` 与 `output/artifacts-after.jsonl` | 各 9755203 | `16d49c2c29da13c059b922450cc01511f7e0ae3d3d26bcde0d8f362b2d09ee96` |
+
+原始记录保留，不重写两个空的 `errors=[]` 数组来补充推断。当前实现对
+正常返回的非零/负进程退出只写 `BUILD_FAILED` 与 raw `ubt_exit`，
+没有补入结构化错误。已派发小修复，为未来结果明确写入
+`PROCESS_SIGNAL`/`PROCESS_EXIT`、原始返回码及可识别的信号名，
+保持历史失败、退出和产物分类不变。
+
+## 下一步：有界启动诊断
+
+SIGXFSZ 提示命中文件大小限制，但当前记录不能确定是哪一个文件或操作；
+空日志也不证明 managed Main 一定未进入。不能因磁盘没增加 8 GiB 就排除
+临时文件或匿名文件长度操作，也不能把单一信号写成 CARLA/驱动根因。
+
+已分别派发只读源码分析与固定 `.NET` 启动诊断实现：新诊断不挂载
+原始源码或准备副本，不重跑 UBT，不放宽 8 GiB 文件上限或关闭保护，
+仅在固定 image 内记录版本及 `dotnet --version` 是否复现。
+如复现，再在同样限制下尝试已有 GDB 的有界 syscall/signal 记录，
+关联具体 FD、请求长度、返回值和回溯；工具缺失或 tracing 被隔离策略拒绝
+则保留“不可用”，不安装或加权限。实现审查后再执行。
+
+目前只读分析提供了 `.NET` 匿名可执行内存映射逻辑长度的候选线索，
+尚未识别实际 image 所选 runtime patch，也没有系统调用证据，因此根因
+仍为未确定。后续诊断成功不会把这次构建失败追认为成功。GPU/CARLA
+runtime 仍暂停，bridge 仍 `NOT_IMPLEMENTED`。
