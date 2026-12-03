@@ -25,6 +25,7 @@ launcher = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(launcher)
 task, helpers = launcher.task, launcher.helpers
 SPACE = SimpleNamespace(free=1024 * 1024**3)
+ARCHITECTURE = 'The target architecture is set to "auto" (currently "aarch64").\n'
 
 
 def put(path, data=b""):
@@ -33,6 +34,11 @@ def put(path, data=b""):
 
 
 def captured():
+    entry = {
+        "sequence": 2, "syscall": "ftruncate", "syscall_number": 46, "catchpoint": 2,
+        "phase": "ENTRY", "phase_basis": task.PHASE_BASIS, "thread_ptid": [123, 123, 0],
+        "fd": 7, "requested_length": 2199023255552,
+    }
     return {
         "schema_version": 1, "status": "SIGXFSZ_CAPTURED", "stop_signal": "SIGXFSZ",
         "cause_confirmed": False, "inferior_pid": 123, "inferior_cleanup_confirmed": True,
@@ -43,8 +49,16 @@ def captured():
         "disassembly": "fixture disassembly", "siginfo": "fixture siginfo",
         "descriptors": [{"fd": 7, "link_text": "/memfd:fixture (deleted)",
                          "identity": {"st_ino": 42}, "fdinfo": "pos: 0\n"}],
-        "syscalls": [{"sequence": 2, "syscall": "ftruncate", "phase": "ENTRY",
-                      "fd": 7, "requested_length": 2199023255552}],
+        "architecture_context": {
+            "system": "Linux", "machine": "aarch64", "gdb_show_architecture": ARCHITECTURE,
+            "linux_aarch64_confirmed": True,
+        },
+        "syscall_numbers": {"memfd_create": 279, "ftruncate": 46},
+        "syscall_catchpoints": [
+            {"catchpoint": 1, "syscall": "memfd_create", "syscall_number": 279},
+            {"catchpoint": 2, "syscall": "ftruncate", "syscall_number": 46},
+        ],
+        "syscalls": [entry], "pending_syscalls": [copy.deepcopy(entry)],
         "loaded_runtime": [], "errors": [],
     }
 
@@ -64,7 +78,7 @@ class FakeTask:
     def run(self, name, output, deadline):
         self.calls.append(name)
         raw = {
-            "list-runtimes": b"Microsoft.NETCore.App 8.0.21 [/usr/share/dotnet/shared/Microsoft.NETCore.App]\n",
+            "list-runtimes": b"Microsoft.NETCore.App 8.0.31 [/usr/share/dotnet/shared/Microsoft.NETCore.App]\n",
             "list-sdks": b"8.0.425 [/usr/share/dotnet/sdk]\n",
             "version": b"8.0.425\n" if self.version == 0 else b"",
             "gdb": b"fixed fixture GDB output\n",
@@ -662,39 +676,66 @@ class DiagnosticTests(unittest.TestCase):
             mock.call(task.resource.RLIMIT_FSIZE, (8 * 1024**3, 8 * 1024**3)),
         ])
 
-    def simulate_gdb(self, delivery="normal"):
-        output = self.root / ("simulated-gdb-" + delivery)
-        output.mkdir(mode=0o700)
-        source = task.gdb_script().decode()
+    def simulate_gdb(self, delivery="normal", *, architecture=ARCHITECTURE, system="Linux",
+                     machine="aarch64", unsupported_numeric=None, signal_before_return=False,
+                     interleaved=False, program=None):
+        output = Path(tempfile.mkdtemp(prefix="simulated-gdb-", dir=self.root))
+        source = (task.gdb_script() if program is None else program).decode()
         self.assertTrue(source.startswith("python\n") and source.endswith("\nend\n"))
         native = source[len("python\n"):-len("\nend\n")]
-        inferior = SimpleNamespace(pid=123, read_memory=lambda address, size: b"doublemapper\0" + b"\0" * 51)
-        callbacks, breaks, calls = {}, [], []
+        inferior = SimpleNamespace(pid=0, read_memory=lambda address, size: b"doublemapper\0" + b"\0" * 51)
+        callbacks, breaks, calls, catch_ids = {}, [], [], {}
         current = 0
         lengths = 2199023255552
+        thread, other_thread = (123, 123, 0), (123, 124, 0)
         snapshots = [
-            {"x0": 4096, "x1": 0}, {"x0": 7, "x1": 0},
-            {"x0": 7, "x1": lengths}, {"x0": 2**64 - 27, "x1": lengths},
-            {"x0": 2**64 - 27, "x1": lengths},
+            ("memfd_create", thread, {"x0": 4096, "x1": 0}),
+            ("memfd_create", thread, {"x0": 7, "x1": 0}),
+            ("ftruncate", thread, {"x0": 7, "x1": lengths}),
         ]
+        if interleaved:
+            snapshots.append(("ftruncate", other_thread, {"x0": 9, "x1": 4096}))
+        if not signal_before_return:
+            snapshots.append(("ftruncate", thread, {"x0": 2**64 - 27, "x1": lengths}))
+            if interleaved:
+                snapshots.append(("ftruncate", other_thread, {"x0": 0, "x1": 4096}))
+        snapshots.append(("SIGXFSZ", thread, {
+            "x0": 999 if signal_before_return else 2**64 - 27, "x1": lengths,
+        }))
         def emit():
-            if current == 4:
+            syscall = snapshots[current][0]
+            if syscall == "SIGXFSZ":
                 callbacks["stop"](SimpleNamespace(stop_signal="SIGXFSZ"))
             else:
-                number = 1 if current < 2 else 2
+                number = catch_ids[task.SYSCALL_NUMBERS[syscall]]
                 callbacks["stop"](SimpleNamespace(breakpoints=[SimpleNamespace(number=number)]))
         def execute(command, to_string=False):
             nonlocal current
             calls.append(command)
-            if command.startswith("catch "):
-                breaks.append(SimpleNamespace(number=len(breaks) + 1))
+            if command == "show architecture":
+                if architecture is None:
+                    raise RuntimeError("fixture architecture query unavailable")
+                return architecture
+            if command.startswith("catch syscall "):
+                token = command.removeprefix("catch syscall ")
+                if token not in ("279", "46"):
+                    raise RuntimeError("Unknown syscall name '%s'." % token)
+                number = int(token)
+                if number == unsupported_numeric:
+                    raise RuntimeError("fixture numeric syscall catch unavailable: " + token)
+                point = SimpleNamespace(number=11 + len(breaks) * 7)
+                breaks.append(point)
+                catch_ids[number] = point.number
+            elif command == "catch signal SIGXFSZ":
+                breaks.append(SimpleNamespace(number=11 + len(breaks) * 7))
             elif command == "run":
+                inferior.pid = 123
                 emit()
             elif command == "continue":
                 current += 1
                 emit()
             elif command == "signal SIGXFSZ":
-                self.assertEqual(current, 4)
+                self.assertEqual(snapshots[current][0], "SIGXFSZ")
                 if delivery == "error":
                     raise RuntimeError("fixture signal delivery failed")
                 if delivery != "stays-alive":
@@ -710,13 +751,14 @@ class DiagnosticTests(unittest.TestCase):
                 if delivery in ("missing-signal", "stays-alive"):
                     raise ValueError("fixture final signal unavailable")
                 return 11 if delivery == "wrong-signal" else 25
-            return snapshots[current].get(expression[1:], 1234)
+            return snapshots[current][2].get(expression[1:], 1234)
         gdb = SimpleNamespace(
             events=SimpleNamespace(
                 stop=SimpleNamespace(connect=lambda callback: callbacks.update(stop=callback)),
                 exited=SimpleNamespace(connect=lambda callback: callbacks.update(exited=callback))),
             execute=execute, parse_and_eval=evaluate, breakpoints=lambda: breaks,
-            selected_inferior=lambda: inferior, selected_thread=lambda: SimpleNamespace(ptid=(123, 123, 0)),
+            selected_inferior=lambda: inferior,
+            selected_thread=lambda: SimpleNamespace(ptid=snapshots[current][1]),
         )
         runtime = "/usr/share/dotnet/shared/Microsoft.NETCore.App/8.0.21/libcoreclr.so"
         image = b"runtime-fixture"
@@ -728,6 +770,7 @@ class DiagnosticTests(unittest.TestCase):
             "/proc/123/limits": b"Max file size 8589934592 8589934592 bytes\nMax core file size 0 0 bytes\n",
             "/proc/123/maps": f"1000-2000 r-xp 00000000 00:01 42 {runtime}\n".encode(),
             "/proc/123/fdinfo/7": b"pos:\t0\nflags:\t0100002\nmnt_id:\t1\nino:\t42\n",
+            "/proc/123/fdinfo/9": b"pos:\t0\nflags:\t0100002\nmnt_id:\t1\nino:\t43\n",
         }
         handles = {}
         real_open, real_read, real_close, real_stat = os.open, os.read, os.close, os.fstat
@@ -754,33 +797,59 @@ class DiagnosticTests(unittest.TestCase):
         fake_os.open, fake_os.close = opened, closed
         fake_os.read = lambda number, size: handles[number].read(size) if number in handles else real_read(number, size)
         fake_os.fstat = lambda number: metadata if number in handles else real_stat(number)
-        fake_os.stat = lambda path: metadata if path == "/proc/123/fd/7" else self.fail("unexpected stat target")
+        fake_os.stat = lambda path: metadata if path in ("/proc/123/fd/7", "/proc/123/fd/9") \
+            else self.fail("unexpected stat target")
         fake_os.readlink = lambda path: "/memfd:doublemapper (deleted)" \
-            if path == "/proc/123/fd/7" else self.fail("unexpected readlink target")
+            if path in ("/proc/123/fd/7", "/proc/123/fd/9") else self.fail("unexpected readlink target")
         fake_os.path = SimpleNamespace(realpath=lambda path: path)
         fake_os.getpid = lambda: 900
+        fake_os.uname = lambda: SimpleNamespace(sysname=system, machine=machine)
         with mock.patch.dict(sys.modules, {"gdb": gdb, "os": fake_os}):
             exec(compile(native, "fixed-gdb-fixture", "exec"), {})
         evidence = json.loads((output / "gdb-evidence.json").read_bytes())
+        self.assertEqual(handles, {})
+        self.assertFalse(evidence["cause_confirmed"])
+        if "run" not in calls:
+            self.assertEqual(inferior.pid, 0)
+            self.assertEqual(evidence["syscalls"], [])
+            self.assertFalse(evidence["inferior_kill_attempted"])
+            return evidence, calls
         entry = next(row for row in evidence["syscalls"]
                      if row["syscall"] == "ftruncate" and row["phase"] == "ENTRY")
-        returned = next(row for row in evidence["syscalls"]
-                        if row["syscall"] == "ftruncate" and row["phase"] == "RETURN")
         self.assertEqual(entry["fd"], 7)
         self.assertEqual(entry["requested_length"], lengths)
         self.assertEqual(entry["descriptor_at_entry"]["link_text"], "/memfd:doublemapper (deleted)")
-        self.assertEqual(returned["signed_return"], -27)
-        self.assertEqual(evidence["registers"]["x0"], 2**64 - 27)
+        if signal_before_return:
+            self.assertFalse(any(row["syscall"] == "ftruncate" and row["phase"] == "RETURN"
+                                 for row in evidence["syscalls"]))
+            self.assertEqual(evidence["registers"]["x0"], 999)
+            self.assertIn(entry, evidence["pending_syscalls"])
+        else:
+            returned = next(row for row in evidence["syscalls"]
+                            if row["syscall"] == "ftruncate" and row["phase"] == "RETURN")
+            self.assertEqual(returned["signed_return"], -27)
+            self.assertEqual(returned["fd"], entry["fd"])
+            self.assertEqual(returned["requested_length"], entry["requested_length"])
+            self.assertEqual(returned["entry_sequence"], entry["sequence"])
+            self.assertEqual(evidence["registers"]["x0"], 2**64 - 27)
+            self.assertEqual(evidence["pending_syscalls"], [])
         self.assertTrue(evidence["inferior_cleanup_confirmed"])
         self.assertTrue(evidence["environment_matches"])
         self.assertTrue(evidence["limits_match"])
         self.assertEqual(evidence["loaded_runtime"][0]["sha256"], hashlib.sha256(image).hexdigest())
-        self.assertFalse(evidence["cause_confirmed"])
-        self.assertEqual(handles, {})
         return evidence, calls
 
     def test_fixed_gdb_python_saves_entry_fd_before_return_and_passes_signal(self):
         evidence, calls = self.simulate_gdb()
+        self.assertEqual([call for call in calls if call.startswith("catch syscall ")],
+                         ["catch syscall 279", "catch syscall 46"])
+        self.assertLess(calls.index("show architecture"), calls.index("catch syscall 279"))
+        self.assertLess(calls.index("catch syscall 46"), calls.index("run"))
+        self.assertEqual(evidence["syscall_numbers"], {"memfd_create": 279, "ftruncate": 46})
+        self.assertEqual(evidence["syscall_catchpoints"], [
+            {"catchpoint": 11, "syscall": "memfd_create", "syscall_number": 279},
+            {"catchpoint": 18, "syscall": "ftruncate", "syscall_number": 46},
+        ])
         self.assertEqual(evidence["inferior_final_signal"], 25)
         self.assertEqual(evidence["errors"], [])
         self.assertFalse(evidence["inferior_kill_attempted"])
@@ -789,6 +858,157 @@ class DiagnosticTests(unittest.TestCase):
         self.assertEqual(calls[-1], "signal SIGXFSZ")
         result = self.run_fixture(FakeTask(-25, evidence=evidence))
         self.assertEqual(result["status"], "DOTNET_SIGXFSZ_CAPTURED", result["errors"])
+        observed = result["task_result"]
+        self.assertEqual(observed["gdb_architecture_context"], evidence["architecture_context"])
+        self.assertEqual(observed["gdb_syscall_numbers"], evidence["syscall_numbers"])
+        self.assertEqual(observed["selected_runtime"]["identities"][0]["runtime_version"], "8.0.21")
+        self.assertFalse(result["cause_confirmed"])
+
+    def test_numeric_catches_reject_name_based_regression_before_inferior_launch(self):
+        program = task.gdb_script()
+        needle = b'gdb.execute("catch syscall " + str(number))'
+        self.assertEqual(program.count(needle), 1)
+        old_names = program.replace(needle, b'gdb.execute("catch syscall " + syscall)')
+        evidence, calls = self.simulate_gdb(program=old_names)
+        self.assertEqual(evidence["status"], "GDB_UNAVAILABLE")
+        self.assertEqual(evidence["errors"], ["Unknown syscall name 'memfd_create'."])
+        self.assertNotIn("run", calls)
+        self.assertFalse(task.capture_available(evidence))
+        result = self.run_fixture(FakeTask(-25, evidence=evidence))
+        self.assertEqual(result["status"], "DOTNET_SIGXFSZ_UNRESOLVED", result["errors"])
+        self.assertEqual(result["task_result"]["selected_runtime"], {"status": "UNKNOWN"})
+
+    def test_explicit_aarch64_architecture_is_recorded_without_forcing_a_target(self):
+        architecture = 'The target architecture is set to "aarch64".\n'
+        evidence, calls = self.simulate_gdb(architecture=architecture)
+        self.assertTrue(task.capture_available(evidence))
+        self.assertEqual(evidence["architecture_context"]["gdb_show_architecture"], architecture)
+        self.assertFalse(any(call.startswith("set architecture") for call in calls))
+        result = self.run_fixture(FakeTask(-25, evidence=evidence))
+        self.assertEqual(result["status"], "DOTNET_SIGXFSZ_CAPTURED", result["errors"])
+
+    def test_unconfirmed_architecture_never_creates_catches_or_launches_inferior(self):
+        variants = (
+            {"architecture": 'The target architecture is set to "auto" (currently "i386:x86-64").\n'},
+            {"architecture": "aarch64"},
+            {"architecture": ARCHITECTURE + "unexpected architecture text"},
+            {"architecture": "x" * 513},
+            {"architecture": None},
+            {"system": "Darwin"},
+            {"machine": "x86_64"},
+        )
+        for parameters in variants:
+            with self.subTest(parameters=parameters):
+                evidence, calls = self.simulate_gdb(**parameters)
+                self.assertEqual(evidence["status"], "GDB_UNAVAILABLE")
+                self.assertTrue(evidence["errors"])
+                self.assertFalse(evidence["architecture_context"]["linux_aarch64_confirmed"])
+                self.assertFalse(any(call.startswith("catch ") for call in calls))
+                self.assertNotIn("run", calls)
+                self.assertFalse(task.capture_available(evidence))
+                result = self.run_fixture(FakeTask(-25, evidence=evidence))
+                self.assertEqual(result["status"], "DOTNET_SIGXFSZ_UNRESOLVED", result["errors"])
+                self.assertEqual(result["task_result"]["gdb_capture_errors"], evidence["errors"])
+                self.assertEqual(result["task_result"]["selected_runtime"], {"status": "UNKNOWN"})
+                self.assertTrue(result["cleaned"])
+
+    def test_unsupported_numeric_catch_retains_partial_setup_without_running(self):
+        evidence, calls = self.simulate_gdb(unsupported_numeric=46)
+        self.assertEqual(evidence["status"], "GDB_UNAVAILABLE")
+        self.assertEqual(evidence["errors"], ["fixture numeric syscall catch unavailable: 46"])
+        self.assertEqual(evidence["syscall_catchpoints"], [
+            {"catchpoint": 11, "syscall": "memfd_create", "syscall_number": 279},
+        ])
+        self.assertNotIn("run", calls)
+        self.assertFalse(task.capture_available(evidence))
+        result = self.run_fixture(FakeTask(-25, evidence=evidence))
+        self.assertEqual(result["status"], "DOTNET_SIGXFSZ_UNRESOLVED", result["errors"])
+        self.assertEqual(result["task_result"]["selected_runtime"], {"status": "UNKNOWN"})
+        self.assertTrue(result["cleaned"])
+
+    def test_signal_before_matching_return_preserves_entry_without_inventing_return(self):
+        evidence, calls = self.simulate_gdb(signal_before_return=True)
+        self.assertEqual(len(evidence["pending_syscalls"]), 1)
+        pending = evidence["pending_syscalls"][0]
+        self.assertEqual(pending["phase"], "ENTRY")
+        self.assertEqual(pending["fd"], 7)
+        self.assertEqual(pending["requested_length"], 2199023255552)
+        self.assertEqual(pending["thread_ptid"], [123, 123, 0])
+        self.assertFalse({"signed_return", "raw_return", "entry_sequence"}.intersection(pending))
+        self.assertTrue(task.capture_available(evidence))
+        self.assertEqual(calls[-1], "signal SIGXFSZ")
+        result = self.run_fixture(FakeTask(-25, evidence=evidence))
+        self.assertEqual(result["status"], "DOTNET_SIGXFSZ_CAPTURED", result["errors"])
+        retained = Path(result["attempt_dir"]) / "output/gdb-evidence.json"
+        self.assertEqual(json.loads(retained.read_bytes())["pending_syscalls"], [pending])
+        self.assertEqual(result["cause_status"], "UNRESOLVED")
+        self.assertFalse(result["cause_confirmed"])
+
+    def test_interleaved_thread_stops_pair_with_their_own_entry_arguments(self):
+        evidence, _ = self.simulate_gdb(interleaved=True)
+        records = [row for row in evidence["syscalls"] if row["syscall"] == "ftruncate"]
+        self.assertEqual([row["phase"] for row in records], ["ENTRY", "ENTRY", "RETURN", "RETURN"])
+        for entry, returned in zip(records[:2], records[2:]):
+            self.assertEqual(returned["thread_ptid"], entry["thread_ptid"])
+            self.assertEqual(returned["fd"], entry["fd"])
+            self.assertEqual(returned["requested_length"], entry["requested_length"])
+            self.assertEqual(returned["entry_sequence"], entry["sequence"])
+        self.assertEqual([row["fd"] for row in records], [7, 9, 7, 9])
+        self.assertTrue(task.capture_available(evidence))
+        result = self.run_fixture(FakeTask(-25, evidence=evidence))
+        self.assertEqual(result["status"], "DOTNET_SIGXFSZ_CAPTURED", result["errors"])
+
+    def test_invalid_syscall_context_stays_unresolved_through_task_and_host(self):
+        variants = [
+            ("float-number", lambda value: value["syscall_numbers"].update(ftruncate=46.0)),
+            ("wrong-number", lambda value: value["syscall_numbers"].update(ftruncate=47)),
+            ("bool-catchpoint", lambda value: value["syscall_catchpoints"][0].update(catchpoint=True)),
+            ("unhashable-name", lambda value: value["syscall_catchpoints"][0].update(syscall=[])),
+            ("wrong-catch-number", lambda value: value["syscall_catchpoints"][0].update(syscall_number=46)),
+            ("duplicate-catchpoint", lambda value: value["syscall_catchpoints"][1].update(catchpoint=1)),
+            ("wrong-record-number", lambda value: value["syscalls"][0].update(syscall_number=279)),
+            ("missing-phase-basis", lambda value: value["syscalls"][0].pop("phase_basis")),
+            ("missing-thread", lambda value: value["syscalls"][0].pop("thread_ptid")),
+            ("invented-pending-return", lambda value: value["pending_syscalls"][0].update(phase="RETURN")),
+            ("invented-entry-result", lambda value: value["syscalls"][0].update(signed_return=-27)),
+        ]
+        variants.extend((f"missing-{key}", lambda value, key=key: value.pop(key)) for key in (
+            "architecture_context", "syscall_numbers", "syscall_catchpoints", "pending_syscalls",
+        ))
+        for name, mutation in variants:
+            with self.subTest(name=name):
+                evidence = captured()
+                mutation(evidence)
+                self.assertFalse(task.capture_available(evidence))
+                result = self.run_fixture(FakeTask(-25, evidence=evidence))
+                self.assertEqual(result["status"], "DOTNET_SIGXFSZ_UNRESOLVED", result["errors"])
+                self.assertFalse(result["task_result"]["gdb_capture_complete"])
+                retained = Path(result["attempt_dir"]) / "output/gdb-evidence.json"
+                self.assertEqual(json.loads(retained.read_bytes()), evidence)
+                self.assertTrue(result["cleaned"])
+
+    def test_host_rejects_architecture_or_number_summary_drift_from_retained_trace(self):
+        context = captured()["architecture_context"]
+        variants = (
+            ("gdb_architecture_context", {}),
+            ("gdb_architecture_context", dict(context, linux_aarch64_confirmed=1)),
+            ("gdb_syscall_numbers", {}),
+            ("gdb_syscall_numbers", {"memfd_create": 279, "ftruncate": 46.0}),
+        )
+        for key, replacement in variants:
+            with self.subTest(key=key, replacement=replacement):
+                fake = FakeTask(-25)
+                execute_task = fake.execute
+                def forged(output):
+                    value, code = execute_task(output)
+                    value[key] = replacement
+                    (output / "task-result.json").write_text(json.dumps(value))
+                    return value, code
+                fake.execute = forged
+                result = self.run_fixture(fake)
+                self.assertEqual(result["status"], "DOTNET_DIAGNOSTIC_FAILED")
+                self.assertIn("architecture/syscall context", result["errors"][0]["error"])
+                self.assertTrue(result["cleaned"])
 
     def test_generated_gdb_partial_delivery_is_retained_unresolved_through_host(self):
         for delivery in ("error", "missing-signal", "wrong-signal", "stays-alive"):

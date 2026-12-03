@@ -55,12 +55,25 @@ startup-with-shell off, and disable-randomization off to preserve ASLR.
 Its only program is the small fixed task-owned `gdb-capture.gdb`.
 No GDB command is read from logs, receipts, source, or user input.
 
-The fixed GDB Python program catches `memfd_create`, `ftruncate` and
-`SIGXFSZ`, with at most 128 observation stops and 64 retained syscall
-observations. It pairs syscall entries/returns by thread and catchpoint,
-saves the entry FD/length before a return can overwrite `x0`, and retains
-raw ARM64 registers and signed returns. These records are observations;
-the program does not label a syscall as the established cause.
+The fixed GDB Python program first records `os.uname()` and bounded
+`show architecture` output. Both must confirm Linux AArch64 before it
+installs numeric syscall catchpoints: `memfd_create` 279 and `ftruncate`
+46, followed by `SIGXFSZ`. These numbers use the Linux AArch64 generic
+syscall table; they are not portable. No architecture is forced.
+An unavailable/malformed architecture query, mismatch, or unsupported
+numeric catchpoint stops setup before inferior launch and remains unresolved.
+Numeric catches avoid dependence on GDB's optional syscall-name database.
+
+There are still at most 128 observation stops and 64 retained syscall
+observations. Each records its canonical name, number, catchpoint, thread
+identity and phase basis. Catchpoint identity selects the syscall; phase
+pairing follows that thread's ordered stops from the fresh fixed run.
+The program saves entry FD/length before a return can overwrite `x0`,
+retains raw ARM64 registers and observed signed returns, and separately
+preserves pending entries if SIGXFSZ arrives before a matching return.
+A pending entry has no invented return or assumed errno such as `EFBIG`.
+These records are observations; the program does not label a syscall as
+the established cause.
 
 At the signal stop it captures siginfo, registers, a 12-frame backtrace,
 and 16 instructions near PC. It verifies the inferior's parent, uid and
@@ -142,13 +155,17 @@ attached streams, `runner-result.json`, a sealed input task, and task output:
 command streams, `task-result.json`, and conditional fixed GDB program/trace.
 The final result records helper/task identities, command tool hashes,
 SDK metadata identities, output file hashes, limits and all retained errors.
+Architecture context and the exact syscall-number mapping are copied into
+the task result and checked against the retained trace by the host.
 
 `DOTNET_STARTUP_NOT_REPRODUCED` means the non-debugged version command
 returned zero; no GDB trial follows. `DOTNET_SIGXFSZ_CAPTURED` means the
 signal was reproduced and the complete bounded trace/environment/limits
 checks succeeded, with a canonical empty error array, an explicitly false
 forced-kill flag, and normal termination confirmed by an integer final
-signal exactly `SIGXFSZ`. Cleanup alone cannot prove normal signal delivery.
+signal exactly `SIGXFSZ`. The exact typed architecture, syscall-number and
+catchpoint context must also be present. Cleanup alone cannot prove normal
+signal delivery.
 Missing fields, null/wrong/bool/float final signals, errors, forced kills,
 or incomplete/truncated captures cannot receive that status.
 `DOTNET_SIGXFSZ_UNRESOLVED` means the original signal reproduced but debugger
@@ -164,6 +181,13 @@ nonzero. Every outcome keeps `historical_build_status=BUILD_FAILED`,
 `cause_confirmed=false`, `cause_status=UNRESOLVED` and all five runtime
 scope fields false. A later cause assessment needs independent review of
 actual captured FD/length/syscall/runtime evidence, not SIGXFSZ alone.
+
+The first supervised diagnostic on 2026-12-03 reported installed
+Microsoft.NETCore.App/AspNetCore.App 8.0.31 and SDK 8.0.425. Its initial
+`--version` died with SIGXFSZ, while GDB failed before launching the inferior
+with `Unknown syscall name 'memfd_create'.` Those inventory results do not
+identify a loaded CoreCLR. That retained diagnosis remains unresolved with
+selected runtime `UNKNOWN`; this compatibility change does not retry it.
 
 ## Fixture Verification
 
@@ -190,3 +214,18 @@ Generated GDB simulations and full task/host fixtures retain delivery
 errors, wrong/missing final signals and forced kills as unresolved.
 Regression sensitivity checks reject the prior `f1ace69` bootstrap and
 capture classifier without using actual Docker or tools.
+
+Numeric-catch fixtures use a fake GDB that rejects syscall names and accepts
+only the exact numeric catches. They cover architecture mismatch/unavailable
+queries, unsupported numeric catches, malformed context, host summary drift,
+interleaved thread pairing, overwritten `x0`, and SIGXFSZ before a return.
+The old name-based catch form fails before inferior launch in this fixture.
+Installed runtime inventory and a mapped CoreCLR deliberately have different
+fixture versions, so inventory cannot become selected-runtime proof.
+On 2026-12-03, ten focused compatibility checks and all 40 diagnostic plus
+49 runner fixtures passed (89 combined tests, no skips). The exact
+`a52860d` generated script was also rejected
+by the name-database-free simulation with its original unknown-syscall error.
+The real plan-only CLI passed with the worktree's explicit `613ffac` helper
+revision, and read-only hashes confirmed main still has the accepted
+`d8483e0` pair. No actual diagnostic was executed for this change.

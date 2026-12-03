@@ -29,6 +29,11 @@ MAX_JSON = 1024**2
 FILE_LIMIT = 8 * 1024**3
 RESERVE = 256 * 1024**3
 OUTPUT = Path("/output")
+SYSCALL_NUMBERS = {"memfd_create": 279, "ftruncate": 46}
+GDB_ARCHITECTURE_PATTERN = (
+    r'The target architecture is set to (?:"auto" \(currently "aarch64"\)|"aarch64")\.'
+)
+PHASE_BASIS = "PER_THREAD_PAIRED_STOPS_FROM_FRESH_RUN"
 SCOPE = dict.fromkeys((
     "engine_runtime_tested", "gpu_runtime_tested", "carla_runtime_accepted",
     "fault_reproduced", "profile_enabled",
@@ -61,10 +66,14 @@ def gdb_script() -> bytes:
 import collections, hashlib, json, os, re, stat, time
 import gdb
 EXPECTED_ENV = __ENVIRONMENT__
+SYSCALL_NUMBERS = __SYSCALL_NUMBERS__
+ARCHITECTURE_PATTERN = __ARCHITECTURE_PATTERN__
+PHASE_BASIS = __PHASE_BASIS__
 report = {"schema_version": 1, "status": "GDB_UNAVAILABLE", "cause_confirmed": False,
           "syscalls": [], "errors": [], "inferior_cleanup_confirmed": False,
           "inferior_kill_attempted": False, "signal_delivery_attempted": False,
-          "inferior_final_signal": None, "normal_signal_termination_confirmed": False}
+          "inferior_final_signal": None, "normal_signal_termination_confirmed": False,
+          "syscall_numbers": SYSCALL_NUMBERS, "syscall_catchpoints": []}
 history = collections.deque(maxlen=64)
 pending = {}
 saved_fds = set()
@@ -203,13 +212,26 @@ try:
     gdb.execute("unset environment")
     for name, value in EXPECTED_ENV.items():
         gdb.execute("set environment " + name + "=" + value)
+    native = os.uname()
+    report["architecture_context"] = {
+        "system": native.sysname, "machine": native.machine,
+        "gdb_show_architecture": None, "linux_aarch64_confirmed": False}
+    architecture = gdb.execute("show architecture", to_string=True)
+    report["architecture_context"]["gdb_show_architecture"] = architecture[:512]
+    if len(architecture) > 512 or native.sysname != "Linux" or native.machine != "aarch64" \
+            or re.fullmatch(ARCHITECTURE_PATTERN, architecture.strip()) is None:
+        raise ValueError("fixed numeric syscalls require confirmed Linux AArch64 target architecture")
+    report["architecture_context"]["linux_aarch64_confirmed"] = True
     syscall_breakpoints = {}
-    for syscall in ("memfd_create", "ftruncate"):
+    for syscall, number in SYSCALL_NUMBERS.items():
         previous = {item.number for item in gdb.breakpoints() or ()}
-        gdb.execute("catch syscall " + syscall)
-        for breakpoint in gdb.breakpoints() or ():
-            if breakpoint.number not in previous:
-                syscall_breakpoints[breakpoint.number] = syscall
+        gdb.execute("catch syscall " + str(number))
+        created = [item for item in gdb.breakpoints() or () if item.number not in previous]
+        if len(created) != 1:
+            raise ValueError("fixed numeric syscall catchpoint was not uniquely created")
+        syscall_breakpoints[created[0].number] = (syscall, number)
+        report["syscall_catchpoints"].append({
+            "catchpoint": created[0].number, "syscall": syscall, "syscall_number": number})
     gdb.execute("catch signal SIGXFSZ")
     gdb.execute("handle SIGXFSZ stop print pass")
     gdb.execute("run")
@@ -250,10 +272,15 @@ try:
         if len(hits) != 1:
             report["unexpected_stop"] = dict(last)
             break
-        syscall = syscall_breakpoints[hits[0]]
-        key = (gdb.selected_thread().ptid, syscall)
-        observation = {"sequence": index, "syscall": syscall, "registers": values}
+        syscall, syscall_number = syscall_breakpoints[hits[0]]
+        thread = gdb.selected_thread().ptid
+        key = (thread, syscall)
+        observation = {"sequence": index, "syscall": syscall, "syscall_number": syscall_number,
+                       "catchpoint": hits[0], "phase_basis": PHASE_BASIS,
+                       "thread_ptid": list(thread), "registers": values}
         if key not in pending:
+            if len(pending) >= 64:
+                raise ValueError("GDB pending syscall count exceeded")
             observation["phase"] = "ENTRY"
             if syscall == "ftruncate":
                 number = values["x0"]
@@ -294,6 +321,7 @@ except Exception as error:
     report["errors"].append(str(error)[:2048])
 finally:
     report["syscalls"] = list(history)
+    report["pending_syscalls"] = list(pending.values())
     try:
         current = int(gdb.selected_inferior().pid)
         if current and report.get("stop_signal") == "SIGXFSZ" and not report.get(
@@ -331,7 +359,11 @@ finally:
     finally:
         os.close(parent)
 '''
-    return ("python\n" + source.replace("__ENVIRONMENT__", repr(build_environment())) + "\nend\n").encode()
+    source = source.replace("__ENVIRONMENT__", repr(build_environment()))
+    source = source.replace("__SYSCALL_NUMBERS__", repr(SYSCALL_NUMBERS))
+    source = source.replace("__ARCHITECTURE_PATTERN__", repr(GDB_ARCHITECTURE_PATTERN))
+    source = source.replace("__PHASE_BASIS__", repr(PHASE_BASIS))
+    return ("python\n" + source + "\nend\n").encode()
 
 
 def command(name: str) -> list[str]:
@@ -482,9 +514,59 @@ def run_command(name: str, output: Path, deadline: float) -> dict:
     return result
 
 
+def syscall_context_available(value: dict) -> bool:
+    context = value.get("architecture_context")
+    if type(context) is not dict or context.get("system") != "Linux" \
+            or context.get("machine") != "aarch64" \
+            or context.get("linux_aarch64_confirmed") is not True \
+            or not isinstance(context.get("gdb_show_architecture"), str) \
+            or len(context["gdb_show_architecture"]) > 512 \
+            or re.fullmatch(GDB_ARCHITECTURE_PATTERN, context["gdb_show_architecture"].strip()) is None:
+        return False
+    numbers = value.get("syscall_numbers")
+    catches = value.get("syscall_catchpoints")
+    if type(numbers) is not dict or numbers != SYSCALL_NUMBERS \
+            or any(type(number) is not int for number in numbers.values()) \
+            or type(catches) is not list or len(catches) != 2:
+        return False
+    mapping = {}
+    for item in catches:
+        if type(item) is not dict or set(item) != {"catchpoint", "syscall", "syscall_number"} \
+                or type(item["catchpoint"]) is not int or item["catchpoint"] <= 0 \
+                or item["catchpoint"] in mapping \
+                or type(item["syscall"]) is not str or item["syscall"] not in SYSCALL_NUMBERS \
+                or type(item["syscall_number"]) is not int \
+                or item["syscall_number"] != SYSCALL_NUMBERS[item["syscall"]]:
+            return False
+        mapping[item["catchpoint"]] = (item["syscall"], item["syscall_number"])
+    if {name for name, _ in mapping.values()} != set(SYSCALL_NUMBERS):
+        return False
+    for key in ("syscalls", "pending_syscalls"):
+        records = value.get(key)
+        if type(records) is not list or len(records) > 64:
+            return False
+        for record in records:
+            if type(record) is not dict or record.get("phase") not in ("ENTRY", "RETURN") \
+                    or key == "pending_syscalls" and record["phase"] != "ENTRY" \
+                    or record.get("phase_basis") != PHASE_BASIS \
+                    or type(record.get("sequence")) is not int or record["sequence"] < 0 \
+                    or type(record.get("thread_ptid")) is not list or len(record["thread_ptid"]) != 3 \
+                    or any(type(number) is not int for number in record["thread_ptid"]) \
+                    or type(record.get("catchpoint")) is not int \
+                    or type(record.get("syscall_number")) is not int \
+                    or mapping.get(record["catchpoint"]) != (
+                        record.get("syscall"), record["syscall_number"]):
+                return False
+            if record["phase"] == "ENTRY" and any(
+                    name in record for name in ("raw_return", "signed_return", "entry_sequence")):
+                return False
+    return True
+
+
 def capture_available(value: dict) -> bool:
     return type(value) is dict \
         and type(value.get("schema_version")) is int and value["schema_version"] == 1 \
+        and syscall_context_available(value) \
         and value.get("status") == "SIGXFSZ_CAPTURED" \
         and value.get("stop_signal") == "SIGXFSZ" \
         and type(value.get("errors")) is list and value["errors"] == [] \
@@ -563,7 +645,8 @@ def execute_task(output: Path = OUTPUT) -> tuple[dict, int]:
                    "output_bytes": MAX_OUTPUT, "file_bytes": FILE_LIMIT, "core_bytes": 0},
         "limitations": [
             "A startup signal alone does not establish its cause.",
-            "Syscall entry/return pairing follows per-thread catchpoint ordering; raw registers are retained.",
+            "Numeric syscall catches require confirmed Linux AArch64; no architecture is forced.",
+            "Phases follow per-thread paired stops from a fresh run; pending entries have no inferred return.",
             "Debugger/ptrace/Python support may be unavailable without changing protections.",
             "No UBT, target build, or UE/CARLA/GPU runtime is invoked.",
         ],
@@ -605,6 +688,8 @@ def execute_task(output: Path = OUTPUT) -> tuple[dict, int]:
                     result["gdb_evidence"] = identity(path, MAX_JSON)
                     result["gdb_capture_errors"] = evidence.get("errors")
                     result["gdb_capture_complete"] = capture_available(evidence)
+                    result["gdb_architecture_context"] = evidence.get("architecture_context")
+                    result["gdb_syscall_numbers"] = evidence.get("syscall_numbers")
                     if not result["gdb_capture_complete"]:
                         result["gdb_unavailable"] = "Retained GDB evidence is partial or incomplete."
                     observed = [item for item in evidence.get("loaded_runtime", [])

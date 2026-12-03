@@ -241,6 +241,10 @@ def validate_result(output: Path, observed_exit: int) -> tuple[dict, dict]:
         if value.get("gdb_capture_errors") != evidence.get("errors") \
                 or value.get("gdb_capture_complete") is not task.capture_available(evidence):
             raise ValueError("GDB capture completeness/errors differ from retained trace")
+        for key, trace_key in (("gdb_architecture_context", "architecture_context"),
+                               ("gdb_syscall_numbers", "syscall_numbers")):
+            if json.dumps(value.get(key), sort_keys=True) != json.dumps(evidence.get(trace_key), sort_keys=True):
+                raise ValueError("GDB architecture/syscall context differs from retained trace")
     if value.get("status") != task.classify(commands, evidence):
         raise ValueError("diagnostic classification differs from retained observations")
     sdks = value.get("sdk_inventory")
