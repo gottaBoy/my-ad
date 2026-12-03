@@ -677,7 +677,7 @@ fixture，没有对历史 manifest capture/verify、编译、启动或修改 UE/
 | 无 GPU 的固定 UBT 构建入口 | BUILD_FAILED | 真实 UBT=-25/SIGXFSZ，无动作/新输出；原始输入保全与自身容器清理通过 |
 | 本轮 compile/link/output 关联记录 | RECORDED_FAILURE | 实际失败/前后选定输入摘要已留存；源码关联仍 UNKNOWN |
 | 独立审查与实际准备/构建尝试 | ATTEMPT_RECORDED | 准备成功、首次构建失败已核对；下一步定位启动 SIGXFSZ |
-| 固定 `.NET` 启动诊断与信号错误记录 | TREATMENT_REVIEW | 处理组/同步宿主监控已合入 `e90854b`、60项主分支测试通过；独立审查中，未执行 |
+| 固定 `.NET` 启动诊断与信号错误记录 | TREATMENT_REVIEW_FIX | 十三项定向检查通过；补最终报告对free reserve/free-loss的预留检查，实际处理组未执行 |
 | 真实 bridge 接入与 CPU 验收 | LATER | 新基线/owner/callback/失败语义明确后推进，默认关闭 |
 | GPU A/B/A 和 CARLA runtime | PAUSED | 仍需另行授权与维护窗口 |
 
