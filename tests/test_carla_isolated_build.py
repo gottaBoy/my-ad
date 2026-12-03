@@ -176,19 +176,21 @@ class Fixture:
 
     def build(self, output, mode):
         logs = b"Target is up to date\n"
-        if mode in ("compile", "relink"):
+        if mode in ("compile", "relink", "compile-signal"):
             put(self.roots["carla"] / task.BINARY, elf(b"new"))
             updated = target_receipt()
             updated["Version"] = {"BuildId": "still-not-proof"}
             put(self.roots["carla"] / task.RECEIPT, json.dumps(updated).encode())
-            logs = b"[1/2] Compile Module.Fixture.cpp\n" if mode == "compile" else b""
+            logs = b"[1/2] Compile Module.Fixture.cpp\n" if mode != "relink" else b""
             logs += b"[2/2] Link (lld) CarlaUnreal\n"
-            if mode == "compile":
+            if mode != "relink":
                 put(self.roots["carla"] / task.TARGET_INTERMEDIATE / "new.o", b"new object")
+        if mode == "signal":
+            logs = b""
         put(output / "ubt.stdout", logs)
         put(output / "ubt.stderr", b"")
         put(output / "ubt.log", logs)
-        return 42 if mode == "failure" else 0
+        return -25 if mode in ("signal", "compile-signal") else 42 if mode == "failure" else 0
 
     def task_run(self, output, mode):
         with mock.patch.object(task, "ROOTS", self.roots), \
@@ -407,6 +409,8 @@ class IsolatedBuildTests(unittest.TestCase):
         self.assertEqual(result["task_result"]["action_kind"], "COMPILATION")
         self.assertEqual(result["task_result"]["cache_provenance"], "CACHED_UNPROVED")
         self.assertFalse(result["task_result"]["full_action_binding"])
+        self.assertEqual(result["task_result"]["errors"], [])
+        self.assertEqual(result["errors"], [])
         self.assertTrue((Path(result["attempt_dir"]) / "runner-result.json").is_file())
 
     def test_noop_and_relink_are_distinct(self):
@@ -415,6 +419,7 @@ class IsolatedBuildTests(unittest.TestCase):
         self.assertEqual(noop["task_result"]["ubt_exit"], 0)
         self.assertEqual(noop["container_exit"], 3)
         self.assertEqual(noop["source_to_binary"], "UNKNOWN")
+        self.assertEqual(noop["task_result"]["errors"], [])
         relink = self.run_fixture(mode="relink")
         self.assertEqual(relink["status"], "BUILD_OUTPUT_PARTIAL", relink.get("errors"))
         self.assertEqual(relink["task_result"]["action_kind"], "RELINK")
@@ -428,6 +433,118 @@ class IsolatedBuildTests(unittest.TestCase):
         self.assertEqual(result["failure_stage"], "ubt")
         self.assertTrue(result["cleaned"])
         self.assertTrue((Path(result["attempt_dir"]) / "output/ubt.stdout").is_file())
+
+    def assert_process_failure(self, mode, diagnostic, container_exit):
+        result = self.run_fixture(mode=mode)
+        self.assertEqual(result["status"], "BUILD_FAILED", result.get("errors"))
+        self.assertEqual(result["task_result"]["ubt_exit"], diagnostic["raw_returncode"])
+        self.assertEqual(result["task_result"]["errors"], [diagnostic])
+        self.assertEqual(result["container_exit"], container_exit)
+        self.assertEqual(result["errors"], [])
+        self.assertEqual(result["failure_stage"], "ubt")
+        self.assertEqual(result["source_to_binary"], "UNKNOWN")
+        self.assertFalse(result["task_result"]["new_binary"])
+        self.assertEqual(result["task_result"]["action_kind"], "NO_ACTION")
+        self.assertTrue(result["cleaned"])
+        attempt = Path(result["attempt_dir"])
+        saved_task = json.loads((attempt / "output/task-result.json").read_bytes())
+        saved_runner = json.loads((attempt / "runner-result.json").read_bytes())
+        self.assertEqual(saved_task["errors"], [diagnostic])
+        self.assertEqual(saved_task["task_exit"], container_exit)
+        self.assertEqual(saved_runner["task_result"]["errors"], [diagnostic])
+        self.assertEqual(saved_runner["task_result"]["ubt_exit"], diagnostic["raw_returncode"])
+        self.assertFalse((attempt / "output/stage").exists())
+        stdout = io.StringIO()
+        with mock.patch.object(launcher, "execute", return_value=result), \
+                mock.patch("sys.stdout", stdout):
+            self.assertEqual(launcher.main(["--execute", "--preparation-dir", str(self.fixture.run)]), 1)
+        self.assertEqual(json.loads(stdout.getvalue())["task_result"]["errors"], [diagnostic])
+        return result
+
+    def test_negative_process_exit_records_signal_in_task_runner_and_cli(self):
+        self.assert_process_failure("signal", {
+            "stage": "ubt", "code": "PROCESS_SIGNAL", "raw_returncode": -25,
+            "signal": 25, "signal_name": "SIGXFSZ",
+        }, 1)
+
+    def test_positive_process_exit_records_raw_exit_in_task_runner_and_cli(self):
+        self.assert_process_failure("failure", {
+            "stage": "ubt", "code": "PROCESS_EXIT", "raw_returncode": 42,
+        }, 42)
+
+    def test_unknown_process_signal_has_honest_fallback(self):
+        self.assertEqual(task.process_errors(-9999), [{
+            "stage": "ubt", "code": "PROCESS_SIGNAL", "raw_returncode": -9999,
+            "signal": 9999, "signal_name": "UNKNOWN_SIGNAL",
+        }])
+        self.assertEqual(task.process_errors(0), [])
+
+    def test_process_signal_after_changed_binary_cannot_promote_success_or_stage(self):
+        result = self.run_fixture(mode="compile-signal")
+        self.assertEqual(result["status"], "BUILD_FAILED", result.get("errors"))
+        self.assertEqual(result["task_result"]["ubt_exit"], -25)
+        self.assertEqual(result["task_result"]["errors"][0]["code"], "PROCESS_SIGNAL")
+        self.assertEqual(result["task_result"]["action_kind"], "COMPILATION")
+        self.assertTrue(result["task_result"]["new_binary"])
+        self.assertEqual(result["source_to_binary"], "UNKNOWN")
+        self.assertFalse((Path(result["attempt_dir"]) / "output/stage").exists())
+        self.assertEqual(result["container_exit"], 1)
+
+    def test_process_failure_survives_later_inventory_exception(self):
+        original = task.inventory
+
+        def inventory(roots, destination):
+            if destination.name == "artifacts-after.jsonl":
+                raise ValueError("fixture post-process inventory failure")
+            return original(roots, destination)
+
+        with mock.patch.object(task, "inventory", side_effect=inventory):
+            result = self.run_fixture(mode="signal")
+        self.assertEqual(result["status"], "BUILD_TASK_FAILED", result.get("errors"))
+        errors = result["task_result"]["errors"]
+        self.assertEqual(errors[0], {
+            "stage": "ubt", "code": "PROCESS_SIGNAL", "raw_returncode": -25,
+            "signal": 25, "signal_name": "SIGXFSZ",
+        })
+        self.assertEqual(errors[1]["stage"], "inventory-after")
+        self.assertIn("fixture post-process inventory failure", errors[1]["error"])
+        saved = json.loads((Path(result["attempt_dir"]) / "output/task-result.json").read_bytes())
+        self.assertEqual(saved["errors"], errors)
+        self.assertEqual(saved["ubt_exit"], -25)
+        self.assertEqual(result["source_to_binary"], "UNKNOWN")
+        self.assertFalse((Path(result["attempt_dir"]) / "output/stage").exists())
+
+    def test_host_rejects_forged_or_missing_process_signal_diagnostics(self):
+        mutations = (
+            lambda value: value["errors"][0].update(raw_returncode=-24),
+            lambda value: value["errors"][0].update(signal=24),
+            lambda value: value["errors"][0].update(signal_name="SIGXCPU"),
+            lambda value: value["errors"][0].update(code="PROCESS_EXIT"),
+            lambda value: value["errors"][0].pop("signal_name"),
+            lambda value: value.update(errors=[]),
+            lambda value: value.pop("errors"),
+        )
+        for mutation in mutations:
+            with self.subTest(mutation=mutation):
+                result = self.run_fixture(
+                    mode="signal", result_mutation=lambda value, docker: mutation(value))
+                self.assertEqual(result["status"], "ISOLATED_BUILD_FAILED")
+                self.assertIn("task output classification differs", result["errors"][0]["error"])
+                self.assertTrue(result["cleaned"])
+
+    def test_host_rejects_forged_or_missing_positive_process_exit_diagnostics(self):
+        for mutation in (
+            lambda value: value["errors"][0].update(raw_returncode=43),
+            lambda value: value["errors"][0].pop("raw_returncode"),
+            lambda value: value["errors"][0].update(signal=25),
+            lambda value: value.update(errors=[]),
+        ):
+            with self.subTest(mutation=mutation):
+                result = self.run_fixture(
+                    mode="failure", result_mutation=lambda value, docker: mutation(value))
+                self.assertEqual(result["status"], "ISOLATED_BUILD_FAILED")
+                self.assertIn("task output classification differs", result["errors"][0]["error"])
+                self.assertTrue(result["cleaned"])
 
     def test_timeout_cleanup_and_preservation_check(self):
         result = self.run_fixture(timeout=True)

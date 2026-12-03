@@ -206,6 +206,33 @@ New outputs do not establish the origin of any historical executable.
 available, incomplete evidence, and cleanup outcome. These results cannot
 pass through a successful cleanup or an existing binary.
 
+Each nonzero UBT process return adds a deterministic `stage: "ubt"` entry
+to `task-result.json`'s `errors`. A positive return records
+`code: "PROCESS_EXIT"` and `raw_returncode`. A negative return records
+`code: "PROCESS_SIGNAL"`, the unchanged `raw_returncode`, positive `signal`,
+and `signal_name` from Python's signal enumeration, or `UNKNOWN_SIGNAL`
+when that number has no known name. For example, `-25` records signal 25
+and `SIGXFSZ`; this identifies the terminating signal without identifying
+the faulting operation or its cause.
+
+The raw `ubt_exit`, task/container exit normalization, output classification,
+and stage requirements are unchanged. A signal or positive failure never
+promotes an existing or changed binary to accepted new output. Process
+diagnostics are recorded immediately after the child returns and retained
+if a later inventory or validation step raises. Zero UBT exits add no
+process error, including the unchanged-output case that still exits 3.
+
+The runner retains these entries under `task_result.errors`. Its top-level
+`errors` covers launcher, validation, persistence, and cleanup failures and
+can remain empty when UBT itself fails. When both inventories completed,
+existing host classification comparison checks the deterministic process entries against `ubt_exit`;
+missing or altered returncode, signal, or signal-name entries are rejected.
+The existing early host return for `BUILD_TASK_FAILED` or `MISSING_DEPENDENCY`
+requires nonempty failure evidence but does not recompute process diagnostics
+on those exception paths.
+These diagnostics apply to new attempts; historical result files are not
+rewritten. Separate startup/syscall diagnostics remain independent.
+
 ## Fixture Verification
 
 ```bash

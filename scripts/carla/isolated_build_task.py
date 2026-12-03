@@ -491,6 +491,22 @@ def require_arm64_elf(path: Path) -> None:
         raise ValueError("target output is not an ELF64 little-endian AArch64 binary")
 
 
+def process_errors(returncode: int) -> list[dict]:
+    if returncode == 0:
+        return []
+    failure = {"stage": "ubt", "raw_returncode": returncode}
+    if returncode < 0:
+        number = -returncode
+        try:
+            name = signal.Signals(number).name
+        except ValueError:
+            name = "UNKNOWN_SIGNAL"
+        failure.update(code="PROCESS_SIGNAL", signal=number, signal_name=name)
+    else:
+        failure["code"] = "PROCESS_EXIT"
+    return [failure]
+
+
 def classify(before: dict, after: dict, actions: dict, exit_code: int) -> dict:
     changed = [dict(root=root, path=path, identity=identity)
                for (root, path), identity in after.items() if before.get((root, path)) != identity]
@@ -509,6 +525,7 @@ def classify(before: dict, after: dict, actions: dict, exit_code: int) -> dict:
         "cached_input_count": len(before),
         "cache_provenance": "CACHED_UNPROVED",
         "full_action_binding": False,
+        "errors": process_errors(exit_code),
     }
 
 
@@ -570,12 +587,14 @@ def execute_task(output: Path = Path("/output")) -> tuple[dict, int]:
         check_disk_budget(output, initial_free)
         result["failure_stage"] = "ubt"
         result["ubt_exit"] = run_build(output)
+        result["errors"].extend(process_errors(result["ubt_exit"]))
         result["failure_stage"] = "inventory-after"
         after = inventory(ROOTS, output / "artifacts-after.jsonl")
         check_disk_budget(output, initial_free)
         actions = log_actions(output / "ubt.stdout")
         result["observed_actions"] = actions
-        result.update(classify(before, after, actions, result["ubt_exit"]))
+        classification = classify(before, after, actions, result["ubt_exit"])
+        result.update({key: value for key, value in classification.items() if key != "errors"})
         result["inventory"] = {
             name: file_identity(output / name, MAX_INVENTORY)
             for name in ("artifacts-before.jsonl", "artifacts-after.jsonl")
