@@ -665,3 +665,23 @@ fixture，没有对历史 manifest capture/verify、编译、启动或修改 UE/
 下一步仅优先找已保存的同次 action/PCH/unity/link/stage 关联；如果未保存，
 如实记录历史证据缺失，不能用未来新构建追认旧 binary 来源。
 真实 owner/producer/callback/failure 接入证据与 GPU/CARLA 验收仍开放。
+
+## 按方案优化：新基线隔离构建
+
+用户明确要求“按照方案优化”。本阶段实现可执行的新基线入口，见
+[隔离构建契约](carla-isolated-build-contract.md)，不再只补模型或审计。
+
+| 待办 | 状态 | 验收 |
+| --- | --- | --- |
+| 隔离副本、选定输入和资源预检 | PLANNED | 新目录、独立 inode、hash/dirty patch、磁盘余量与有界扫描 |
+| 无 GPU 的固定 UBT 构建入口 | PLANNED | 精确 ARM64 image、network none、2 jobs/32 GiB、不写原源码 |
+| 本轮 compile/link/output 关联记录 | PLANNED | 复用缓存明确标记，不因旧 binary 或 UBT exit 0 假报完整新基线 |
+| 独立审查与实际准备/构建尝试 | PENDING | 合并后在主工作区执行，失败也保留原始记录 |
+| 真实 bridge 接入与 CPU 验收 | LATER | 新基线/owner/callback/失败语义明确后推进，默认关闭 |
+| GPU A/B/A 和 CARLA runtime | PAUSED | 仍需另行授权与维护窗口 |
+
+本次预检：主工作区干净；磁盘约 1.2 TiB 可用，系统内存约 85 GiB available；
+精确 cached image `6dd61c...` 仍为 Linux/arm64。UE 原树有一项已知
+`VulkanPipeline.cpp` 修改，必须保留；CARLA tracked 工作树干净。
+完整 `du` 在 45 秒截止内未结束，不虚构总大小；后续按实际选定集合有界扫描。
+旧构建入口会 rw 原始源码并用 host network，本轮改用新的独立副本与 launcher。
