@@ -31,9 +31,12 @@ copy, substitutes a validator, repairs inputs, installs dependencies, or
 pulls/builds an image.
 
 The runner seals `preparation.json`, the streamed snapshot manifest, and each
-original identity/patch receipt by bytes and SHA256. It pins bind source
-ancestry and rechecks the effective container configuration at the start
-boundary. After execution it uses the separate read-only
+original identity/patch receipt by bytes and SHA256. It pins and compares
+every ancestor's device/inode, mode and owner/group, including run, output,
+attempt, snapshot roots and every bind source. Moving the same leaf inode
+under a replacement ordinary ancestor is rejected before start. It rechecks
+the effective container configuration at the start boundary.
+After execution it uses the separate read-only
 `validate_original_sources(Path)` interface, including after a stopped timed
 out attempt; it does not compare modified build copies with their pre-build
 contents.
@@ -43,7 +46,9 @@ contents.
 The pinned cached image is
 `sha256:6dd61c0cc7b860865e1b2ef14a54af1a097d7f6e5fed4a0bb9407a6cec79a064`.
 Docker connects only to `unix:///var/run/docker.sock` with an empty private
-client config and a clean client environment.
+client config and a clean client environment. The client config directory
+is passed to the Docker client through an inherited directory FD, so its
+location cannot be redirected by an ancestor rename.
 
 The task invokes this fixed command directly, with an empty inherited
 environment replaced by the recorded fixed build environment:
@@ -142,6 +147,18 @@ Each invocation gets a fresh
   `output/stage/CarlaUnreal` and `CarlaUnreal.target`, each independently
   hashed by the host and compared with the isolated source output.
 
+Attempt creation, task-copy writes, inspect JSON, attached logs and final
+reports use held parent directory FDs with exclusive no-follow file opens.
+They never reopen an attempt ancestor by pathname for writing, including
+on error/finally paths. The final result is replaced atomically inside that
+owned directory. After ancestry drift, the runner fails and can retain the
+failure through the original attempt FD; `retained_attempt_path` records
+its current kernel-reported location, and `report_retained_via_fd=true`
+identifies this recovery. Ancestry or persistence failure cannot retain a
+source-preservation or successful runner claim. If persistence also fails,
+the CLI returns the failure with `report_persisted=false`; verified container
+cleanup remains a separate factual outcome.
+
 The host binds the before inventory to the sealed preparation manifest,
 checks the after selection and file hashes, checks the fixed target receipt
 and AArch64 ELF header, and checks stage copies. It never follows paths from
@@ -194,11 +211,18 @@ sealing, exact mounts and isolation mutations, final inspect, real simulated
 UBT exits, timeout/cleanup, output drift, manifest binding, cache/no-op
 classification, tool preflight, and missing dependencies. They do not copy
 the real source trees, start a container, or invoke UBT/a compiler/runtime.
+Injected Docker fixture factories receive `(attempt_path, AttemptDirectory)`;
+the second argument supplies the pinned directory used by the real client.
 
-On 2026-12-03, all 37 runner tests passed, including exact UBT alias
-target/basename rejection and host no-follow inventory checks. The initial
+On 2026-12-03, all 44 runner tests passed, including exact UBT alias
+target/basename rejection, host no-follow inventory checks, preserved-leaf
+ancestor replacement, attempt creation/write races, failure-report retention,
+and Docker client config FD inheritance. The initial
 32-test delivery also passed integration with preparation
 `89daca86196d55df90f5d3e26858e8541263b910` using its real small-copy fixture,
 both real read-only validators, FakeDocker compilation, and host output
-verification and cleanup. The alias follow-up used only temporary/fake
-fixtures; no real Docker, compiler, or runtime execution was involved.
+verification and cleanup. The alias/ancestor follow-up also passed this
+integration against `33f0de2757b2cb9a5618536016a770b234311b26`, including its
+11 image aliases and the pinned final report. These follow-ups used only
+temporary/fake fixtures; no main-tree copy, real Docker, compiler, or runtime
+execution was involved.

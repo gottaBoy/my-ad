@@ -4,7 +4,7 @@
 from __future__ import annotations
 
 import argparse
-from contextlib import ExitStack
+from contextlib import contextmanager, ExitStack
 from datetime import datetime, timezone
 import importlib.util
 import json
@@ -13,6 +13,7 @@ from pathlib import Path
 import re
 import selectors
 import shutil
+import stat
 import subprocess
 import sys
 import time
@@ -144,38 +145,139 @@ def seal_preparation(path: Path, receipt: dict) -> dict:
 
 
 class BindPins:
-    """Keep every bind source ancestor open, then recheck names before start."""
+    """Pin and compare every directory component, including preserved-leaf moves."""
 
     def __init__(self, sources: list[Path]):
         self.sources = sources
         self.stack = ExitStack()
-        self.pins = []
+        self.pins = {}
+
+    @staticmethod
+    def identity(metadata):
+        return (metadata.st_dev, metadata.st_ino, metadata.st_mode,
+                metadata.st_uid, metadata.st_gid)
+
+    def _remember(self, path: Path, fd: int) -> int:
+        metadata = os.fstat(fd)
+        expected = self.identity(metadata)
+        if path in self.pins:
+            previous, saved = self.pins[path]
+            os.close(fd)
+            if expected != saved or self.identity(os.fstat(previous)) != saved:
+                raise ValueError(f"pinned ancestor directory changed: {path}")
+            return previous
+        self.stack.callback(os.close, fd)
+        self.pins[path] = (fd, expected)
+        return fd
+
+    def private_fd(self, path: Path) -> int:
+        fd, expected = self.pins[path]
+        metadata = os.fstat(fd)
+        if self.identity(metadata) != expected or metadata.st_uid != os.geteuid() \
+                or metadata.st_mode & 0o022:
+            raise ValueError("pinned directory is no longer owned and private")
+        return fd
+
+    def add(self, source: Path) -> None:
+        if not source.is_absolute() or ".." in source.parts \
+                or any(character in str(source) for character in (",", "\n", "\r")):
+            raise ValueError("unsafe bind source path")
+        flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+        current = Path("/")
+        fd = self._remember(current, os.open("/", flags))
+        for part in source.parts[1:]:
+            current = current / part
+            fd = self._remember(current, os.open(part, flags, dir_fd=fd))
+        self.private_fd(source)
+
+    def mkdir(self, parent: Path, name: str) -> Path:
+        if task.relative_path(name) != name or "/" in name:
+            raise ValueError("new pinned directory name must be one component")
+        self.check()
+        parent_fd = self.private_fd(parent)
+        os.mkdir(name, mode=0o700, dir_fd=parent_fd)
+        child = parent / name
+        fd = os.open(name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=parent_fd)
+        self._remember(child, fd)
+        self.private_fd(child)
+        return child
 
     def __enter__(self):
         try:
             for source in self.sources:
-                if any(character in str(source) for character in (",", "\n", "\r")):
-                    raise ValueError("unsafe bind source syntax")
-                fd = self.stack.enter_context(task.directory_fd(source))
-                metadata = os.fstat(fd)
-                if metadata.st_uid != os.geteuid() or metadata.st_mode & 0o022:
-                    raise ValueError("bind source must be owned and private")
-                self.pins.append((source, fd, metadata.st_dev, metadata.st_ino))
+                self.add(source)
             return self
         except BaseException:
             self.stack.close()
             raise
 
     def check(self):
-        for source, fd, device, inode in self.pins:
+        for source, (fd, expected) in self.pins.items():
             with task.directory_fd(source) as current:
                 metadata = os.fstat(current)
-                if (metadata.st_dev, metadata.st_ino) != (device, inode) \
-                        or (os.fstat(fd).st_dev, os.fstat(fd).st_ino) != (device, inode):
-                    raise ValueError("bind source ancestry or inode changed")
+                if self.identity(metadata) != expected or self.identity(os.fstat(fd)) != expected:
+                    raise ValueError(f"pinned ancestor directory changed: {source}")
 
     def __exit__(self, *args):
         return self.stack.__exit__(*args)
+
+
+class AttemptDirectory:
+    """Write only through held parent FDs, even after the namespace moves."""
+
+    def __init__(self, path: Path, pins: BindPins):
+        self.path, self.pins = path, pins
+        self.pins.private_fd(path)
+
+    def mkdir(self, name: str) -> Path:
+        return self.pins.mkdir(self.path, name)
+
+    def directory_fd(self, name: str = "") -> int:
+        relative = task.relative_path(name) if name else ""
+        return self.pins.private_fd(self.path / relative)
+
+    @contextmanager
+    def open_new(self, relative: str, detached: bool = False):
+        relative = task.relative_path(relative)
+        if not detached:
+            self.pins.check()
+        parent_path = self.path / Path(relative).parent
+        parent = self.pins.private_fd(parent_path)
+        fd = os.open(Path(relative).name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
+                     0o600, dir_fd=parent)
+        with os.fdopen(fd, "wb") as stream:
+            initial = os.fstat(stream.fileno())
+            try:
+                yield stream
+            finally:
+                stream.flush()
+                current = os.stat(Path(relative).name, dir_fd=parent, follow_symlinks=False)
+                opened = os.fstat(stream.fileno())
+                if not stat.S_ISREG(current.st_mode) or current.st_nlink != 1 \
+                        or current.st_uid != os.geteuid() \
+                        or current.st_mode & 0o022 \
+                        or BindPins.identity(current) != BindPins.identity(initial) \
+                        or BindPins.identity(opened) != BindPins.identity(initial):
+                    raise ValueError("attempt output inode changed while writing")
+                self.pins.private_fd(parent_path)
+                if not detached:
+                    self.pins.check()
+
+    def write_new(self, relative: str, data: bytes, detached: bool = False) -> None:
+        with self.open_new(relative, detached) as stream:
+            stream.write(data)
+
+    def write_json(self, relative: str, value: dict) -> None:
+        self.write_new(relative, (json.dumps(value, indent=2, sort_keys=True) + "\n").encode())
+
+    def replace_result(self, value: dict, detached: bool = False) -> None:
+        temporary = f"runner-result-{uuid.uuid4().hex}.tmp"
+        self.write_new(temporary, (json.dumps(value, indent=2, sort_keys=True) + "\n").encode(),
+                       detached=detached)
+        parent = self.directory_fd()
+        os.replace(temporary, "runner-result.json", src_dir_fd=parent, dst_dir_fd=parent)
+        if not detached:
+            self.pins.check()
 
 
 def planned_command() -> list[str]:
@@ -377,13 +479,18 @@ def validate_container(value: dict, identifier: str, name: str, path: Path, atte
 class DockerCLI:
     """Local-only transport; authoritative attached streams have independent bounds."""
 
-    def __init__(self, attempt: Path):
+    def __init__(self, attempt: Path, artifacts: AttemptDirectory):
+        if artifacts.path != attempt:
+            raise ValueError("Docker client config must use this attempt's pinned directory")
         binary = shutil.which("docker", path=DOCKER_PATH)
         if not binary:
             raise ValueError("Docker CLI missing; no installation permitted")
-        config = attempt / "docker-config"
-        config.mkdir(mode=0o700)
-        self.prefix = [binary, "--host", DOCKER_ENDPOINT, "--config", str(config)]
+        artifacts.mkdir("docker-config")
+        config_fd = artifacts.directory_fd("docker-config")
+        self.client_fds = (config_fd,)
+        self.prefix = [
+            binary, "--host", DOCKER_ENDPOINT, "--config", f"/proc/self/fd/{config_fd}",
+        ]
 
     def call(self, args: list[str], timeout: int = 30, sinks=None, check: bool = True):
         if tuple(args[:2]) not in {
@@ -397,6 +504,7 @@ class DockerCLI:
         with subprocess.Popen(
             [*self.prefix, *args], env={"PATH": DOCKER_PATH, "LANG": "C", "LC_ALL": "C"},
             stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            pass_fds=getattr(self, "client_fds", ()),
         ) as process:
             try:
                 with selectors.DefaultSelector() as selector:
@@ -653,53 +761,64 @@ def execute(path: Path, docker_factory=DockerCLI) -> dict:
     if (os.geteuid(), os.getegid()) != (1000, 1000):
         raise ValueError("isolated build requires invoking uid:gid 1000:1000")
     output_root = path / "output"
-    with task.directory_fd(output_root) as output_fd:
-        metadata = os.fstat(output_fd)
-        if metadata.st_uid != os.geteuid() or metadata.st_mode & 0o022:
-            raise ValueError("preparation output root must be user-owned and private")
     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     name = f"carla-isolated-{stamp}-{uuid.uuid4().hex}"
     attempt = output_root / name
-    attempt.mkdir(mode=0o700)
     result = {
         **plan(path), "status": "ISOLATED_BUILD_FAILED", "attempt_dir": str(attempt),
         "failure_stage": "preparation", "errors": [], "cleaned": False,
         "container_started": False, "source_to_binary": "UNKNOWN",
+        "report_persisted": False, "report_retained_via_fd": False,
     }
     docker = identifier = prep = receipt = seals = None
-    try:
-        prep = preparation_module()
-        receipt = validate_receipt(path, prep.validate_prepared_snapshot(path))
-        seals = seal_preparation(path, receipt)
-        result["preparation_seals"] = seals
-        result["source_identity"] = receipt["source_identity"]
-        result["cache_policy"] = receipt["cache_policy"]
-        result["selection"] = receipt["selection"]
-        result["launcher_source"] = task.file_identity(Path(__file__).resolve(), task.MAX_JSON)
-        result["failure_stage"] = "build-reserve"
-        if shutil.disk_usage(path).free < 320 * task.GIB:
-            raise ValueError("build requires 256 GiB reserve plus 64 GiB growth budget")
-        for child in ("input", "output"):
-            (attempt / child).mkdir(mode=0o700)
-        data = task.read_bytes(HERE / "isolated_build_task.py", task.MAX_JSON)
-        if task.file_identity(HERE / "isolated_build_task.py", task.MAX_JSON) != TASK_SOURCE_IDENTITY:
-            raise ValueError("reviewed task source changed since launcher import")
-        task.write_new(attempt / "input/isolated_build_task.py", data)
-        task_hash = task.file_identity(attempt / "input/isolated_build_task.py", task.MAX_JSON)
-        result["task_source"] = task_hash
-        result["failure_stage"] = "image"
-        with BindPins(list(dict.fromkeys(source for source, _ in mount_table(path, attempt).values()))) as pins:
-            docker = docker_factory(attempt)
+    artifacts = None
+
+    def fail(stage, error):
+        result["status"] = "ISOLATED_BUILD_FAILED"
+        result["source_to_binary"] = "UNKNOWN"
+        result["failure_stage"] = stage
+        result["errors"].append({"stage": stage, "error": str(error)})
+
+    with BindPins([path, output_root]) as pins:
+        try:
+            pins.mkdir(output_root, name)
+            artifacts = AttemptDirectory(attempt, pins)
+            pins.check()
+            prep = preparation_module()
+            receipt = validate_receipt(path, prep.validate_prepared_snapshot(path))
+            seals = seal_preparation(path, receipt)
+            pins.check()
+            result["preparation_seals"] = seals
+            result["source_identity"] = receipt["source_identity"]
+            result["cache_policy"] = receipt["cache_policy"]
+            result["selection"] = receipt["selection"]
+            result["launcher_source"] = task.file_identity(Path(__file__).resolve(), task.MAX_JSON)
+            result["failure_stage"] = "build-reserve"
+            if shutil.disk_usage(path).free < 320 * task.GIB:
+                raise ValueError("build requires 256 GiB reserve plus 64 GiB growth budget")
+            for child in ("input", "output"):
+                artifacts.mkdir(child)
+            data = task.read_bytes(HERE / "isolated_build_task.py", task.MAX_JSON)
+            if task.file_identity(HERE / "isolated_build_task.py", task.MAX_JSON) != TASK_SOURCE_IDENTITY:
+                raise ValueError("reviewed task source changed since launcher import")
+            artifacts.write_new("input/isolated_build_task.py", data)
+            task_hash = task.file_identity(attempt / "input/isolated_build_task.py", task.MAX_JSON)
+            result["task_source"] = task_hash
+            for source, _ in mount_table(path, attempt).values():
+                pins.add(source)
+            pins.check()
+            result["failure_stage"] = "image"
+            docker = docker_factory(attempt, artifacts)
             image = docker.image_inspect()
             validate_image(image)
-            task.write_json(attempt / "image-inspect.json", image)
+            artifacts.write_json("image-inspect.json", image)
             pins.check()
             result["failure_stage"] = "container-create"
             identifier = docker.create(create_arguments(path, attempt, name))
             result["container_id"] = identifier
             result["failure_stage"] = "container-prestart"
             observed = docker.inspect(identifier)
-            task.write_json(attempt / "container-prestart.json", observed)
+            artifacts.write_json("container-prestart.json", observed)
             validate_container(observed, identifier, name, path, attempt)
             # Full source/snapshot sealing is only valid before tools modify the copy.
             current = validate_receipt(path, prep.validate_prepared_snapshot(path))
@@ -711,14 +830,16 @@ def execute(path: Path, docker_factory=DockerCLI) -> dict:
             # Full hashing can take time; inspect effective settings again at the start boundary.
             observed = docker.inspect(identifier)
             validate_container(observed, identifier, name, path, attempt)
-            task.write_json(attempt / "container-start-boundary.json", observed)
+            artifacts.write_json("container-start-boundary.json", observed)
+            pins.check()
             result["failure_stage"] = "build"
-            with (attempt / "container.stdout").open("xb") as stdout, \
-                    (attempt / "container.stderr").open("xb") as stderr:
+            with artifacts.open_new("container.stdout") as stdout, \
+                    artifacts.open_new("container.stderr") as stderr:
+                pins.check()
                 result["container_started"] = True
                 attached_exit = docker.start_attached(identifier, stdout, stderr)
             ended = docker.inspect(identifier)
-            task.write_json(attempt / "container-postbuild.json", ended)
+            artifacts.write_json("container-postbuild.json", ended)
             require_owned_container(ended, identifier, name)
             state = ended.get("State", {})
             if state.get("Status") != "exited" or state.get("Running") is not False \
@@ -736,36 +857,67 @@ def execute(path: Path, docker_factory=DockerCLI) -> dict:
             preserved = validate_receipt(path, prep.validate_original_sources(path))
             if preserved != receipt or seal_preparation(path, preserved) != seals:
                 raise ValueError("sealed original input identities changed")
+            pins.check()
             result["original_sources_preserved"] = True
             result["failure_stage"] = "output-validation"
             built = validate_task_result(attempt / "output", path, state["ExitCode"])
+            pins.check()
             result["task_result"] = built
             result["status"] = built["status"]
             result["source_to_binary"] = built["source_to_binary"]
             result["failure_stage"] = built["failure_stage"]
-    except (OSError, ValueError, KeyError, TypeError, RecursionError,
-            subprocess.SubprocessError) as error:
-        result["status"] = "ISOLATED_BUILD_FAILED"
-        result["errors"].append({"stage": result["failure_stage"], "error": str(error)})
-    finally:
-        if docker is not None and identifier is not None:
-            result["cleanup"] = cleanup_container(docker, identifier, name)
-            result["cleaned"] = result["cleanup"]["removed"] is True
-            if not result["cleaned"]:
-                result["status"] = "ISOLATED_BUILD_FAILED"
-                result["errors"].append({"stage": "cleanup", "error": "owned container cleanup not confirmed"})
-        if result["container_started"] and not result.get("original_sources_preserved") \
-                and prep is not None and receipt is not None:
+        except (OSError, ValueError, KeyError, TypeError, RecursionError,
+                subprocess.SubprocessError) as error:
+            fail(result["failure_stage"], error)
+        finally:
+            namespace_valid = True
             try:
-                preserved = validate_receipt(path, prep.validate_original_sources(path))
-                if preserved != receipt or seal_preparation(path, preserved) != seals:
-                    raise ValueError("sealed original input identities changed")
-                result["original_sources_preserved"] = True
-            except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as error:
+                pins.check()
+            except (OSError, ValueError) as error:
+                namespace_valid = False
                 result["original_sources_preserved"] = False
-                result["status"] = "ISOLATED_BUILD_FAILED"
-                result["errors"].append({"stage": "original-preservation", "error": str(error)})
-        task.write_json(attempt / "runner-result.json", result)
+                fail("filesystem-ancestry", error)
+            result["filesystem_ancestry_preserved"] = namespace_valid
+            if docker is not None and identifier is not None:
+                result["cleanup"] = cleanup_container(docker, identifier, name)
+                result["cleaned"] = result["cleanup"]["removed"] is True
+                if not result["cleaned"]:
+                    fail("cleanup", "owned container cleanup not confirmed")
+            if namespace_valid and result["container_started"] \
+                    and not result.get("original_sources_preserved") \
+                    and prep is not None and receipt is not None:
+                try:
+                    preserved = validate_receipt(path, prep.validate_original_sources(path))
+                    if preserved != receipt or seal_preparation(path, preserved) != seals:
+                        raise ValueError("sealed original input identities changed")
+                    pins.check()
+                    result["original_sources_preserved"] = True
+                except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as error:
+                    result["original_sources_preserved"] = False
+                    fail("original-preservation", error)
+            if artifacts is not None:
+                try:
+                    result["report_persisted"] = True
+                    artifacts.replace_result(result)
+                except (OSError, ValueError) as error:
+                    result["report_persisted"] = False
+                    result["original_sources_preserved"] = False
+                    fail("output-persistence", error)
+                    try:
+                        pins.check()
+                    except (OSError, ValueError):
+                        result["filesystem_ancestry_preserved"] = False
+                    try:
+                        result["retained_attempt_path"] = os.readlink(
+                            f"/proc/self/fd/{artifacts.directory_fd()}"
+                        )
+                        result["report_retained_via_fd"] = True
+                        result["report_persisted"] = True
+                        artifacts.replace_result(result, detached=True)
+                    except (OSError, ValueError) as fallback_error:
+                        result["report_persisted"] = False
+                        result["report_retained_via_fd"] = False
+                        fail("output-persistence", fallback_error)
     return result
 
 

@@ -313,8 +313,9 @@ class IsolatedBuildTests(unittest.TestCase):
         self.docker = None
 
     def run_fixture(self, **kwargs):
-        def factory(attempt):
+        def factory(attempt, artifacts):
             self.docker = FakeDocker(self.fixture, attempt, **kwargs)
+            self.docker.artifacts = artifacts
             return self.docker
         return launcher.execute(self.fixture.run, factory)
 
@@ -559,6 +560,151 @@ class IsolatedBuildTests(unittest.TestCase):
             directory.mkdir(mode=0o700)
             with self.assertRaises(ValueError):
                 pins.check()
+
+    def test_pins_reject_replaced_ancestor_when_exact_leaf_inode_is_preserved(self):
+        ancestor = self.base / "ancestor"
+        leaf = ancestor / "leaf"
+        leaf.mkdir(parents=True, mode=0o700)
+        saved = leaf.stat().st_ino
+        with launcher.BindPins([leaf]) as pins:
+            ancestor.rename(self.base / "old-ancestor")
+            ancestor.mkdir(mode=0o700)
+            (self.base / "old-ancestor/leaf").rename(leaf)
+            self.assertEqual(leaf.stat().st_ino, saved)
+            with self.assertRaisesRegex(ValueError, "ancestor directory changed"):
+                pins.check()
+
+    def test_preserved_attempt_leaf_with_replaced_output_ancestor_prevents_start(self):
+        changed = False
+        def mutate(value, docker):
+            nonlocal changed
+            if changed:
+                return
+            changed = True
+            parent = docker.attempt.parent
+            old = parent.with_name("original-output")
+            parent.rename(old)
+            parent.mkdir(mode=0o700)
+            saved = (old / docker.attempt.name).stat().st_ino
+            (old / docker.attempt.name).rename(docker.attempt)
+            self.assertEqual(docker.attempt.stat().st_ino, saved)
+        result = self.run_fixture(mutate=mutate)
+        self.assertNotIn("start", self.docker.calls)
+        self.assertEqual(result["status"], "ISOLATED_BUILD_FAILED")
+        self.assertFalse(result["filesystem_ancestry_preserved"])
+        self.assertTrue(result["report_persisted"])
+        self.assertTrue(result["report_retained_via_fd"])
+        self.assertFalse(result["original_sources_preserved"])
+
+    def test_attempt_creation_race_uses_original_output_parent_fd(self):
+        original_mkdir = os.mkdir
+        replaced = False
+        old = self.fixture.run / "original-output"
+        def mkdir(path, *args, **kwargs):
+            nonlocal replaced
+            if not replaced and isinstance(path, str) and path.startswith("carla-isolated-") \
+                    and kwargs.get("dir_fd") is not None:
+                replaced = True
+                output = self.fixture.run / "output"
+                output.rename(old)
+                output.mkdir(mode=0o700)
+            return original_mkdir(path, *args, **kwargs)
+        with mock.patch.object(launcher.os, "mkdir", side_effect=mkdir):
+            result = self.run_fixture()
+        self.assertTrue(replaced)
+        self.assertIsNone(self.docker)
+        self.assertEqual(list((self.fixture.run / "output").iterdir()), [])
+        retained = old / Path(result["attempt_dir"]).name / "runner-result.json"
+        self.assertTrue(retained.is_file())
+        self.assertEqual(json.loads(retained.read_text())["status"], "ISOLATED_BUILD_FAILED")
+
+    def test_attempt_write_race_does_not_redirect_to_replacement_directory(self):
+        ancestor = self.base / "write-ancestor"
+        attempt = ancestor / "attempt"
+        attempt.mkdir(parents=True, mode=0o700)
+        old = self.base / "original-write-ancestor"
+        original_open = os.open
+        replaced = False
+        with launcher.BindPins([attempt]) as pins:
+            artifacts = launcher.AttemptDirectory(attempt, pins)
+            parent_fd = artifacts.directory_fd()
+            def open_race(path, flags, *args, **kwargs):
+                nonlocal replaced
+                if not replaced and flags & os.O_CREAT and kwargs.get("dir_fd") == parent_fd:
+                    replaced = True
+                    ancestor.rename(old)
+                    ancestor.mkdir(mode=0o700)
+                    attempt.mkdir(mode=0o700)
+                return original_open(path, flags, *args, **kwargs)
+            with mock.patch.object(launcher.os, "open", side_effect=open_race), \
+                    self.assertRaisesRegex(ValueError, "ancestor directory changed"):
+                artifacts.write_json("inspect.json", {"status": "unverified"})
+        self.assertEqual(list(attempt.iterdir()), [])
+        self.assertTrue((old / "attempt/inspect.json").is_file())
+
+    def test_finally_after_ancestor_drift_retains_failure_in_original_owned_attempt(self):
+        self.fixture.prep.validate_prepared_snapshot.side_effect = ValueError("fixture preparation failure")
+        original_replace = launcher.AttemptDirectory.replace_result
+        old = self.fixture.run / "original-output"
+        replaced = False
+        replacement = None
+        def replace(artifacts, value, detached=False):
+            nonlocal replaced, replacement
+            if not detached and not replaced:
+                replaced = True
+                output = self.fixture.run / "output"
+                output.rename(old)
+                output.mkdir(mode=0o700)
+                replacement = output / artifacts.path.name
+                replacement.mkdir(mode=0o700)
+            return original_replace(artifacts, value, detached=detached)
+        with mock.patch.object(launcher.AttemptDirectory, "replace_result", replace):
+            result = self.run_fixture()
+        self.assertEqual(list(replacement.iterdir()), [])
+        retained = old / Path(result["attempt_dir"]).name / "runner-result.json"
+        saved = json.loads(retained.read_text())
+        self.assertEqual(saved["status"], "ISOLATED_BUILD_FAILED")
+        self.assertFalse(saved["container_started"])
+        self.assertFalse(saved["cleaned"])
+        self.assertFalse(saved["original_sources_preserved"])
+        self.assertFalse(saved["filesystem_ancestry_preserved"])
+        self.assertTrue(saved["report_persisted"])
+        self.assertTrue(saved["report_retained_via_fd"])
+        self.assertEqual(saved["retained_attempt_path"], str(retained.parent))
+
+    def test_unpersistable_final_report_cannot_claim_success(self):
+        with mock.patch.object(launcher.AttemptDirectory, "replace_result",
+                               side_effect=OSError("fixture persistence failure")):
+            result = self.run_fixture()
+        self.assertEqual(result["status"], "ISOLATED_BUILD_FAILED")
+        self.assertFalse(result["report_persisted"])
+        self.assertFalse(result["original_sources_preserved"])
+        self.assertFalse(result["report_retained_via_fd"])
+        self.assertTrue(any(error["stage"] == "output-persistence" for error in result["errors"]))
+
+    def test_docker_client_config_fd_survives_ancestor_replacement(self):
+        ancestor = self.base / "client-ancestor"
+        attempt = ancestor / "attempt"
+        attempt.mkdir(parents=True, mode=0o700)
+        old = self.base / "original-client-ancestor"
+        with launcher.BindPins([attempt]) as pins:
+            artifacts = launcher.AttemptDirectory(attempt, pins)
+            with mock.patch.object(launcher.shutil, "which", return_value=sys.executable):
+                docker = launcher.DockerCLI(attempt, artifacts)
+            config = docker.prefix[-1]
+            self.assertEqual(config, f"/proc/self/fd/{docker.client_fds[0]}")
+            ancestor.rename(old)
+            ancestor.mkdir(mode=0o700)
+            attempt.mkdir(mode=0o700)
+            (attempt / "docker-config").mkdir(mode=0o700)
+            docker.prefix = [
+                sys.executable, "-c",
+                "import pathlib,sys; (pathlib.Path(sys.argv[1])/'marker').write_text('owned')",
+                config,
+            ]
+            docker.call(["image", "inspect"])
+        self.assertFalse((attempt / "docker-config/marker").exists())
+        self.assertEqual((old / "attempt/docker-config/marker").read_text(), "owned")
 
     def test_duplicate_json_and_inventory_traversal_rejected(self):
         with self.assertRaises(ValueError):
