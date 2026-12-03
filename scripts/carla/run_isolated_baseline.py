@@ -37,6 +37,8 @@ TMPFS = {
     "/home/build": "rw,nosuid,nodev,size=268435456,uid=1000,gid=1000,mode=0700",
 }
 ZERO_TIME = "0001-01-01T00:00:00Z"
+PREPARATION_MAX_ENTRIES = 2_000_000
+PREPARATION_MAX_MANIFEST = 1024**3
 PREPARATION_FIELDS = {
     "schema_version", "status", "run_dir", "source_roots", "snapshot_roots",
     "image_id", "scope", "snapshot_manifest", "source_identity", "cache_policy",
@@ -105,7 +107,8 @@ def validate_receipt(path: Path, receipt: object) -> dict:
         raise ValueError("preparation contains errors")
     manifest = receipt["snapshot_manifest"]
     if not isinstance(manifest, dict) or manifest.get("path") != "snapshot-manifest.jsonl" \
-            or type(manifest.get("entries")) is not int or not 0 < manifest["entries"] <= task.MAX_ENTRIES:
+            or type(manifest.get("entries")) is not int \
+            or not 0 < manifest["entries"] <= PREPARATION_MAX_ENTRIES:
         raise ValueError("preparation manifest identity differs")
     if not isinstance(receipt["limits"], dict) \
             or receipt["limits"].get("build_growth_bytes") != 64 * task.GIB:
@@ -128,7 +131,7 @@ def seal_preparation(path: Path, receipt: dict) -> dict:
         if not isinstance(identity, dict):
             raise ValueError("missing sealed preparation identity")
         relative = task.relative_path(identity.get("path"))
-        observed = task.file_identity(path / relative, task.MAX_INVENTORY)
+        observed = task.file_identity(path / relative, PREPARATION_MAX_MANIFEST)
         if observed != {key: identity.get(key) for key in ("bytes", "sha256")}:
             raise ValueError(f"sealed preparation content changed: {relative}")
         if relative in seals:
@@ -513,11 +516,11 @@ def read_inventory(path: Path, roots: dict[str, Path] | None = None) -> dict:
 def prepared_inventory(path: Path) -> dict:
     """Bind the before-inventory to sealed host preparation, not task self-report."""
     expected = {}
-    with task.regular_file(path / "snapshot-manifest.jsonl", task.MAX_INVENTORY) as (stream, _):
+    with task.regular_file(path / "snapshot-manifest.jsonl", PREPARATION_MAX_MANIFEST) as (stream, _):
         count = 0
         while line := stream.readline(65536):
             count += 1
-            if count > task.MAX_ENTRIES or len(line) >= 65536:
+            if count > PREPARATION_MAX_ENTRIES or len(line) >= 65536:
                 raise ValueError("preparation manifest exceeds evidence bounds")
             row = task.strict_json(line)
             root, relative = row.get("root"), task.relative_path(row.get("path"))
@@ -526,6 +529,8 @@ def prepared_inventory(path: Path) -> dict:
             if row.get("type") != "file":
                 continue
             if task.selected_evidence(root, relative):
+                if len(expected) >= task.MAX_ENTRIES:
+                    raise ValueError("selected prepared artifacts exceed task evidence count bound")
                 expected[(root, relative)] = {key: row.get(key) for key in ("bytes", "sha256")}
     return expected
 

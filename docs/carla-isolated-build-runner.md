@@ -107,7 +107,9 @@ unbounded log copy. A build starts only with 256 GiB free reserve plus a
 64 GiB growth budget; the task rechecks free space every five seconds while
 UBT runs and checks reserve before staging.
 
-Evidence enumeration/hashing is bounded to 500,000 files, 600 GiB logical
+Sealing accepts preparation's canonical streamed manifest/identity receipts
+up to 1 GiB each and 2,000,000 preparation entries. The separate selected
+build evidence enumeration/hashing is bounded to 500,000 files, 600 GiB logical
 bytes, 256 MiB per JSONL inventory, 64 KiB per inventory line, and 30 minutes
 per inventory/hash pass; each file also has an 8 GiB limit. These additional
 bounds may reject a preparation that exceeds the runner's evidence budget.
@@ -180,3 +182,9 @@ sealing, exact mounts and isolation mutations, final inspect, real simulated
 UBT exits, timeout/cleanup, output drift, manifest binding, cache/no-op
 classification, tool preflight, and missing dependencies. They do not copy
 the real source trees, start a container, or invoke UBT/a compiler/runtime.
+
+On 2026-12-03, all 32 runner tests passed. Integration with preparation
+delivery `89daca86196d55df90f5d3e26858e8541263b910` also passed using its real
+small-copy fixture, both real read-only validators, FakeDocker compilation,
+and the runner's host output verification and cleanup; no real Docker or
+UE tool execution was involved.
