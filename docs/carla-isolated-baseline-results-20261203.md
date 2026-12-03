@@ -354,3 +354,37 @@ bool/float 冒充整数均拒绝；UBT 返回后的其他异常仍保留进程�
 未发现阻断项；子进程和 Docker 状态仍是模拟，不提供实际信号根因证据。
 历史 `build-execute-001.json` 及各回执未修改，首次构建仍 `BUILD_FAILED`。
 固定 `.NET` 启动诊断正在实现，实际诊断和构建重试都尚未执行。
+
+## 启动诊断交付与待修项
+
+诊断实现 `f1ace69` 已以 `7de05fe` 合入，使用单独的
+[启动诊断入口与结果说明](carla-dotnet-startup-diagnostic.md)。
+它不挂载原始源码或准备副本，只运行固定 `dotnet --list-runtimes`、
+`--list-sdks`、`--version`；仅首次 version 复现 SIGXFSZ 后尝试固定 GDB。
+文件上限仍为 8 GiB，保留原 W^X 和容器隔离；单次容器截止 600 秒，
+最多保留 64 MiB 产物。不把诊断状态写成编译或 CARLA runtime 通过。
+
+协调者实际运行诊断与当前 runner 两组测试：83 项、1.620 秒，全部通过、
+无 skip（22 项诊断 + 61 项 runner）。默认 CLI 输出 `PLAN_ONLY`，
+识别当前 helper revision `d8483e0`，未联系 Docker 或创建 attempt。
+真实 GDB/Python/ptrace 能力仍未测试。
+
+| Make 入口 | 做什么 | 当前结果 |
+| --- | --- | --- |
+| `make carla-dotnet-startup` | 仅打印固定诊断计划 | 默认 CLI 已核对，无真实启动 |
+| `make test-carla-dotnet-startup` | 临时目录/FakeDocker/模拟 GDB 测试 | 测试通过不能代替真实采样 |
+| `make carla-dotnet-startup-execute` | 创建新隔离诊断容器 | 暂待下述修复和复核，尚未执行 |
+
+独立 reviewer 复现了两个定向测试未覆盖的问题，已派原作者修复：
+
+1. P1：实际 `artifacts` 父目录为 user-owned 0775，诊断直接把它作为
+   private leaf 交给现有 helper，导致创建 attempt 前失败。应通过持有的
+   no-follow 父目录 fd 创建/核对新的私有诊断根，固定全部祖先身份，
+   不修改共享父目录权限，也不削弱现有构建 helper。
+2. P2：GDB 投递信号失败、最终正常信号退出未确认或被 debugger kill
+   的证据仍可能标为 CAPTURED。应要求无错误、明确的 SIGXFSZ 正常终止
+   和无强制 kill；不完整采样保留 trace/errors 并降为 UNRESOLVED，
+   在完整 task/宿主路径补回归测试。
+
+这两个问题是临时 fixture/目标元数据核对的结论，尚未执行真实诊断。
+历史构建仍失败、根因仍未确定，实际执行等待修复与定向复核。
