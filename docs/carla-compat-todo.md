@@ -678,7 +678,7 @@ fixture，没有对历史 manifest capture/verify、编译、启动或修改 UE/
 | 隔离 UBT 的显式兼容进程限额 | IMPLEMENTING | 启动处理组真实通过；默认8GiB保留，固定2TiB进程/8GiB取证分离及宿主磁盘监控开始实现 |
 | 本轮 compile/link/output 关联记录 | RECORDED_FAILURE | 实际失败/前后选定输入摘要已留存；源码关联仍 UNKNOWN |
 | 独立审查与实际准备/构建尝试 | ATTEMPT_RECORDED | 准备成功、首次构建失败已核对；下一步定位启动 SIGXFSZ |
-| 固定 `.NET` 启动诊断与信号错误记录 | TREATMENT_PASSED | 固定2TiB version实际返回0/8.0.425，6样本监控及清理通过；原控制/构建失败记录保留 |
+| 固定 `.NET` 启动诊断与信号错误记录 | TREATMENT_VERIFIED | 固定2TiB version实际通过且独立控制/处理组/空间复核通过；只移除该版本命令启动障碍，UBT待验证 |
 | 真实 bridge 接入与 CPU 验收 | LATER | 新基线/owner/callback/失败语义明确后推进，默认关闭 |
 | GPU A/B/A 和 CARLA runtime | PAUSED | 仍需另行授权与维护窗口 |
 
