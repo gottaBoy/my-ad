@@ -673,7 +673,7 @@ fixture，没有对历史 manifest capture/verify、编译、启动或修改 UE/
 
 | 待办 | 状态 | 验收 |
 | --- | --- | --- |
-| 隔离副本、选定输入和资源预检 | REVIEW_FIXES | 已交付；先修 Git filter、流式复制字节界限和两个 UBT 工具映射 |
+| 隔离副本、选定输入和资源预检 | REVIEW_PENDING | filter/复制上限/两个 UBT 映射修复已合入 `82ca605`，待原 reviewer 复现核对 |
 | 无 GPU 的固定 UBT 构建入口 | REVIEW_FIXES | 已交付；补齐逐级祖先身份/写入保护和两个 UBT 工具别名预检 |
 | 本轮 compile/link/output 关联记录 | IMPLEMENTED_NOT_RUN | 已有固定记录入口；复用缓存不冒充完整新基线 |
 | 独立审查与实际准备/构建尝试 | IN_PROGRESS | 两次真实只读 plan 已记录；实际复制/编译待审查修正 |
