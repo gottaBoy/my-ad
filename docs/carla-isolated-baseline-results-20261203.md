@@ -421,3 +421,65 @@ stdout 保存到新的
 `artifacts/carla-isolated-baseline-20261203/dotnet-diagnostic-execute-001.json`。
 只使用新诊断输入/输出挂载，保持全部资源和保护限制。具体容器状态、
 版本、信号、采样与清理结果须等实际回执；这里不提前声明复现或根因确认。
+
+## 第一次真实启动诊断
+
+`ctx_7d923c98fc51` 已执行一次固定入口，返回
+`DOTNET_SIGXFSZ_UNRESOLVED`，CLI/task/container 均为 0。这表示诊断完成但
+未定位根因，不是编译通过。实际 run 为：
+
+```text
+artifacts/carla-dotnet-startup/dotnet-startup-20261203T212855Z-f4b0f1eee6ba4a4893fb7dbc1989ec5e/
+```
+
+| 观察 | 实际结果 |
+| --- | --- |
+| `--list-runtimes` | 返回 0；列出 Microsoft.NETCore.App 与 Microsoft.AspNetCore.App 8.0.31 |
+| `--list-sdks` | 返回 0；SDK 8.0.425，两个 SDK 元数据文件的 hash 已留存 |
+| 首次 `--version` | 返回 -25 / SIGXFSZ，stdout/stderr 为空，8 GiB 文件限制未变 |
+| 条件 GDB | 返回 0，但脚本记录 `Unknown syscall name 'memfd_create'.` |
+| 完整采样 | false；没有启动 inferior，没有 FD/长度/返回值或加载 runtime 映射证据 |
+| 所选 runtime、原因 | UNKNOWN、UNRESOLVED；版本清单不代表加载映射 |
+| 清理与保全 | 容器 stopped/removed 确认，任务源码及祖先身份保留，回执持久化成功 |
+
+GDB 的 Python 脚本捕获并记录异常，因此 GDB 返回 0 不表示采样成功。
+`gdb_capture_errors` 保留上述错误，原始 trace 为 `GDB_UNAVAILABLE`，
+`normal_signal_termination_confirmed=false`、最终信号为 null、无强制 kill。
+本次未触及准备副本或原源码、未改限额/保护、未运行 UBT 或 GPU。
+同样限制下独立 `.NET` 命令复现 SIGXFSZ，说明应继续从启动过程定位，
+仍不能据此给出第一次 UBT 的具体系统调用因果结论。
+
+协调者使用不跟随链接的 helper 核对 stdout 与 runner-result 相等、
+task-result 与内嵌结果相等，并复查小回执、trace 和版本日志：
+
+| 文件 | 字节 | SHA256 |
+| --- | --- | --- |
+| `dotnet-diagnostic-execute-001.json` 与 run 的 `runner-result.json` | 各 23237 | `abdb97453beaa870a4ea519e1c66a98184e541d551cd1035321dfb40574bec59` |
+| run 的 `output/task-result.json` | 7464 | `942e2aef82e32b0c55cbd3b0895cef205877fd679e8d8c4498d3f1e7ad1b5726` |
+| run 的 `output/gdb-evidence.json` | 358 | `374ee3ff0eb8eecca49957d7656ba605359a16af5bf427c6cbb8f42fa3cedc9d` |
+
+实际容器 ID：
+`8124a592981a69162c2cf71484eab6a828daded5d995e6090b3cd6368c5154c5`，
+exit 0、OOM=false、restart=0。固定隔离、两处 task/output 挂载、8 GiB
+文件上限均由保存的 inspect 留存；本次 attempt 文件总量为 105225 字节。
+
+## 系统调用名称兼容修复
+
+已核对官方 GDB “Set Catchpoints” 手册：`catch syscall` 可直接使用编号，
+用于名称数据库不完整的情况。Linux v6.8 UAPI
+`include/uapi/asm-generic/unistd.h` 的第 137、675、863 行给出
+`ftruncate=46`、`memfd_create=279`；本机 ARM64 头文件使用该通用表且数值一致。
+这些是 Linux AArch64 编号，不能直接用于其他架构。
+
+来源标识（只读核对，不执行下载内容）：
+
+```text
+https://sourceware.org/gdb/current/onlinedocs/gdb.html/Set-Catchpoints.html
+https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/plain/include/uapi/asm-generic/unistd.h?h=v6.8
+/usr/include/aarch64-linux-gnu/asm/unistd.h:25
+/usr/include/asm-generic/unistd.h:137
+```
+
+已派原作者补精确编号、架构核对和“名称表缺失但编号可用”的回归，
+另一 agent 只读核对真实结果与下一步证据边界。尚未执行第二次诊断，
+不会安装新调试器、增加权限、改 W^X/文件上限或直接重跑整个构建。
