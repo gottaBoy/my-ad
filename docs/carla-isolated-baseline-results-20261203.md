@@ -567,3 +567,27 @@ inode=1638943、size=0；创建返回、truncate 入口和信号采样保持相�
 保持内存、CPU、网络、权限和产物界限；需先讲清修改进程文件长度上限后
 哪些约束仍是硬限制、哪些依赖监控。当前没有执行这种改动，
 也不将采样成功追认为首次构建成功。
+
+独立 reviewer 已复核第二次真实 trace：匿名文件身份、请求长度、实际
+call/returned/信号顺序与回溯共同建立了本次 `.NET --version` 的直接失败
+机制。返回位置在 libc 的 errno 转换指令之前，因此观察到的是内核
+`-EFBIG`（-27），不是已经完成的 libc `-1/errno=27` 返回。
+保存的 SIGXFSZ siginfo 与 Linux 该路径发送信号的方式一致，未发现另一条
+独立信号来源的证据。实际 RSS/blocks 未测量，不以逻辑长度推断物理占用。
+
+读取到的内核 release 为 `6.17.0-1032-nvidia`，未核对其精确 vendor
+源码。上游 Linux v6.17 的 `fs/attr.c`、`mm/shmem.c` 和 `mm/memfd.c`，
+以及公开 .NET v8.0.31 的 `doublemapping.cpp` 与
+`executableallocator.cpp` 支持这一机制解释；这不证明 image binary
+必然由该 tag 构建，也不把未符号化的帧强行标为具体源码函数。
+
+独立结论支持下一项有界启动对照：只将进程 fsize 软/硬上限明确设为
+实际请求的 2199023255552 字节，保留 8 GiB 控制组和原始失败回执。
+但 `RLIMIT_FSIZE` 按进程作用于多类文件，这会同时改变普通文件的长度
+上限，不能声称仍有 8 GiB 普通文件硬限制或 memfd-only 例外。
+另一 agent 正在给出保留日志、产物、tmpfs、内存、磁盘余量/增长监控的
+最小实现方案，目前仍未改限额或执行该处理组。
+
+该结论只针对诊断中的启动失败。首次未追踪 UBT 的具体 syscall、
+后续编译是否通过、源码到 binary 的完整关联以及驱动/UE/CARLA/GPU
+runtime 均未因本次诊断自动通过。
