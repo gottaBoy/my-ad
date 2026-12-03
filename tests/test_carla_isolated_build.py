@@ -1,7 +1,7 @@
 """No Docker daemon, source-tree copy, compiler, or runtime is used here."""
 
 import copy
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 import hashlib
 import importlib.util
 import io
@@ -192,7 +192,7 @@ class Fixture:
         put(output / "ubt.log", logs)
         return -25 if mode in ("signal", "compile-signal") else 42 if mode == "failure" else 0
 
-    def task_run(self, output, mode):
+    def task_run(self, output, mode, profile=task.CONTROL):
         with mock.patch.object(task, "ROOTS", self.roots), \
                 mock.patch.object(task, "fixed_command", return_value=FIXED_COMMAND), \
                 mock.patch.object(task, "tool_identities", return_value=fake_tools()), \
@@ -202,8 +202,9 @@ class Fixture:
                 }), \
                 mock.patch.object(task, "run_build", side_effect=lambda out: self.build(out, mode)), \
                 mock.patch.object(task.resource, "setrlimit"), \
+                mock.patch.object(task.resource, "getrlimit", return_value=(task.process_fsize(profile),) * 2), \
                 mock.patch.object(task.shutil, "disk_usage", return_value=FREE_SPACE):
-            return task.execute_task(output)
+            return task.execute_task(output, profile)
 
 
 class FakeDocker:
@@ -231,6 +232,8 @@ class FakeDocker:
         self.calls.append("create")
         self.arguments = arguments
         self.name = arguments[arguments.index("--name") + 1]
+        self.profile = arguments[arguments.index("--profile") + 1] \
+            if "--profile" in arguments else task.CONTROL
         return self.identifier
 
     def inspect(self, identifier):
@@ -246,15 +249,18 @@ class FakeDocker:
             "LogConfig": {"Type": "none", "Config": {}}, "Tmpfs": launcher.TMPFS.copy(),
             "CapAdd": [], "CapDrop": ["ALL"], "SecurityOpt": ["no-new-privileges=true"],
             "Ulimits": [{"Name": "core", "Soft": 0, "Hard": 0},
-                        {"Name": "fsize", "Soft": task.MAX_FILE, "Hard": task.MAX_FILE}],
+                        {"Name": "fsize", "Soft": task.process_fsize(self.profile),
+                         "Hard": task.process_fsize(self.profile)}],
             "Mounts": [{"Type": "bind", "Source": str(source), "Target": destination,
                         "ReadOnly": readonly, "BindOptions": {"Propagation": "rprivate"}}
                        for destination, (source, readonly) in binds.items()],
         }
+        command = launcher.planned_command() if self.profile == task.CONTROL \
+            else launcher.planned_command(self.profile)
         config = {
             "Image": launcher.IMAGE_ID, "Labels": launcher.labels(self.name),
             "Env": ["PATH=/usr/bin"], "User": "1000:1000", "WorkingDir": "/output",
-            "Entrypoint": ["/usr/bin/env"], "Cmd": launcher.planned_command()[1:],
+            "Entrypoint": ["/usr/bin/env"], "Cmd": command[1:],
             "Volumes": None, "Healthcheck": {"Test": ["NONE"]},
         }
         state = {
@@ -268,7 +274,7 @@ class FakeDocker:
         value = {
             "Id": self.identifier, "Name": "/" + self.name, "Image": launcher.IMAGE_ID,
             "Config": config, "HostConfig": host, "State": state, "RestartCount": 0,
-            "Path": "/usr/bin/env", "Args": launcher.planned_command()[1:],
+            "Path": "/usr/bin/env", "Args": command[1:],
             "Mounts": [{"Type": "bind", "Source": str(source), "Destination": destination,
                         "RW": not readonly, "Propagation": "rprivate"}
                        for destination, (source, readonly) in binds.items()],
@@ -277,18 +283,22 @@ class FakeDocker:
             self.mutate(value, self)
         return value
 
-    def start_attached(self, identifier, stdout, stderr):
+    def start_attached(self, identifier, stdout, stderr, watcher=None):
         self.calls.append("start")
         self.started = True
+        self.running = True
         if self.timeout:
             self.running = True
             raise subprocess.TimeoutExpired("fake attached build", task.MAX_SECONDS)
-        result, self.exit = self.fixture.task_run(self.attempt / "output", self.mode)
+        result, self.exit = self.fixture.task_run(self.attempt / "output", self.mode, self.profile)
         if self.result_mutation:
             self.result_mutation(result, self)
             (self.attempt / "output/task-result.json").write_text(json.dumps(result))
         if self.original_drift:
             self.fixture.prep.validate_original_sources.side_effect = ValueError("original source drift")
+        if watcher is not None:
+            watcher.sample(force=True)
+        self.running = False
         return self.exit
 
     def stop(self, identifier):
@@ -316,6 +326,7 @@ class IsolatedBuildTests(unittest.TestCase):
             mock.patch.object(launcher, "OUTPUT_ROOT", self.base),
             mock.patch.object(launcher, "preparation_module", return_value=self.fixture.prep),
             mock.patch.object(launcher.shutil, "disk_usage", return_value=FREE_SPACE),
+            mock.patch.object(launcher, "available_bytes", return_value=FREE_SPACE.free),
         )
         for patcher in self.patchers:
             patcher.start()
@@ -323,12 +334,432 @@ class IsolatedBuildTests(unittest.TestCase):
         self.addCleanup(self.tmp.cleanup)
         self.docker = None
 
-    def run_fixture(self, **kwargs):
+    def run_fixture(self, profile=task.CONTROL, **kwargs):
         def factory(attempt, artifacts):
             self.docker = FakeDocker(self.fixture, attempt, **kwargs)
             self.docker.artifacts = artifacts
             return self.docker
-        return launcher.execute(self.fixture.run, factory)
+        return launcher.execute(self.fixture.run, factory, profile)
+
+    def monitor_fixture(self, path=None):
+        path = path or self.fixture.run
+        pins = launcher.BindPins([path])
+        pins.__enter__()
+        self.addCleanup(pins.__exit__, None, None, None)
+        monitor = launcher.DiskMonitor(path, pins)
+        self.addCleanup(monitor.close)
+        return monitor, pins
+
+    @contextmanager
+    def fresh_fixture(self):
+        previous = self.fixture
+        self.scenario = getattr(self, "scenario", 0) + 1
+        base = self.base / ("scenario-" + str(self.scenario))
+        base.mkdir(mode=0o700)
+        self.fixture = Fixture(base)
+        try:
+            with mock.patch.object(launcher, "OUTPUT_ROOT", base), \
+                    mock.patch.object(launcher, "preparation_module", return_value=self.fixture.prep):
+                yield
+        finally:
+            self.fixture = previous
+
+    def test_profile_plan_is_fixed_readonly_and_evidence_cap_stays_eight_gib(self):
+        missing = self.base / "baseline-not-created"
+        with mock.patch.object(launcher, "execute", side_effect=AssertionError("execution")), \
+                mock.patch("sys.stdout", new=io.StringIO()) as output:
+            self.assertEqual(launcher.main([
+                "--preparation-dir", str(missing), "--profile", task.DOTNET_FSIZE_PROFILE]), 0)
+        value = json.loads(output.getvalue())
+        self.assertEqual(value["profile"], "dotnet-fsize-2tib")
+        self.assertEqual(value["command"], FIXED_COMMAND)
+        self.assertEqual(value["limits"]["process_fsize_bytes"], 2199023255552)
+        self.assertEqual(value["limits"]["file_bytes"], 8 * task.GIB)
+        self.assertEqual(task.MAX_FILE, 8 * task.GIB)
+        self.assertEqual(launcher.plan(missing)["limits"]["process_fsize_bytes"], 8 * task.GIB)
+        self.assertFalse(missing.exists())
+        self.fixture.prep.validate_prepared_snapshot.assert_not_called()
+        for profile in (True, None, 2199023255552, [], {}, "unlimited", "dotnet-fsize-2tib "):
+            with self.subTest(profile=profile), self.assertRaises(ValueError):
+                launcher.plan(missing, profile)
+        with self.assertRaises(SystemExit), mock.patch("sys.stderr", new=io.StringIO()):
+            launcher.main(["--preparation-dir", str(missing), "--profile", "unlisted"])
+        source = self.base / "bounded-evidence"
+        put(source, b"small")
+        metadata = source.stat()
+        large = SimpleNamespace(st_mode=metadata.st_mode, st_size=8 * task.GIB + 1,
+                                st_uid=metadata.st_uid, st_nlink=1)
+        with mock.patch.object(task.os, "fstat", return_value=large), \
+                self.assertRaisesRegex(ValueError, "unbounded"):
+            task.file_identity(source)
+
+    def test_profile_compile_remains_partial_with_fixed_command_and_preservation(self):
+        result = self.run_fixture(profile=task.DOTNET_FSIZE_PROFILE)
+        self.assertEqual(result["status"], "BUILD_OUTPUT_PARTIAL", result["errors"])
+        self.assertEqual(result["source_to_binary"], "PARTIAL")
+        self.assertEqual(result["task_result"]["command"], FIXED_COMMAND)
+        self.assertEqual(result["task_result"]["environment"], task.build_environment())
+        self.assertEqual(result["task_result"]["effective_fsize"], [2199023255552] * 2)
+        self.assertEqual(result["task_result"]["limits"]["file_bytes"], 8 * task.GIB)
+        self.assertIn("fsize=2199023255552:2199023255552", self.docker.arguments)
+        self.assertEqual(self.docker.arguments[-2:], ["--profile", task.DOTNET_FSIZE_PROFILE])
+        self.assertEqual(self.fixture.prep.validate_prepared_snapshot.call_count, 2)
+        self.assertTrue(result["original_sources_preserved"])
+        self.assertTrue(result["cleaned"])
+        self.assertEqual(result["task_result"]["cache_provenance"], "CACHED_UNPROVED")
+        self.assertFalse(result["task_result"]["full_action_binding"])
+        monitor = result["host_disk_monitor"]
+        launcher.validate_disk_monitor(monitor, self.fixture.run, launcher.BindPins.identity(self.fixture.run.stat()))
+        self.assertFalse(monitor["active"])
+        self.assertTrue(monitor["closed"])
+        self.assertEqual(monitor["policy"]["interval_seconds"], 1.0)
+        self.assertEqual(monitor["policy"]["max_gap_seconds"], 5.0)
+
+    def test_profile_noop_relink_and_process_errors_are_not_promoted(self):
+        for mode, status, code in (
+            ("noop", "BUILD_NO_NEW_OUTPUT", 3), ("relink", "BUILD_OUTPUT_PARTIAL", 0),
+            ("failure", "BUILD_FAILED", 42), ("signal", "BUILD_FAILED", 1),
+            ("compile-signal", "BUILD_FAILED", 1),
+        ):
+            with self.subTest(mode=mode), self.fresh_fixture():
+                result = self.run_fixture(profile=task.DOTNET_FSIZE_PROFILE, mode=mode)
+                self.assertEqual(result["status"], status, result["errors"])
+                self.assertEqual(result["container_exit"], code)
+                self.assertTrue(result["cleaned"])
+                if "signal" in mode:
+                    self.assertEqual(result["task_result"]["errors"], task.process_errors(-25))
+                    self.assertEqual(result["source_to_binary"], "UNKNOWN")
+                    self.assertFalse((Path(result["attempt_dir"]) / "output/stage").exists())
+
+    def test_profile_inspector_rejects_limit_type_command_and_security_drift(self):
+        for mutation in (
+            lambda value: value["HostConfig"]["Ulimits"][1].update(Soft=8 * task.GIB),
+            lambda value: value["HostConfig"]["Ulimits"][1].update(Hard=2199023255552.0),
+            lambda value: value["HostConfig"]["Ulimits"][0].update(Soft=False),
+            lambda value: value["Args"].append("--unreviewed"),
+            lambda value: value["HostConfig"].update(NetworkMode="host"),
+            lambda value: value["HostConfig"].update(CapAdd=["SYS_PTRACE"]),
+            lambda value: value["Mounts"][0].update(RW=False),
+        ):
+            with self.subTest(mutation=mutation):
+                result = self.run_fixture(profile=task.DOTNET_FSIZE_PROFILE,
+                                          mutate=lambda value, docker: mutation(value))
+                self.assertEqual(result["status"], "ISOLATED_BUILD_FAILED")
+                self.assertNotIn("start", self.docker.calls)
+
+    def test_profile_task_drift_rejected_including_failed_task_paths(self):
+        for mode in ("compile", "failure"):
+            for mutation in (
+                lambda value: value.update(profile=task.CONTROL),
+                lambda value: value.update(profile=True),
+                lambda value: value.update(expected_fsize_bytes=2199023255552.0),
+                lambda value: value.update(effective_fsize=[2199023255552.0] * 2),
+                lambda value: value["limits"].update(file_bytes=2199023255552),
+                lambda value: value["limits"].update(process_fsize_bytes=True),
+            ):
+                with self.subTest(mode=mode, mutation=mutation):
+                    result = self.run_fixture(profile=task.DOTNET_FSIZE_PROFILE, mode=mode,
+                                              result_mutation=lambda value, docker: mutation(value))
+                    self.assertEqual(result["status"], "ISOLATED_BUILD_FAILED")
+                    self.assertIn("fixed build task", result["errors"][0]["error"])
+                    self.assertEqual(result["source_to_binary"], "UNKNOWN")
+                    self.assertTrue(result["cleaned"])
+
+    def test_profile_task_checks_effective_limit_before_dependencies(self):
+        output = self.base / "wrong-fsize"
+        output.mkdir()
+        with mock.patch.object(task.resource, "setrlimit") as limits, \
+                mock.patch.object(task.resource, "getrlimit", return_value=(task.MAX_FILE,) * 2), \
+                mock.patch.object(task, "require_dependencies", side_effect=AssertionError("dependencies")):
+            value, code = task.execute_task(output, task.DOTNET_FSIZE_PROFILE)
+        self.assertEqual(code, 1)
+        self.assertEqual(value["status"], "BUILD_TASK_FAILED")
+        self.assertIn("effective task process fsize", value["errors"][0]["error"])
+        self.assertEqual(limits.call_args_list, [
+            mock.call(task.resource.RLIMIT_CORE, (0, 0)),
+            mock.call(task.resource.RLIMIT_FSIZE, (2199023255552, 2199023255552)),
+        ])
+
+    def test_default_helper_api_supports_diagnostic_specialization_without_profile_arguments(self):
+        attempt = self.fixture.run / "output/diagnostic-default"
+        command = ["/usr/bin/env", "-i", "/usr/bin/python3", "-I", "-B", "-S", "/task/diagnostic.py"]
+        mounts = {"/task": (attempt / "input", True), "/output": (attempt / "output", False)}
+        with mock.patch.object(launcher, "planned_command", new=lambda: command), \
+                mock.patch.object(launcher, "mount_table", new=lambda path, attempt: mounts), \
+                mock.patch.object(launcher, "LABEL", "com.carla.diagnostic-fixture"):
+            docker = FakeDocker(self.fixture, attempt)
+            args = launcher.create_arguments(self.fixture.run, attempt, "diagnostic-fixture")
+            docker.create(args)
+            self.assertIn(f"fsize={8 * task.GIB}:{8 * task.GIB}", args)
+            value = docker.inspect(docker.identifier)
+            launcher.validate_container(value, docker.identifier, docker.name, self.fixture.run, attempt)
+            value["HostConfig"]["Ulimits"][1].update(Soft=2199023255552, Hard=2199023255552)
+            with self.assertRaises(ValueError):
+                launcher.validate_container(value, docker.identifier, docker.name, self.fixture.run, attempt)
+        class ExistingCaller(launcher.DockerCLI):
+            def call(self, args, timeout=30, sinks=None, check=True):
+                return SimpleNamespace(returncode=0)
+        caller = object.__new__(ExistingCaller)
+        self.assertEqual(caller.start_attached("b" * 64, io.BytesIO(), io.BytesIO()), 0)
+
+    def test_host_monitor_does_not_enumerate_source_and_bounds_samples(self):
+        monitor, pins = self.monitor_fixture()
+        clock = SimpleNamespace(now=10.0)
+        clock.monotonic = lambda: clock.now
+        with mock.patch.object(launcher, "time", clock), \
+                mock.patch.object(launcher.os, "scandir", side_effect=AssertionError("source scan")):
+            monitor.start()
+            for index in range(70):
+                clock.now += 1.0
+                monitor.sample()
+            monitor.finish()
+        monitor.close()
+        evidence = monitor.report()
+        self.assertEqual(len(evidence["samples"]), 64)
+        self.assertEqual(evidence["sample_count"], 72)
+        launcher.validate_disk_monitor(evidence, self.fixture.run,
+                                       launcher.BindPins.identity(os.fstat(pins.private_fd(self.fixture.run))))
+
+    def test_host_monitor_reserve_growth_gap_and_exception_boundaries(self):
+        for sampled, reason in ((launcher.DISK_RESERVE - 1, "free-reserve"),
+                                (FREE_SPACE.free - launcher.DISK_GROWTH - 1, "filesystem-growth")):
+            with self.subTest(reason=reason):
+                monitor, _ = self.monitor_fixture()
+                monitor.start()
+                with mock.patch.object(launcher, "available_bytes", return_value=sampled), \
+                        self.assertRaisesRegex(ValueError, reason):
+                    monitor.sample(force=True)
+                self.assertEqual(monitor.min_free, sampled)
+                self.assertTrue(monitor.errors)
+        monitor, _ = self.monitor_fixture()
+        clock = SimpleNamespace(now=10.0)
+        clock.monotonic = lambda: clock.now
+        with mock.patch.object(launcher, "time", clock):
+            monitor.start()
+            clock.now = 15.0
+            monitor.sample(force=True)
+            clock.now = 20.0001
+            with self.assertRaisesRegex(ValueError, "gap"):
+                monitor.sample(force=True)
+        self.assertGreater(monitor.max_gap, 5)
+        monitor, _ = self.monitor_fixture()
+        with mock.patch.object(launcher, "available_bytes", side_effect=OSError("fixture statvfs failure")), \
+                self.assertRaisesRegex(ValueError, "statvfs"):
+            monitor.start()
+        self.assertTrue(monitor.errors)
+
+    def test_host_monitor_fd_and_preserved_leaf_ancestor_identity(self):
+        monitor, _ = self.monitor_fixture()
+        original = os.fstat
+        def metadata(fd):
+            value = original(fd)
+            if fd == monitor.fd:
+                return SimpleNamespace(st_dev=value.st_dev, st_ino=value.st_ino + 1,
+                                       st_mode=value.st_mode, st_uid=value.st_uid, st_gid=value.st_gid)
+            return value
+        with mock.patch.object(launcher.os, "fstat", side_effect=metadata), \
+                self.assertRaisesRegex(ValueError, "FD identity"):
+            monitor.start()
+        ancestor = self.base / "monitor-parent"
+        leaf = ancestor / "run"
+        leaf.mkdir(parents=True, mode=0o700)
+        other, _ = self.monitor_fixture(leaf)
+        other.start()
+        old = ancestor.with_name("old-monitor-parent")
+        saved = leaf.stat().st_ino
+        ancestor.rename(old)
+        ancestor.mkdir(mode=0o700)
+        (old / "run").rename(leaf)
+        self.assertEqual(leaf.stat().st_ino, saved)
+        with self.assertRaisesRegex(ValueError, "ancestor"):
+            other.sample(force=True)
+
+    def test_silent_host_transport_samples_and_reaps_client_on_monitor_exception(self):
+        for failure in (False, True):
+            with self.subTest(failure=failure):
+                monitor, _ = self.monitor_fixture()
+                docker = object.__new__(launcher.DockerCLI)
+                docker.prefix = [sys.executable, "-c", "import time; time.sleep(1.1)"]
+                docker.client_fds = ()
+                monitor.start()
+                original, processes = subprocess.Popen, []
+                def launched(*args, **kwargs):
+                    process = original(*args, **kwargs)
+                    processes.append(process)
+                    return process
+                with mock.patch.object(launcher.subprocess, "Popen", side_effect=launched):
+                    if failure:
+                        with mock.patch.object(monitor, "sample", side_effect=ValueError("fixture monitor error")), \
+                                self.assertRaisesRegex(ValueError, "monitor error"):
+                            docker.start_attached("b" * 64, io.BytesIO(), io.BytesIO(), watcher=monitor)
+                    else:
+                        self.assertEqual(docker.start_attached(
+                            "b" * 64, io.BytesIO(), io.BytesIO(), watcher=monitor), 0)
+                self.assertIsNotNone(processes[0].poll())
+                monitor.finish()
+                monitor.close()
+                if not failure:
+                    self.assertGreaterEqual(monitor.count, 3)
+
+    def test_profile_attached_log_ceiling_rejects_chunk_before_writing(self):
+        docker = object.__new__(launcher.DockerCLI)
+        docker.prefix = [sys.executable, "-c", "import sys; sys.stdout.write('x'*1000)"]
+        docker.client_fds = ()
+        sink = io.BytesIO()
+        watcher = SimpleNamespace(sample=lambda: None)
+        with mock.patch.object(task, "MAX_LOG", 32), self.assertRaisesRegex(ValueError, "byte bound"):
+            docker.start_attached("b" * 64, sink, io.BytesIO(), watcher=watcher)
+        self.assertEqual(sink.getvalue(), b"")
+
+    def test_profile_host_monitor_failure_prevents_partial_and_uses_serial_owned_cleanup(self):
+        for owner_changed in (False, True):
+            with self.subTest(owner_changed=owner_changed):
+                def mutation(value, docker):
+                    if owner_changed and docker.started:
+                        value["Config"]["Labels"][launcher.LABEL + ".owner"] = "other"
+                def completed(value, docker):
+                    clock.now = 5.0001
+                clock = SimpleNamespace(now=0.0)
+                clock.monotonic = lambda: clock.now
+                with mock.patch.object(launcher, "time", clock):
+                    result = self.run_fixture(profile=task.DOTNET_FSIZE_PROFILE,
+                                              result_mutation=completed, mutate=mutation)
+                self.assertEqual(result["status"], "ISOLATED_BUILD_FAILED")
+                self.assertEqual(result["source_to_binary"], "UNKNOWN")
+                self.assertTrue(result["host_disk_monitor"]["closed"])
+                self.assertFalse(result["host_disk_monitor"]["active"])
+                self.assertTrue(result["host_disk_monitor"]["errors"])
+                self.assertEqual("stop" in self.docker.calls, not owner_changed)
+                self.assertEqual(result["cleaned"], not owner_changed)
+                self.assertTrue(result["report_persisted"])
+
+    def test_profile_monitor_error_original_drift_cleanup_and_persistence_cannot_pass(self):
+        for mode in ("monitor-error", "original", "cleanup", "persistence"):
+            with self.subTest(mode=mode), self.fresh_fixture():
+                calls = 0
+                def available(fd):
+                    nonlocal calls
+                    calls += 1
+                    if mode == "monitor-error" and calls == 3:
+                        raise OSError("fixture host monitor failed")
+                    return FREE_SPACE.free
+                persistence = mock.patch.object(launcher.AttemptDirectory, "replace_result",
+                                                side_effect=OSError("fixture persistence")) \
+                    if mode == "persistence" else nullcontext()
+                with mock.patch.object(launcher, "available_bytes", side_effect=available), \
+                        persistence:
+                    result = self.run_fixture(profile=task.DOTNET_FSIZE_PROFILE,
+                                              original_drift=mode == "original",
+                                              cleanup_failure=mode == "cleanup")
+                self.assertEqual(result["status"], "ISOLATED_BUILD_FAILED")
+                self.assertEqual(result["source_to_binary"], "UNKNOWN")
+                self.assertTrue(result["host_disk_monitor"]["closed"])
+                self.assertEqual(result["cleaned"], mode != "cleanup")
+                if mode == "persistence":
+                    self.assertFalse(result["report_persisted"])
+                if mode == "original":
+                    self.assertFalse(result["original_sources_preserved"])
+
+    def test_profile_monitor_ancestry_failure_retains_original_attempt_report(self):
+        old = self.fixture.run.with_name("original-profile-run")
+        def replaced(value, docker):
+            self.fixture.run.rename(old)
+            self.fixture.run.mkdir(mode=0o700)
+        result = self.run_fixture(profile=task.DOTNET_FSIZE_PROFILE, result_mutation=replaced)
+        self.assertEqual(result["status"], "ISOLATED_BUILD_FAILED")
+        self.assertEqual(result["source_to_binary"], "UNKNOWN")
+        self.assertTrue(result["host_disk_monitor"]["closed"])
+        self.assertTrue(result["report_persisted"])
+        self.assertTrue(result["report_retained_via_fd"])
+        self.assertFalse(result["filesystem_ancestry_preserved"])
+        self.assertFalse(result["original_sources_preserved"])
+        retained = old / "output" / Path(result["attempt_dir"]).name / "runner-result.json"
+        self.assertEqual(json.loads(retained.read_bytes())["status"], "ISOLATED_BUILD_FAILED")
+        self.assertEqual(list(self.fixture.run.iterdir()), [])
+
+    def test_host_monitor_fd_close_error_and_failed_initialization_do_not_leak(self):
+        monitor, _ = self.monitor_fixture()
+        monitor.start()
+        monitor.finish()
+        fd = monitor.fd
+        original = os.close
+        def closed(number):
+            if number == fd:
+                raise OSError("fixture close error")
+            return original(number)
+        with mock.patch.object(launcher.os, "close", side_effect=closed):
+            monitor.close()
+        original(fd)
+        self.assertFalse(monitor.report()["closed"])
+        self.assertIn("fixture close error", monitor.errors[0])
+        duplicated = []
+        duplicate = os.dup
+        def opened(number):
+            fd = duplicate(number)
+            duplicated.append(fd)
+            return fd
+        with launcher.BindPins([self.fixture.run]) as pins, \
+                mock.patch.object(launcher.os, "dup", side_effect=opened), \
+                mock.patch.object(launcher, "available_bytes", side_effect=OSError("fixture initial statvfs")), \
+                self.assertRaisesRegex(OSError, "initial statvfs"):
+            launcher.DiskMonitor(self.fixture.run, pins)
+        self.assertEqual(len(duplicated), 1)
+        with self.assertRaises(OSError):
+            os.fstat(duplicated[0])
+
+    def test_profile_report_headroom_exact_failure_and_just_enough_acceptance(self):
+        allocation = 2 * task.MAX_JSON
+        for remaining, passed in ((0, False), (allocation, True)):
+            with self.subTest(remaining=remaining), self.fresh_fixture():
+                initial = launcher.DISK_RESERVE + launcher.DISK_GROWTH
+                sampled = launcher.DISK_RESERVE + remaining
+                current = SimpleNamespace(free=initial)
+                writes = []
+                original = launcher.AttemptDirectory.replace_result
+                def persisted(artifacts, value, detached=False):
+                    parent = artifacts.directory_fd()
+                    before = os.fstat(parent).st_blocks * 512
+                    original(artifacts, value, detached)
+                    metadata = os.stat("runner-result.json", dir_fd=parent, follow_symlinks=False)
+                    used = metadata.st_blocks * 512 + max(0, os.fstat(parent).st_blocks * 512 - before)
+                    writes.append((metadata.st_size, used))
+                    current.free -= used
+                def completed(value, docker):
+                    current.free = sampled
+                with mock.patch.object(launcher, "available_bytes", side_effect=lambda fd: current.free), \
+                        mock.patch.object(launcher.AttemptDirectory, "replace_result", new=persisted):
+                    result = self.run_fixture(profile=task.DOTNET_FSIZE_PROFILE, result_mutation=completed)
+                self.assertEqual(result["status"], "BUILD_OUTPUT_PARTIAL" if passed else "ISOLATED_BUILD_FAILED",
+                                 result["errors"])
+                self.assertEqual(result["task_result"]["ubt_exit"], 0)
+                self.assertTrue(result["original_sources_preserved"])
+                self.assertTrue(result["cleaned"])
+                self.assertTrue(result["report_persisted"])
+                self.assertEqual(len(writes), 1)
+                self.assertLessEqual(writes[0][0], task.MAX_JSON)
+                self.assertLessEqual(writes[0][1], allocation)
+                if passed:
+                    self.assertGreaterEqual(current.free, launcher.DISK_RESERVE)
+                else:
+                    self.assertIn("headroom", result["errors"][-1]["error"])
+                    self.assertEqual(result["source_to_binary"], "UNKNOWN")
+
+    def test_host_monitor_schema_and_final_headroom_reject_fabrication(self):
+        result = self.run_fixture(profile=task.DOTNET_FSIZE_PROFILE)
+        evidence = result["host_disk_monitor"]
+        identity = launcher.BindPins.identity(self.fixture.run.stat())
+        for key, invalid in (("active", True), ("closed", False), ("finished", False),
+                             ("schema_version", True), ("sample_count", True),
+                             ("max_gap_seconds", float("nan")), ("max_gap_seconds", 5.01),
+                             ("root", "/tmp/unrelated"), ("root_identity", [float(item) for item in identity]),
+                             ("samples", []), ("errors", ["failure"])):
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                launcher.validate_disk_monitor(dict(evidence, **{key: invalid}), self.fixture.run, identity)
+        allocation = 2 * task.MAX_JSON
+        for fields in ({"min_free_bytes": launcher.DISK_RESERVE + allocation - 1, "max_free_loss_bytes": 0},
+                       {"min_free_bytes": FREE_SPACE.free, "max_free_loss_bytes": launcher.DISK_GROWTH - allocation + 1}):
+            with self.subTest(fields=fields), self.assertRaises(ValueError):
+                launcher.validate_report_headroom(fields)
 
     def test_plan_has_no_side_effects_or_preparation_or_docker(self):
         missing = self.base / "baseline-not-created"
@@ -769,6 +1200,7 @@ class IsolatedBuildTests(unittest.TestCase):
         output.mkdir()
         with mock.patch.object(task, "ROOTS", self.fixture.roots), \
                 mock.patch.object(task.resource, "setrlimit"), \
+                mock.patch.object(task.resource, "getrlimit", return_value=(task.MAX_FILE,) * 2), \
                 mock.patch.object(task, "run_build") as build:
             result, code = task.execute_task(output)
         self.assertEqual(result["status"], "MISSING_DEPENDENCY")
@@ -1233,6 +1665,7 @@ class IsolatedBuildTests(unittest.TestCase):
         output.mkdir()
         with mock.patch.object(task, "ROOTS", self.fixture.roots), \
                 mock.patch.object(task.resource, "setrlimit") as limits, \
+                mock.patch.object(task.resource, "getrlimit", return_value=(task.MAX_FILE,) * 2), \
                 mock.patch.object(task, "require_dependencies", side_effect=ValueError("stop fixture")):
             task.execute_task(output)
         self.assertEqual(limits.call_args_list, [

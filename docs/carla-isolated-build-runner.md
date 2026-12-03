@@ -5,8 +5,8 @@ Development target in the prepared copies. GPU and UE/CARLA runtime execution
 remain paused, all five runtime scope fields remain false, and the Vulkan
 bridge remains `NOT_IMPLEMENTED`.
 
-The only real CLI options are `--execute` and the required
-`--preparation-dir`. Planning needs no existing preparation directory and
+The CLI accepts `--execute`, the required `--preparation-dir`, and a fixed
+`--profile`: `control` (default) or `dotnet-fsize-2tib`. Planning needs no existing preparation directory and
 does not copy inputs, contact Docker, or create files:
 
 ```bash
@@ -20,6 +20,16 @@ After coordinator review, execution uses the same path with `--execute`:
 python3 -B scripts/carla/run_isolated_baseline.py --execute \
   --preparation-dir /home/my/workspace/autodrive/my-ad/artifacts/carla-isolated-baseline/baseline-<UTC>-<unique>
 ```
+
+The fixed process-size profile has the same plan-only default:
+
+```bash
+python3 -B scripts/carla/run_isolated_baseline.py --profile dotnet-fsize-2tib \
+  --preparation-dir /home/my/workspace/autodrive/my-ad/artifacts/carla-isolated-baseline/baseline-<UTC>-<unique>
+```
+
+Only a separately assigned execution adds `--execute`. There are no numeric,
+image, command, target, source or output overrides.
 
 Execution requires uid/gid `1000:1000`, the fixed local preparation helper,
 and an existing prepared receipt. The runner dynamically imports
@@ -67,6 +77,71 @@ The working directory is `/workspace/unreal-engine/Engine/Source`.
 No `Build.sh`, `.unrealrc`, CMake invocation, dependency rebuild, independent
 SCW invocation, target executable, shader probe, or runtime probe is launched.
 UBT can invoke its required existing build tools, including UHT.
+
+## Fixed Process Profile
+
+The [UBT process-fsize plan](carla-dotnet-ubt-fsize-plan.md) separates
+process generation limits from evidence acceptance. `control` retains
+8 GiB process fsize. `dotnet-fsize-2tib` sets Docker and task soft/hard
+process fsize to exactly 2199023255552 bytes (2 TiB). The task checks and
+records its effective limits; the host checks exact profile/limit types,
+the effective Docker settings twice before start, and the task result.
+The UBT argv, cwd, build environment and W^X remain unchanged.
+
+`MAX_FILE`, file hashing, selected artifact validation and stage acceptance
+remain 8 GiB per file. The process limit is a separate field; it never
+enlarges those validators. Outputs too large for acceptance fail instead
+of increasing the bound. The raised process limit also applies to regular
+files and is inherited by UBT descendants: there is no memfd exemption
+or claim that native compiler children retain an 8 GiB generation cap.
+No loader hook, runtime patch or managed-startup limit reset is used.
+
+The new profile also observes host disk space through a duplicate of the
+fixed prepared-run directory FD, with all actual ancestors rechecked by
+`BindPins`. It uses `fstatvfs` and directory identity checks, never a
+per-sample source-tree enumeration/hash. The synchronous attached-client
+loop samples even with silent pipes, targeting one second; an observed gap
+over five seconds, monitor exception, changed FD/ancestry, free space below
+256 GiB or observed filesystem free-space loss over 64 GiB fails the run.
+Its baseline is taken immediately before attached execution. The task's
+existing disk reserve/growth checks remain in place.
+
+The report retains the baseline, sample count, minimum free space, maximum
+free-space loss/gap, up to 64 samples, fixed root identity and monitor errors.
+Samples distinguish attached observations from the final static check after
+cleanup/preservation validation. Finite, typed evidence, a finished/closed
+inactive monitor and an error-free interval history are required for any
+accepted partial output. Monitoring creates no background thread and makes
+no Docker calls. On failure, the attached client is reaped before serial
+full-ID/label-bound container cleanup.
+
+Before a passing report, observed minimum free space must retain 256 GiB
+after an additional `2 * MAX_JSON` (8 MiB) report allocation allowance, and
+observed maximum free-space loss plus that allowance must remain at most
+64 GiB. The actual serialized report is at most `MAX_JSON` (4 MiB), leaving
+allocation rounding/directory headroom. This budgets known final writes;
+insufficient headroom fails even when UBT returned zero and new output exists.
+Failure/cleanup/persistence evidence is retained through the original pinned
+attempt. A nested task classification can describe observed output, but
+monitor/cleanup/persistence failure forces the runner to
+`ISOLATED_BUILD_FAILED` with source binding `UNKNOWN`.
+
+Host disk conditions are sampled abort/acceptance thresholds, not filesystem
+quotas or an 8 GiB kernel generation guarantee. Shared filesystem activity
+affects attribution; scheduling, writes and stopping can overshoot; later
+external changes can occur after a correct check. Kernel memory/CPU and
+private tmpfs limits remain fixed. These limitations do not excuse omitting
+the runner's own report writes.
+
+The helper APIs retain default control behavior: no-argument
+`planned_command`, three-argument `create_arguments`, five-argument
+`validate_container`, and existing Docker call/start signatures still work.
+An optional profile and attached monitor extend them explicitly. The
+diagnostic launcher's custom default command/mount expectations continue
+to use control inspection, with no silent 2 TiB default. Changed helper
+sources deliberately fail its old hash allowlist until the coordinator
+reviews this difference and adds the exact new pair; this build change
+does not modify or bypass diagnostic pins.
 
 The container has a read-only rootfs, explicit `runc`, user `1000:1000`,
 network/IPC isolation, private cgroup namespace, dropped `ALL` capabilities,
@@ -119,7 +194,9 @@ fail closed.
 
 CPU quota and build parallelism are both 2. Memory and memory-plus-swap are
 32 GiB, PID count is 512, and the whole attached container attempt is limited
-to four hours. Core size is zero; individual build files can reach 8 GiB.
+to four hours. Core size is zero. Process fsize is 8 GiB for control and
+2 TiB for the explicit profile; individual evidence/stage files are still
+accepted only up to 8 GiB.
 There is no address-space restriction or UID-wide `RLIMIT_NPROC`, so the old
 CPU fixture's much smaller limits remain untouched.
 
@@ -268,3 +345,17 @@ integration against `33f0de2757b2cb9a5618536016a770b234311b26`, including its
 11 image aliases and the pinned final report. These follow-ups used only
 temporary/fake fixtures; no main-tree copy, real Docker, compiler, or runtime
 execution was involved.
+
+The process-fsize change starts from the committed `d8483e0` helper pair;
+all 61 existing build fixtures passed before the change and retain their
+control assertions. Eighteen new checks cover the fixed profile, unchanged
+argv/environment/evidence cap, effective/profile typing, default
+diagnostic-style command/mount specialization and old Docker call
+signatures, silent sampling without tree enumeration, finite bounded
+monitor evidence, FD/ancestor identity, report headroom, log ceilings and
+failure/cleanup/persistence retention. All 79 build fixtures pass.
+Both build CLI profiles pass read-only planning. The unchanged diagnostic
+entry deliberately rejects this new helper pair at its import hash check;
+its full suite must be rerun after the coordinator reviews and appends the
+pair, not bypassed here. No actual UBT/tool/container or prepared-tree
+validation/copy is part of this implementation verification.

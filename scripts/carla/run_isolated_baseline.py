@@ -4,10 +4,12 @@
 from __future__ import annotations
 
 import argparse
+from collections import deque
 from contextlib import contextmanager, ExitStack
 from datetime import datetime, timezone
 import importlib.util
 import json
+import math
 import os
 from pathlib import Path
 import re
@@ -33,6 +35,11 @@ LABEL = "com.carla.isolated-baseline"
 DOCKER_PATH = "/usr/bin:/usr/local/bin:/bin"
 DOCKER_ENDPOINT = "unix:///var/run/docker.sock"
 MEMORY = 32 * 1024**3
+DISK_RESERVE = 256 * 1024**3
+DISK_GROWTH = 64 * 1024**3
+MONITOR_INTERVAL = 1.0
+MONITOR_MAX_GAP = 5.0
+MONITOR_SAMPLES = 64
 TMPFS = {
     "/tmp": "rw,nosuid,nodev,size=1073741824,uid=1000,gid=1000,mode=0700",
     "/home/build": "rw,nosuid,nodev,size=268435456,uid=1000,gid=1000,mode=0700",
@@ -280,12 +287,162 @@ class AttemptDirectory:
             self.pins.check()
 
 
-def planned_command() -> list[str]:
+def available_bytes(fd: int) -> int:
+    metadata = os.fstatvfs(fd)
+    return metadata.f_bavail * metadata.f_frsize
+
+
+def disk_monitor_policy() -> dict:
+    return {"interval_seconds": MONITOR_INTERVAL, "max_gap_seconds": MONITOR_MAX_GAP,
+            "sample_limit": MONITOR_SAMPLES, "reserve_bytes": DISK_RESERVE,
+            "growth_bytes": DISK_GROWTH, "report_allocation_bytes": 2 * task.MAX_JSON}
+
+
+class DiskMonitor:
+    """Observe only the pinned run filesystem; no source enumeration or background thread."""
+
+    def __init__(self, path: Path, pins: BindPins):
+        self.path, self.pins = path, pins
+        self.fd = os.dup(pins.private_fd(path))
+        self.errors, self.samples = [], deque(maxlen=MONITOR_SAMPLES)
+        self.active = self.finished = self.closed = self.close_failed = False
+        self.count, self.max_loss, self.max_gap, self.last = 0, 0, 0.0, None
+        try:
+            self.identity = BindPins.identity(os.fstat(self.fd))
+            self.baseline = available_bytes(self.fd)
+            if type(self.baseline) is not int or self.baseline < DISK_RESERVE + DISK_GROWTH:
+                raise ValueError("host disk monitor requires reserve plus growth before start")
+            self.min_free = self.baseline
+        except BaseException:
+            os.close(self.fd)
+            self.fd = None
+            raise
+
+    def sample(self, force=False):
+        now = time.monotonic()
+        if not force and self.last is not None and now - self.last < MONITOR_INTERVAL:
+            return
+        try:
+            self.pins.check()
+            if BindPins.identity(os.fstat(self.fd)) != self.identity:
+                raise ValueError("host disk monitor run FD identity changed")
+            free = available_bytes(self.fd)
+            if type(free) is not int or free < 0:
+                raise ValueError("host disk monitor free space is not a nonnegative integer")
+            self.pins.check()
+            ended = time.monotonic()
+            gap = max(0.0, ended - self.last) if self.active and self.last is not None else 0.0
+            loss = max(0, self.baseline - free)
+            self.last = ended
+            self.count += 1
+            self.min_free, self.max_loss = min(self.min_free, free), max(self.max_loss, loss)
+            self.max_gap = max(self.max_gap, gap)
+            self.samples.append({"sequence": self.count, "phase": "attached" if self.active else "final",
+                                 "at_seconds": ended, "gap_seconds": gap,
+                                 "free_bytes": free, "free_loss_bytes": loss})
+            violations = [name for name, failed in (
+                ("gap", gap > MONITOR_MAX_GAP), ("free-reserve", free < DISK_RESERVE),
+                ("filesystem-growth", loss > DISK_GROWTH),
+            ) if failed]
+            if violations:
+                raise ValueError("host disk monitor threshold exceeded: " + ", ".join(violations))
+        except Exception as error:
+            self.errors.append(str(error)[:1024])
+            raise ValueError("host disk monitor failed: " + str(error)) from error
+
+    def start(self):
+        self.active = True
+        self.last = time.monotonic()
+        self.sample(force=True)
+
+    def finish(self):
+        try:
+            self.sample(force=True)
+        finally:
+            self.active, self.finished = False, True
+
+    def close(self):
+        if self.fd is not None:
+            fd, self.fd = self.fd, None
+            try:
+                os.close(fd)
+            except OSError as error:
+                self.close_failed = True
+                self.errors.append("host disk monitor FD close: " + str(error)[:1024])
+        self.closed = not self.close_failed
+
+    def report(self):
+        return {"schema_version": 1, "driver": "ATTACHED_LOOP", "root": str(self.path),
+                "root_identity": list(self.identity), "policy": disk_monitor_policy(),
+                "baseline_free_bytes": self.baseline, "min_free_bytes": self.min_free,
+                "max_free_loss_bytes": self.max_loss, "max_gap_seconds": self.max_gap,
+                "sample_count": self.count, "samples": list(self.samples), "errors": list(self.errors),
+                "active": self.active, "finished": self.finished, "closed": self.closed}
+
+
+def validate_disk_monitor(value: dict, path: Path, identity: tuple) -> None:
+    if type(value) is not dict or type(value.get("schema_version")) is not int or value["schema_version"] != 1 \
+            or value.get("driver") != "ATTACHED_LOOP" or value.get("root") != str(path) \
+            or value.get("root_identity") != list(identity) \
+            or type(value.get("root_identity")) is not list \
+            or any(type(item) is not int for item in value["root_identity"]) \
+            or value.get("errors") != [] or any(value.get(key) is not expected for key, expected in (
+                ("active", False), ("finished", True), ("closed", True))) \
+            or json.dumps(value.get("policy"), sort_keys=True) != json.dumps(disk_monitor_policy(), sort_keys=True):
+        raise ValueError("host disk monitor identity/policy/incomplete evidence differs")
+    for key in ("baseline_free_bytes", "min_free_bytes", "max_free_loss_bytes", "sample_count"):
+        if type(value.get(key)) is not int or value[key] < 0:
+            raise ValueError("host disk monitor integer evidence missing")
+    gap = value.get("max_gap_seconds")
+    if type(gap) not in (int, float) or not math.isfinite(gap) or not 0 <= gap <= MONITOR_MAX_GAP \
+            or value["baseline_free_bytes"] < DISK_RESERVE + DISK_GROWTH \
+            or value["min_free_bytes"] < DISK_RESERVE or value["max_free_loss_bytes"] > DISK_GROWTH \
+            or value["sample_count"] < 2:
+        raise ValueError("host disk monitor observed threshold/gap violation")
+    samples = value.get("samples")
+    if type(samples) is not list or len(samples) != min(value["sample_count"], MONITOR_SAMPLES):
+        raise ValueError("host disk monitor bounded samples missing")
+    previous, final_seen = None, False
+    for sequence, sample in enumerate(samples, value["sample_count"] - len(samples) + 1):
+        if type(sample) is not dict or type(sample.get("sequence")) is not int or sample["sequence"] != sequence \
+                or sample.get("phase") not in ("attached", "final") \
+                or final_seen and sample["phase"] != "final":
+            raise ValueError("host disk monitor sample sequence/phase differs")
+        final_seen = final_seen or sample["phase"] == "final"
+        for key in ("at_seconds", "gap_seconds"):
+            if type(sample.get(key)) not in (int, float) or not math.isfinite(sample[key]) or sample[key] < 0:
+                raise ValueError("host disk monitor finite time evidence missing")
+        if previous is not None and (sample["at_seconds"] < previous or sample["phase"] == "attached"
+                                    and sample["gap_seconds"] != sample["at_seconds"] - previous):
+            raise ValueError("host disk monitor sampling interval differs")
+        previous = sample["at_seconds"]
+        if type(sample.get("free_bytes")) is not int or sample["free_bytes"] < value["min_free_bytes"] \
+                or type(sample.get("free_loss_bytes")) is not int \
+                or sample["free_loss_bytes"] != max(0, value["baseline_free_bytes"] - sample["free_bytes"]) \
+                or sample["free_loss_bytes"] > value["max_free_loss_bytes"] or sample["gap_seconds"] > gap:
+            raise ValueError("host disk monitor extrema differ from samples")
+    if not any(sample["phase"] == "attached" for sample in samples):
+        raise ValueError("host disk monitor has no attached observations")
+
+
+def validate_report_headroom(value: dict) -> None:
+    allocation = 2 * task.MAX_JSON
+    violations = [name for name, failed in (
+        ("free-reserve", value["min_free_bytes"] - allocation < DISK_RESERVE),
+        ("filesystem-growth", value["max_free_loss_bytes"] + allocation > DISK_GROWTH),
+    ) if failed]
+    if violations:
+        raise ValueError("host disk monitor final report headroom insufficient: " + ", ".join(violations))
+
+
+def planned_command(profile: str = task.CONTROL) -> list[str]:
+    task.process_fsize(profile)
     environment = [f"{key}={value}" for key, value in task.build_environment().items()]
-    return [
+    argv = [
         "/usr/bin/env", "-i", *environment,
         "/usr/bin/python3", "-I", "-B", "-S", "/task/isolated_build_task.py",
     ]
+    return argv + (["--profile", profile] if profile == task.DOTNET_FSIZE_PROFILE else [])
 
 
 def mount_table(path: Path, attempt: Path) -> dict[str, tuple[Path, bool]]:
@@ -304,7 +461,8 @@ def labels(name: str) -> dict[str, str]:
             f"{LABEL}.owner": "1000", f"{LABEL}.image": IMAGE_ID}
 
 
-def create_arguments(path: Path, attempt: Path, name: str) -> list[str]:
+def create_arguments(path: Path, attempt: Path, name: str, profile: str = task.CONTROL) -> list[str]:
+    fsize = task.process_fsize(profile)
     args = [
         "container", "create", "--pull=never", "--platform=linux/arm64", "--name", name,
         "--runtime", "runc", "--user", "1000:1000", "--workdir", "/output",
@@ -313,7 +471,7 @@ def create_arguments(path: Path, attempt: Path, name: str) -> list[str]:
         "--restart", "no", "--no-healthcheck", "--log-driver", "none",
         "--pids-limit", "512", "--memory", str(MEMORY), "--memory-swap", str(MEMORY),
         "--cpus", "2.0", "--ulimit", "core=0:0",
-        "--ulimit", f"fsize={task.MAX_FILE}:{task.MAX_FILE}",
+        "--ulimit", f"fsize={fsize}:{fsize}",
     ]
     for key, value in labels(name).items():
         args.extend(("--label", f"{key}={value}"))
@@ -322,7 +480,8 @@ def create_arguments(path: Path, attempt: Path, name: str) -> list[str]:
     for destination, (source, readonly) in mount_table(path, attempt).items():
         args.extend(("--mount", f"type=bind,src={source},dst={destination},bind-propagation=rprivate"
                      + (",readonly" if readonly else "")))
-    return [*args, "--entrypoint", "/usr/bin/env", IMAGE_ID, *planned_command()[1:]]
+    command = planned_command() if profile == task.CONTROL else planned_command(profile)
+    return [*args, "--entrypoint", "/usr/bin/env", IMAGE_ID, *command[1:]]
 
 
 def json_inspect(data: bytes) -> dict:
@@ -387,7 +546,10 @@ def require_owned_container(value: dict, identifier: str, name: str) -> None:
         raise ValueError("container ownership labels differ")
 
 
-def validate_container(value: dict, identifier: str, name: str, path: Path, attempt: Path) -> None:
+def validate_container(value: dict, identifier: str, name: str, path: Path, attempt: Path,
+                       profile: str = task.CONTROL) -> None:
+    fsize = task.process_fsize(profile)
+    command = planned_command() if profile == task.CONTROL else planned_command(profile)
     require_owned_container(value, identifier, name)
     config, host, state = (value.get(key) for key in ("Config", "HostConfig", "State"))
     if not isinstance(host, dict) or not isinstance(state, dict):
@@ -395,12 +557,12 @@ def validate_container(value: dict, identifier: str, name: str, path: Path, atte
     safe_loader_environment(config)
     expected_config = {
         "User": "1000:1000", "WorkingDir": "/output", "Entrypoint": ["/usr/bin/env"],
-        "Cmd": planned_command()[1:],
+        "Cmd": command[1:],
     }
     for key, wanted in expected_config.items():
         if config.get(key) != wanted:
             raise ValueError(f"effective container config differs: {key}")
-    if value.get("Path") != "/usr/bin/env" or value.get("Args") != planned_command()[1:] \
+    if value.get("Path") != "/usr/bin/env" or value.get("Args") != command[1:] \
             or config.get("Volumes") not in (None, {}) \
             or config.get("Healthcheck") not in (None, {"Test": ["NONE"]}):
         raise ValueError("effective command/volumes/healthcheck differ")
@@ -431,9 +593,10 @@ def validate_container(value: dict, identifier: str, name: str, path: Path, atte
     limits = host.get("Ulimits")
     expected_limits = [
         {"Name": "core", "Soft": 0, "Hard": 0},
-        {"Name": "fsize", "Soft": task.MAX_FILE, "Hard": task.MAX_FILE},
+        {"Name": "fsize", "Soft": fsize, "Hard": fsize},
     ]
-    if not isinstance(limits, list) or sorted(limits, key=lambda item: item.get("Name", "")) != expected_limits:
+    if not isinstance(limits, list) or any(not isinstance(item, dict) for item in limits) \
+            or sorted(limits, key=lambda item: item.get("Name", "")) != expected_limits:
         raise ValueError("effective build ulimits differ; no UID-wide nproc allowed")
     if any(type(item.get(key)) is not int for item in limits for key in ("Soft", "Hard")):
         raise ValueError("effective build ulimits must be integer values")
@@ -492,12 +655,14 @@ class DockerCLI:
             binary, "--host", DOCKER_ENDPOINT, "--config", f"/proc/self/fd/{config_fd}",
         ]
 
-    def call(self, args: list[str], timeout: int = 30, sinks=None, check: bool = True):
+    def call(self, args: list[str], timeout: int = 30, sinks=None, check: bool = True, watcher=None):
         if tuple(args[:2]) not in {
             ("image", "inspect"), ("container", "create"), ("container", "inspect"),
             ("container", "start"), ("container", "stop"), ("container", "kill"), ("container", "rm"),
         }:
             raise ValueError("Docker operation outside fixed launcher scope")
+        if watcher is not None and (tuple(args[:3]) != ("container", "start", "--attach") or not sinks):
+            raise ValueError("host disk monitor is only valid for attached start")
         deadline = time.monotonic() + timeout
         captures, sizes = [bytearray(), bytearray()], [0, 0]
         limit = task.MAX_LOG if sinks else task.MAX_JSON
@@ -510,9 +675,11 @@ class DockerCLI:
                 with selectors.DefaultSelector() as selector:
                     selector.register(process.stdout, selectors.EVENT_READ, 0)
                     selector.register(process.stderr, selectors.EVENT_READ, 1)
-                    while selector.get_map():
+                    while selector.get_map() or watcher is not None and process.poll() is None:
                         if time.monotonic() >= deadline:
                             raise subprocess.TimeoutExpired(args, timeout)
+                        if watcher is not None:
+                            watcher.sample()
                         for key, _ in selector.select(0.25):
                             block = os.read(key.fileobj.fileno(), 65536)
                             if not block:
@@ -548,7 +715,10 @@ class DockerCLI:
     def inspect(self, identifier):
         return json_inspect(self.call(["container", "inspect", identifier]).stdout)
 
-    def start_attached(self, identifier, stdout, stderr):
+    def start_attached(self, identifier, stdout, stderr, watcher=None):
+        if watcher is not None:
+            return self.call(["container", "start", "--attach", identifier],
+                             task.MAX_SECONDS, (stdout, stderr), False, watcher=watcher).returncode
         return self.call(["container", "start", "--attach", identifier],
                          task.MAX_SECONDS, (stdout, stderr), False).returncode
 
@@ -643,7 +813,9 @@ def prepared_inventory(path: Path) -> dict:
     return expected
 
 
-def validate_task_result(output: Path, path: Path, observed_exit: int) -> dict:
+def validate_task_result(output: Path, path: Path, observed_exit: int,
+                         profile: str = task.CONTROL) -> dict:
+    fsize = task.process_fsize(profile)
     value = task.strict_json(task.read_bytes(output / "task-result.json"))
     if type(value.get("schema_version")) is not int or value["schema_version"] != 1 \
             or type(value.get("task_exit")) is not int or value.get("scope") != task.SCOPE \
@@ -654,6 +826,15 @@ def validate_task_result(output: Path, path: Path, observed_exit: int) -> dict:
             or value.get("environment") != task.build_environment() \
             or value.get("task_exit") != observed_exit:
         raise ValueError("fixed build task identity, scope, or exit differs")
+    if type(value.get("profile")) is not str or value["profile"] != profile \
+            or type(value.get("expected_fsize_bytes")) is not int or value["expected_fsize_bytes"] != fsize \
+            or json.dumps(value.get("limits"), sort_keys=True) != json.dumps(task.task_limits(profile), sort_keys=True):
+        raise ValueError("fixed build task profile/process/evidence limits differ")
+    effective = value.get("effective_fsize")
+    if effective is not None and (
+            type(effective) is not list or effective != [fsize, fsize]
+            or any(type(item) is not int for item in effective)):
+        raise ValueError("fixed build task effective process fsize differs")
     if value.get("source_to_binary") not in ("PARTIAL", "UNKNOWN") \
             or value.get("full_action_binding", False) is not False:
         raise ValueError("task fabricates full source-to-binary binding")
@@ -663,6 +844,8 @@ def validate_task_result(output: Path, path: Path, observed_exit: int) -> dict:
                 or value["source_to_binary"] != "UNKNOWN":
             raise ValueError("failed task has no real failure/exit evidence")
         return value
+    if effective is None:
+        raise ValueError("fixed build task effective process fsize missing")
     tools = value.get("tools")
     if not isinstance(tools, dict) or set(tools) != set(task.tool_paths(task.ROOTS)):
         raise ValueError("build tool identities are incomplete")
@@ -743,22 +926,27 @@ def value_roots(path: Path) -> dict[str, str]:
     }
 
 
-def plan(path: Path) -> dict:
+def plan(path: Path, profile: str = task.CONTROL) -> dict:
+    fsize = task.process_fsize(profile)
     if not path.is_absolute() or ".." in path.parts or path.parent != OUTPUT_ROOT \
             or not re.fullmatch(r"baseline-[A-Za-z0-9_-]+", path.name):
         raise ValueError("plan requires a canonical fixed preparation directory")
     return {
         "schema_version": 1, "status": "PLAN_ONLY", "preparation_dir": str(path),
+        "profile": profile, "expected_fsize_bytes": fsize,
         "image_id": IMAGE_ID, "scope": task.SCOPE.copy(), "bridge": "NOT_IMPLEMENTED",
         "source_to_binary": "UNKNOWN", "command": task.fixed_command(),
         "snapshot_roots": value_roots(path),
         "limits": {"cpus": 2, "jobs": 2, "memory": MEMORY, "memory_swap": MEMORY,
                    "pids": 512, "wall_seconds": task.MAX_SECONDS,
-                   "log_bytes_each": task.MAX_LOG, "file_bytes": task.MAX_FILE},
+                   "log_bytes_each": task.MAX_LOG, "file_bytes": task.MAX_FILE,
+                   "process_fsize_bytes": fsize},
+        "host_disk_monitor_policy": disk_monitor_policy() if profile == task.DOTNET_FSIZE_PROFILE else None,
     }
 
 
-def execute(path: Path, docker_factory=DockerCLI) -> dict:
+def execute(path: Path, docker_factory=DockerCLI, profile: str = task.CONTROL) -> dict:
+    task.process_fsize(profile)
     require_run_path(path)
     if (os.geteuid(), os.getegid()) != (1000, 1000):
         raise ValueError("isolated build requires invoking uid:gid 1000:1000")
@@ -767,13 +955,13 @@ def execute(path: Path, docker_factory=DockerCLI) -> dict:
     name = f"carla-isolated-{stamp}-{uuid.uuid4().hex}"
     attempt = output_root / name
     result = {
-        **plan(path), "status": "ISOLATED_BUILD_FAILED", "attempt_dir": str(attempt),
+        **plan(path, profile), "status": "ISOLATED_BUILD_FAILED", "attempt_dir": str(attempt),
         "failure_stage": "preparation", "errors": [], "cleaned": False,
         "container_started": False, "source_to_binary": "UNKNOWN",
         "report_persisted": False, "report_retained_via_fd": False,
     }
     docker = identifier = prep = receipt = seals = None
-    artifacts = None
+    artifacts = monitor = None
 
     def fail(stage, error):
         result["status"] = "ISOLATED_BUILD_FAILED"
@@ -816,12 +1004,12 @@ def execute(path: Path, docker_factory=DockerCLI) -> dict:
             artifacts.write_json("image-inspect.json", image)
             pins.check()
             result["failure_stage"] = "container-create"
-            identifier = docker.create(create_arguments(path, attempt, name))
+            identifier = docker.create(create_arguments(path, attempt, name, profile))
             result["container_id"] = identifier
             result["failure_stage"] = "container-prestart"
             observed = docker.inspect(identifier)
             artifacts.write_json("container-prestart.json", observed)
-            validate_container(observed, identifier, name, path, attempt)
+            validate_container(observed, identifier, name, path, attempt, profile)
             # Full source/snapshot sealing is only valid before tools modify the copy.
             current = validate_receipt(path, prep.validate_prepared_snapshot(path))
             if current != receipt or seal_preparation(path, current) != seals:
@@ -831,15 +1019,26 @@ def execute(path: Path, docker_factory=DockerCLI) -> dict:
             pins.check()
             # Full hashing can take time; inspect effective settings again at the start boundary.
             observed = docker.inspect(identifier)
-            validate_container(observed, identifier, name, path, attempt)
+            validate_container(observed, identifier, name, path, attempt, profile)
             artifacts.write_json("container-start-boundary.json", observed)
             pins.check()
             result["failure_stage"] = "build"
+            if profile == task.DOTNET_FSIZE_PROFILE:
+                monitor = DiskMonitor(path, pins)
             with artifacts.open_new("container.stdout") as stdout, \
                     artifacts.open_new("container.stderr") as stderr:
                 pins.check()
-                result["container_started"] = True
-                attached_exit = docker.start_attached(identifier, stdout, stderr)
+                try:
+                    if monitor is not None:
+                        monitor.start()
+                        result["container_started"] = True
+                        attached_exit = docker.start_attached(identifier, stdout, stderr, watcher=monitor)
+                    else:
+                        result["container_started"] = True
+                        attached_exit = docker.start_attached(identifier, stdout, stderr)
+                finally:
+                    if monitor is not None and monitor.active:
+                        monitor.finish()
             ended = docker.inspect(identifier)
             artifacts.write_json("container-postbuild.json", ended)
             require_owned_container(ended, identifier, name)
@@ -862,7 +1061,7 @@ def execute(path: Path, docker_factory=DockerCLI) -> dict:
             pins.check()
             result["original_sources_preserved"] = True
             result["failure_stage"] = "output-validation"
-            built = validate_task_result(attempt / "output", path, state["ExitCode"])
+            built = validate_task_result(attempt / "output", path, state["ExitCode"], profile)
             pins.check()
             result["task_result"] = built
             result["status"] = built["status"]
@@ -872,6 +1071,11 @@ def execute(path: Path, docker_factory=DockerCLI) -> dict:
                 subprocess.SubprocessError) as error:
             fail(result["failure_stage"], error)
         finally:
+            if monitor is not None and monitor.active:
+                try:
+                    monitor.finish()
+                except (OSError, ValueError) as error:
+                    fail("host-disk-monitor", error)
             namespace_valid = True
             try:
                 pins.check()
@@ -897,9 +1101,26 @@ def execute(path: Path, docker_factory=DockerCLI) -> dict:
                 except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as error:
                     result["original_sources_preserved"] = False
                     fail("original-preservation", error)
+            if monitor is not None:
+                try:
+                    monitor.sample(force=True)
+                except (OSError, ValueError) as error:
+                    fail("host-disk-monitor", error)
+                finally:
+                    monitor.close()
+                    result["host_disk_monitor"] = monitor.report()
+                try:
+                    identity = BindPins.identity(os.fstat(pins.private_fd(path)))
+                    validate_disk_monitor(result["host_disk_monitor"], path, identity)
+                    validate_report_headroom(result["host_disk_monitor"])
+                except (OSError, ValueError) as error:
+                    fail("host-disk-monitor", error)
             if artifacts is not None:
                 try:
                     result["report_persisted"] = True
+                    if profile == task.DOTNET_FSIZE_PROFILE and len(
+                            (json.dumps(result, indent=2, sort_keys=True) + "\n").encode()) > task.MAX_JSON:
+                        raise ValueError("bounded build report exceeds JSON limit")
                     artifacts.replace_result(result)
                 except (OSError, ValueError) as error:
                     result["report_persisted"] = False
@@ -927,9 +1148,11 @@ def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument("--execute", action="store_true")
     parser.add_argument("--preparation-dir", required=True, type=Path)
+    parser.add_argument("--profile", choices=task.PROFILES, default=task.CONTROL)
     args = parser.parse_args(argv)
     try:
-        result = execute(args.preparation_dir) if args.execute else plan(args.preparation_dir)
+        result = execute(args.preparation_dir, profile=args.profile) if args.execute \
+            else plan(args.preparation_dir, args.profile)
     except (OSError, ValueError) as error:
         print(json.dumps({"status": "ISOLATED_BUILD_FAILED", "error": str(error),
                           "scope": task.SCOPE, "source_to_binary": "UNKNOWN"}))

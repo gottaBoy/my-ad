@@ -20,6 +20,10 @@ import time
 
 GIB = 1024**3
 MAX_FILE = 8 * GIB
+CONTROL = "control"
+DOTNET_FSIZE_PROFILE = "dotnet-fsize-2tib"
+PROFILES = (CONTROL, DOTNET_FSIZE_PROFILE)
+DOTNET_PROCESS_FSIZE = 2199023255552
 MAX_LOG = 128 * 1024**2
 MAX_JSON = 4 * 1024**2
 MAX_ENTRIES = 500_000
@@ -78,6 +82,18 @@ EVIDENCE_SUFFIXES = {
     ".rsp", ".response", ".def", ".h", ".cpp", ".c", ".o", ".obj", ".a",
     ".gch", ".pch", ".d", ".json", ".target", ".modules", ".sh", ".txt", ".dll",
 }
+
+
+def process_fsize(profile: str = CONTROL) -> int:
+    if type(profile) is not str or profile not in PROFILES:
+        raise ValueError("unknown fixed build profile")
+    return DOTNET_PROCESS_FSIZE if profile == DOTNET_FSIZE_PROFILE else MAX_FILE
+
+
+def task_limits(profile: str = CONTROL) -> dict:
+    return {"wall_seconds": MAX_SECONDS, "log_bytes_each": MAX_LOG,
+            "file_bytes": MAX_FILE, "process_fsize_bytes": process_fsize(profile),
+            "jobs": 2, "core_bytes": 0}
 
 
 def relative_path(value: object) -> str:
@@ -573,26 +589,35 @@ def copy_stage(source: Path, destination: Path, initial_free: int) -> dict:
     return identity
 
 
-def execute_task(output: Path = Path("/output")) -> tuple[dict, int]:
+def execute_task(output: Path = Path("/output"), profile: str = CONTROL) -> tuple[dict, int]:
+    fsize = process_fsize(profile)
     result = {
         "schema_version": 1, "status": "BUILD_TASK_FAILED", "failure_stage": "preflight",
+        "profile": profile, "expected_fsize_bytes": fsize,
         "scope": SCOPE.copy(), "bridge": "NOT_IMPLEMENTED", "source_to_binary": "UNKNOWN",
         "command": fixed_command(), "cwd": "/workspace/unreal-engine/Engine/Source",
         "environment": build_environment(), "ubt_exit": None, "errors": [],
-        "limits": {"wall_seconds": MAX_SECONDS, "log_bytes_each": MAX_LOG,
-                   "file_bytes": MAX_FILE, "jobs": 2, "core_bytes": 0},
+        "limits": task_limits(profile),
         "evidence_limitations": [
             "Cached objects/PCH/archives have no complete source provenance.",
             "Log action labels are observations, not a complete executed action graph.",
             "Selected evidence and changed hashes do not establish full source-to-binary binding.",
         ],
     }
+    if profile == DOTNET_FSIZE_PROFILE:
+        result["evidence_limitations"].append(
+            "UBT descendants inherit 2 TiB process fsize, including regular files; "
+            "8 GiB remains evidence/hash/staging acceptance, not a native-child generation cap.")
     code = 1
     try:
         if os.geteuid() != 1000 or os.getegid() != 1000:
             raise ValueError("build task requires 1000:1000")
         resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
-        resource.setrlimit(resource.RLIMIT_FSIZE, (MAX_FILE, MAX_FILE))
+        resource.setrlimit(resource.RLIMIT_FSIZE, (fsize, fsize))
+        result["effective_fsize"] = list(resource.getrlimit(resource.RLIMIT_FSIZE))
+        if result["effective_fsize"] != [fsize, fsize] or any(
+                type(value) is not int for value in result["effective_fsize"]):
+            raise ValueError("effective task process fsize differs from fixed profile")
         if list(output.iterdir()):
             raise ValueError("build output directory must be empty")
         require_dependencies(ROOTS)
@@ -648,11 +673,10 @@ def execute_task(output: Path = Path("/output")) -> tuple[dict, int]:
 
 
 def main() -> int:
-    # There are deliberately no command, source, resource, or target arguments.
-    import sys
-    if len(sys.argv) != 1:
-        raise ValueError("fixed build task accepts no arguments")
-    _, code = execute_task()
+    import argparse
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+    parser.add_argument("--profile", choices=PROFILES, default=CONTROL)
+    _, code = execute_task(profile=parser.parse_args().profile)
     return code if 0 <= code <= 255 else 1
 
 
