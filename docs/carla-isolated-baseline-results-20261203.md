@@ -213,3 +213,56 @@ runner 已具备执行本轮无 GPU 编译尝试的实现条件；仍须等真�
 返回 `ISOLATED_BASELINE_PREPARED`，以及 launcher 的规定验证通过后再启动。
 本次复核未运行 Docker、编译器或 GPU。此前 P1 祖先身份/写入保护的结论
 保持通过，本次没有重复扩大检查范围或重跑整套测试。
+
+## 真实准备成功
+
+执行任务 `ctx_845d1edc45a6` 已以实际退出码 0 完成：
+`ISOLATED_BASELINE_PREPARED`、`errors=[]`。本轮没有重试、放宽限制、
+清理失败目录、改写原源码或启动容器。实际命令为：
+
+```sh
+env -u LD_LIBRARY_PATH -u LD_DEBUG -u LD_DEBUG_OUTPUT -u LD_AUDIT -u LD_PRELOAD PYTHONDONTWRITEBYTECODE=1 python3 -B scripts/carla/prepare_isolated_baseline.py --execute
+```
+
+| 文件/结果 | 实际值与作用 |
+| --- | --- |
+| 实际 run | `artifacts/carla-isolated-baseline/baseline-20261203T181701Z-9444b350a2e545d7aa687d8c18fd624a/`；后续编译只使用这里的独立副本 |
+| 选定输入 | 589837 条目，249672538495 逻辑字节，251168231424 预计分配字节 |
+| `snapshot-manifest.jsonl` | 502890 行、157256033 字节；文件与 symlink 的内容/目标及原始身份清单 |
+| manifest SHA256 | `02916d53e7311a156dea04a67ec2ec0a8d683cd8ca36331f471df23947ac7436` |
+| `preparation.json` | 8245 字节；最终准备回执，SHA256 `fa9c55736b282f02709c419c1c4776252dab010c243b158d6d9667f13a3661d7` |
+| `preparation-execute-001.json` | 10086 字节；实际命令的 stdout JSON，SHA256 `09f8387ba1b8eca8a4b870185e38d2d185dd2db02c179714fc405a6f04bb4a0f` |
+| 可用空间观察 | 执行前 1268792672256 字节，执行后 1017136730112 字节 |
+
+选定条目还包括目录，manifest 行仅包括文件和 symlink，因此两个计数不同。
+`preparation.json` 与 stdout JSON 解析后的内容相等，排版不同导致字节量和
+摘要不同。协调者已用不跟随链接的 helper 核对两个小回执、stdout 摘要和
+当前脚本摘要；执行 agent 另流式复核 manifest 摘要，没有重复扫描整树。
+
+最终验证字段为 `originals_unchanged=true`、`independent_inodes=true`、
+`full_snapshot_hashes=true`、`atomic_source_snapshot=false`。全部五个
+runtime scope 仍为 false；缓存来源与 `source_to_binary` 仍为 UNKNOWN，
+这不是 atomic snapshot 或源码到最终 binary 的完整证明。
+
+CARLA HEAD 为 `f6cbc59bc678e441ee5e48c549ac210d2707d969`，tracked patch
+为空；UE HEAD 为 `5502950e1644fc3863fbd7274150d36c7ff3523c`，原有
+2218 字节 patch 的 SHA256 仍为
+`606731afc4300360c80f94a038bda40cb5f1a3c4400a001444b5ea15acd4ed36`。
+缓存 HEAD 为 null。原有 UE 修改已纳入独立副本并通过保全验证。
+
+复制阶段在 18:50:53 UTC 观察到最后一个缓存库后结束，随后进入脚本自带
+全量原始输入/副本 hash 与身份验证；未因复制完成而提前宣布准备成功。
+
+## 固定编译已派发
+
+准备与 runner 两组独立复核均通过后，已派发实际构建任务
+`ctx_43b034e52877`，只使用上述 run、当前已审查的 launcher/task，
+stdout 最终结果预定保存为 `build-execute-001.json`。执行前主机
+available memory 观察为 94999584768 字节；固定容器仍为 CPU/jobs 2、
+memory/swap 各 32 GiB、无网络/设备/GPU、只读 rootfs、独立副本挂载，
+编译器、UBT、UHT 等构建工具可运行，生成的 CarlaUnreal target 不运行。
+
+任务先执行 launcher 规定的输入/封存验证，再创建并核对固定本地镜像的
+容器、运行目标 UBT 命令，最后核对实际退出、原始输入保全、输出及清理。
+本节只记录任务已派发，不提前声明 UBT 已启动或新 binary 已产生；
+最终结果须区分 no-op、失败和带缓存来源限制的 PARTIAL。

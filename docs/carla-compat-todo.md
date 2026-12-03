@@ -673,8 +673,8 @@ fixture，没有对历史 manifest capture/verify、编译、启动或修改 UE/
 
 | 待办 | 状态 | 验收 |
 | --- | --- | --- |
-| 隔离副本、选定输入和资源预检 | COPYING | 独立复核/第三次 plan 通过；真实扫描完成、独立复制进行中，待全量验证回执 |
-| 无 GPU 的固定 UBT 构建入口 | READY_NOT_RUN | P1/P2 均已独立复核通过；等待真实准备成功后启动固定编译尝试 |
+| 隔离副本、选定输入和资源预检 | PREPARED | 真实退出 0，589837 条目，独立副本/原始输入全量验证通过，保留非原子限制 |
+| 无 GPU 的固定 UBT 构建入口 | BUILD_DISPATCHED | P1/P2 已独立复核；已派发固定实际任务，先输入验证再容器/UBT |
 | 本轮 compile/link/output 关联记录 | IMPLEMENTED_NOT_RUN | 已有固定记录入口；复用缓存不冒充完整新基线 |
 | 独立审查与实际准备/构建尝试 | IN_PROGRESS | 两次真实只读 plan 已记录；实际复制/编译待审查修正 |
 | 真实 bridge 接入与 CPU 验收 | LATER | 新基线/owner/callback/失败语义明确后推进，默认关闭 |
