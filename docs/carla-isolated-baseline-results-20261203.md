@@ -503,3 +503,67 @@ ENTRY 均符合要求，未发现执行阻断项。已派发 `ctx_83a3bdbac0f6`
 执行第二次真实诊断，stdout 独立保存为 `dotnet-diagnostic-execute-002.json`。
 它不覆盖第一次回执，也不重跑 UBT。真实 ptrace/编号断点支持和最终
 采样结果以这次实际回执为准，不能由模拟测试推定。
+
+## 第二次真实诊断捕获完成
+
+`ctx_83a3bdbac0f6` 已执行一次固定入口，得到
+`DOTNET_SIGXFSZ_CAPTURED`，CLI/task/container 返回 0。这表示完整采样完成，
+不表示根因已独立验收、UBT 编译或 CARLA runtime 已通过。
+实际目录为：
+
+```text
+artifacts/carla-dotnet-startup/dotnet-startup-20261203T215325Z-739349d7bee7462a8b6ffb11908efcd1/
+```
+
+协调者已只读核对 stdout=runner-result、内嵌 task=task-result，
+并复查 trace 与原始 GDB 文本、下列完整摘要。未重复源码验证或运行新工具。
+
+| 证据文件 | 字节 | SHA256 |
+| --- | --- | --- |
+| `dotnet-diagnostic-execute-002.json` 与 run 的 `runner-result.json` | 各 24193 | `511558de2fc3d86959b23adfbd9060ba6dc113891454c7f763ff223e08d80446` |
+| `output/task-result.json` | 8375 | `8d01ff8d687cca7b2f229bace4180b789f13c38da8e06c7ddbba39c97cb40e10` |
+| `output/gdb-evidence.json` | 11730 | `62e5df0896bbd025bfed72fe01ff329fe622d2b076666f06e67217512543d846` |
+| `output/gdb.stdout` | 1190 | `c118797105ec593c859e1d79d8c70d72a07760ff6e67a7b234d94780a442469a` |
+
+### 实际捕获到的步骤
+
+1. 未经 debugger 的 `dotnet --version` 仍返回 -25 / SIGXFSZ。
+2. GDB 确认 Linux/aarch64，成功创建编号 279 和 46 的独立断点。
+3. `memfd_create` 入口名为 `doublemapper`，实际返回 fd 8。
+4. `ftruncate(fd=8, length=2199023255552)` 的入口参数被保存；实际返回 -27，
+   原始 GDB 文本同时记录 call 和 returned，`pending_syscalls=[]`。
+5. 随后在 `ftruncate64` 的 syscall 返回位置停于 SIGXFSZ，最后正常因
+   信号 25 退出，未强制 kill，trace `errors=[]`，环境/限制核对通过。
+
+fd 8 的 link text 为 `/memfd:doublemapper (deleted)`，device=1、
+inode=1638943、size=0；创建返回、truncate 入口和信号采样保持相同身份。
+请求的 2199023255552 是 2 TiB 逻辑长度，超过实际保留的
+8589934592 字节（8 GiB）`RLIMIT_FSIZE`。这是匿名文件长度操作失败，
+不能写成磁盘已写入或内存已驻留 2 TiB。
+
+12 帧回溯从 `ftruncate64` 经 CoreCLR、`coreclr_initialize` 到 hostpolicy。
+本次已通过实际 maps 的 device/inode 与 image 文件哈希关联加载路径，
+所选 CoreCLR 因此为 `OBSERVED_CORECLR` 8.0.31，区别于第一次仅列安装清单：
+
+| 实际加载文件 | 字节 | SHA256 |
+| --- | --- | --- |
+| `Microsoft.NETCore.App/8.0.31/libcoreclr.so` | 6702064 | `a81655891bbae0c5e937b7a159fa508c1534893e2d2e4b8bb7175fe2faad8a8a` |
+| `Microsoft.NETCore.App/8.0.31/libhostpolicy.so` | 296504 | `2a065118702c0c5754434c8013194200c2cab733174cb2332650ea69ddaa1aaf` |
+
+容器完整 ID
+`ca9c52e3aa21b747c3de1fc6d6713bf01ee0a6144f8971c5fb1cd5299f580979`
+已核对 stopped/removed，OOM=false、restart=0。只有新 task/output 挂载，
+固定资源与 W^X/权限保护均未改变；最终 attempt 总量 126303 字节，
+可用空间 1016249430016 字节。没有构建重试、旧回执改写或 GPU/runtime 执行。
+
+### 后续证据评估
+
+诊断脚本仍保留 `cause_confirmed=false`、`cause_status=UNRESOLVED`，
+等待独立评估，不回写采样原件来“升级”结论。已派一位 reviewer 核对
+匿名逻辑长度/文件限制/返回码/信号的因果链及首次 UBT 的推断边界；
+另一位只读评估兼容启动的最小资源策略。
+
+下一项候选实验是单独、明确记录的启动限制对照，不挂载源码、不关闭 W^X，
+保持内存、CPU、网络、权限和产物界限；需先讲清修改进程文件长度上限后
+哪些约束仍是硬限制、哪些依赖监控。当前没有执行这种改动，
+也不将采样成功追认为首次构建成功。
