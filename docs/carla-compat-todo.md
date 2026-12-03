@@ -673,8 +673,8 @@ fixture，没有对历史 manifest capture/verify、编译、启动或修改 UE/
 
 | 待办 | 状态 | 验收 |
 | --- | --- | --- |
-| 隔离副本、选定输入和资源预检 | REVIEW_PENDING | filter/复制上限/两个 UBT 映射修复已合入 `82ca605`，待原 reviewer 复现核对 |
-| 无 GPU 的固定 UBT 构建入口 | REVIEW_FIXES | 已交付；补齐逐级祖先身份/写入保护和两个 UBT 工具别名预检 |
+| 隔离副本、选定输入和资源预检 | EXECUTION_DISPATCHED | 独立复核/第三次 plan 通过，已派发真实复制与全量验证，待回执 |
+| 无 GPU 的固定 UBT 构建入口 | REVIEW_PENDING | 逐级祖先身份/写入保护和工具别名修复已合入 `d15050d`，待原 reviewer 复核 |
 | 本轮 compile/link/output 关联记录 | IMPLEMENTED_NOT_RUN | 已有固定记录入口；复用缓存不冒充完整新基线 |
 | 独立审查与实际准备/构建尝试 | IN_PROGRESS | 两次真实只读 plan 已记录；实际复制/编译待审查修正 |
 | 真实 bridge 接入与 CPU 验收 | LATER | 新基线/owner/callback/失败语义明确后推进，默认关闭 |
