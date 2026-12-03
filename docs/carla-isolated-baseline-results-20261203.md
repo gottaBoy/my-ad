@@ -605,3 +605,21 @@ runtime 均未因本次诊断自动通过。
 普通文件 8 GiB、attempt/观察磁盘变化 64 MiB 属于采样停止/验收阈值，
 不标为内核硬限额；共享磁盘归因、未链接文件和停止超出的局限写入计划。
 当前开始实现与临时测试，实际限额仍未改变，处理组尚未执行。
+
+固定处理组实现 `ab5523b` 已以 `e90854b` 合入，默认 control 的 8 GiB
+及已审查构建 helper 保持不变。处理组只运行版本命令；宿主 watcher
+直接在 attached selector 循环中运行，没有后台线程和并发清理。
+其采样/失败/关闭状态、实际间隔、文件/分配/磁盘极值由宿主记录并验证。
+
+协调者实际运行 `make test-carla-dotnet-startup`：60 项、0.975 秒，
+全部通过、无 skip；含控制组回归、静默进程、逻辑/分配边界、监控异常、
+身份漂移、只清理自身容器和持久化失败。处理组默认 CLI 已输出
+`PLAN_ONLY`、精确 fsize、唯一 version 命令及监控策略，没有启动容器。
+独立 reviewer 正在检查该实现，实际处理组尚未执行。
+
+`make carla-dotnet-startup-treatment` 仅打印处理组计划，
+`make carla-dotnet-startup-treatment-execute` 才会执行；原 control 入口不变。
+新 launcher SHA256：
+`11f95cf9526fdc29312d73b4873a4d16e3d8e400be2535ebb2f216d355bffd05`；
+task SHA256：
+`2197889911bf9b68a5675e243a571af634ab458b80eeef33adf0eb96202944c0`。

@@ -103,6 +103,7 @@ test-carla-tls-offline:
 .PHONY: carla-isolated-prepare carla-isolated-prepare-execute test-carla-isolated-prepare
 .PHONY: carla-isolated-build carla-isolated-build-execute test-carla-isolated
 .PHONY: carla-dotnet-startup carla-dotnet-startup-execute test-carla-dotnet-startup
+.PHONY: carla-dotnet-startup-treatment carla-dotnet-startup-treatment-execute
 
 carla-isolated-prepare:
 	env -u LD_LIBRARY_PATH -u LD_DEBUG -u LD_DEBUG_OUTPUT \
@@ -153,6 +154,16 @@ test-carla-dotnet-startup:
 	env -u LD_LIBRARY_PATH -u LD_DEBUG -u LD_DEBUG_OUTPUT \
 		-u LD_AUDIT -u LD_PRELOAD PYTHONDONTWRITEBYTECODE=1 \
 		python3 -B -m unittest -v tests.test_carla_dotnet_startup_diagnostic
+
+carla-dotnet-startup-treatment:
+	env -u LD_LIBRARY_PATH -u LD_DEBUG -u LD_DEBUG_OUTPUT \
+		-u LD_AUDIT -u LD_PRELOAD PYTHONDONTWRITEBYTECODE=1 \
+		python3 -B scripts/carla/run_dotnet_startup_diagnostic.py --profile startup-fsize-2tib
+
+carla-dotnet-startup-treatment-execute:
+	env -u LD_LIBRARY_PATH -u LD_DEBUG -u LD_DEBUG_OUTPUT \
+		-u LD_AUDIT -u LD_PRELOAD PYTHONDONTWRITEBYTECODE=1 \
+		python3 -B scripts/carla/run_dotnet_startup_diagnostic.py --profile startup-fsize-2tib --execute
 
 test-carla-compat:
 	env -u LD_LIBRARY_PATH -u LD_DEBUG -u LD_DEBUG_OUTPUT \
