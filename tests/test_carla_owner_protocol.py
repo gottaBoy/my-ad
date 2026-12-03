@@ -339,6 +339,82 @@ class ProtocolTest(unittest.TestCase):
                                  (gate.state, gate.join_count, gate.ledger.destroy_count))
                 f.check()
 
+    def test_destruction_failure_reaches_both_concurrent_closers_without_success(self):
+        for direct_first in (False, True):
+            with self.subTest(direct_first=direct_first), model.Fixture() as f:
+                gate = f.gate
+                token = f.token()
+                plan = f.plan(blocked=True)
+                gate.dispatch_or_fallback(token, plan)
+                model.wait_event(plan.entered, "backend before failing concurrent closers")
+                destroying = threading.Event()
+                fail_destruction = threading.Event()
+                failure = model.ProtocolError("injected owner destruction failure")
+
+                def destroy_after_join(actual_gate):
+                    self.assertIs(actual_gate, gate)
+                    self.assertEqual((0, True, 1, False), (
+                        gate.active, gate.joined, gate.join_count, gate.worker.is_alive(),
+                    ))
+                    destroying.set()
+                    model.wait_event(fail_destruction, "release injected destruction failure")
+                    raise failure
+
+                def close(operation):
+                    try:
+                        operation()
+                    except model.ProtocolError as error:
+                        return error
+                    self.fail("closer claimed success after owner destruction failed")
+
+                with mock.patch.object(gate.ledger, "destroy", side_effect=destroy_after_join) as destroy, \
+                        mock.patch.object(gate.worker, "join", wraps=gate.worker.join) as worker_join:
+                    leader = f.start(lambda: close(
+                        gate.direct_destroy if direct_first else gate.begin_shutdown
+                    ))
+                    model.wait_event(gate.shutdown_waiting, "failure leader drains active token")
+                    follower = f.start(lambda: close(
+                        gate.begin_shutdown if direct_first else gate.direct_destroy
+                    ))
+                    model.wait_event(gate.shutdown_follower_waiting,
+                                     "failure follower entered shared gate")
+                    self.assertEqual((1, 0, 0), (
+                        gate.active, gate.join_count, gate.ledger.destroy_count,
+                    ))
+                    plan.proceed.set()
+                    f.finish(token)
+                    try:
+                        model.wait_event(destroying, "destruction attempted after worker join")
+                        self.assertTrue(leader.thread.is_alive() and follower.thread.is_alive())
+                    finally:
+                        fail_destruction.set()
+                    leader_error = leader.join()
+                    follower_error = follower.join()
+                    self.assertIs(leader_error, failure)
+                    self.assertIs(gate.shutdown_error, failure)
+                    self.assertIs(type(follower_error), model.ProtocolError)
+                    self.assertEqual(f"shutdown failed: {failure}", str(follower_error))
+                    with mock.patch.object(
+                        model, "run_scenario", side_effect=lambda _: gate.begin_shutdown()
+                    ), mock.patch("sys.stdout", new_callable=io.StringIO) as output, \
+                            mock.patch("sys.stderr", new_callable=io.StringIO) as errors:
+                        self.assertEqual(2, model.main(["enter-before-access"]))
+                    self.assertEqual("", output.getvalue())
+                    self.assertIn(str(failure), errors.getvalue())
+                    self.assertNotIn("PASS", output.getvalue() + errors.getvalue())
+                    destroy.assert_called_once_with(gate)
+                    worker_join.assert_called_once_with(model.WAIT_SECONDS)
+                self.assertEqual(("Closing", 0, 1, 0), (
+                    gate.state, gate.active, gate.join_count, gate.ledger.destroy_count,
+                ))
+                self.assertTrue(all(count == 0 for count in gate.ledger.destroyed.values()))
+                self.assertNotIn(("destroy", None), gate.trace)
+                self.assertTrue(token.consumed and token.released)
+                self.assertTrue(all(task.joined and not task.thread.is_alive() for task in f.tasks))
+                self.assertFalse(gate.worker.is_alive())
+                with self.assertRaisesRegex(model.ProtocolError, "admission not drained"):
+                    gate.check_finished()
+
     def test_poison_after_access_permission_forbids_worker_and_original_fallback(self):
         for supported in (True, False):
             with self.subTest(supported=supported), model.Fixture() as f:

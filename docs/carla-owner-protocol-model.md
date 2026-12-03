@@ -153,6 +153,14 @@ Closing, post-poison backend starts with pre-poison commitment, stale
 generation, producer close, missing consume, double consume/release,
 premature destruction, wrong schemas, and a real fake-backend exception.
 
+A supplemental failure test runs both concurrent closer orderings and injects
+an owner-ledger destruction error after token drain and the worker's actual
+join. Events acknowledge both closers and the destruction attempt before the
+error is released. Both closers receive an explicit `ProtocolError` for that
+same recorded failure, with one join, zero ledger destructions, no live caller
+or worker threads, and no safe-shutdown claim. The CLI rejects the persistent
+shutdown failure with exit 2, a stderr reason, and empty stdout.
+
 CLI subprocess tests use existing Python in isolated mode, with at most two
 allowed CPUs, 1 GiB address space, 10 CPU seconds, 4 MiB file size, and no core
 dump. Inherited soft/hard limits are only lowered; parent limits, affinity, and
