@@ -22,9 +22,19 @@ Docker、CARLA 或 Craft，不安装下载，不放宽既有测试资源限额�
 ## 模型与分类
 
 图节点是逻辑执行主体（actor），可表示 caller、worker、callback、
-closer 等阶段；它们不一定是一一对应的 OS 线程。边 `A -> B` 表示 A 的
-完成依赖 B。callback 运行在 worker 上时仍可用逻辑阶段表示依赖链，
+closer 等阶段；它们不一定是一一对应的 OS 线程。边 `A -> B` 表示 A 正在
+强制阻塞等待 B 推进，且 A 在这段等待中保留快照列出的锁。
+它不是“最终完成在逻辑上依赖 B”的一般异步因果关系。
+callback 运行在 worker 上时仍可用逻辑阶段表示同步依赖链，
 不能称为已观察到新的线程。
+
+每个 case 只描述一个同时成立的阻塞快照：dependencies、holders 和
+requests 必须在该等待点共存，holder 在对应等待期间不释放该锁。
+不能把不同时间的持锁记录与后来才发生的等待拼接成环。
+如果 caller 先释放锁再等待 worker，等待快照中必须移除该 holder；
+如果 caller 只登记异步 completion、继续运行而不等待，就不加入该阻塞边。
+各场景 assumptions 应明确这些同刻、持锁和同步等待前提；
+源码说明不得把未观察到的前提写成真实 UE 事实。
 
 锁快照描述 actor 已持有的 shared/exclusive 模式和其它 actor 请求的模式。
 锁冲突规则固定：
@@ -36,7 +46,7 @@ closer 等阶段；它们不一定是一一对应的 OS 线程。边 `A -> B` �
 - 不模拟升级原子性、公平性、writer preference 或未来调度；这些未知行为
   不能仅靠一张无环快照宣称已安全。
 
-先加入明确的 completion 依赖边，再按冲突规则加入 requester 到 holder 的边。
+先加入明确的同步阻塞依赖边，再按冲突规则加入 requester 到 holder 的边。
 只在声明的节点/边中找有向环，返回一个真实的环见证（含首尾重复节点），
 不得用超时、真实阻塞线程或刻意造成进程死锁来判定 CYCLE。
 
@@ -121,7 +131,9 @@ engine_integration / gpu_runtime_tested / carla_runtime_accepted / fault_reprodu
 ```
 
 无环的 `cycle=[]`；CYCLE 见证至少两项，首尾相同，每一邻接对必须为派生图
-中的真实边。测试检查见证，不只检查分类。源码中保留一个 pure 分析函数，
+中的真实边。测试检查见证，不只检查分类。补充负测分别移除“等待前已释放”
+的 holder 和“未实际阻塞”的依赖边，验证不会凭跨时刻关系误报等待环。
+源码中保留一个 pure 分析函数，
 供合成 fixture mutation 使用，不接受外部命令/任意文件 CLI。
 任何格式、引用、读取、expected 不符均 exit 2，stderr 有原因、stdout 为空，
 不得输出部分 PASS。单元测试覆盖共享相容/冲突、自环、长环、断链、未知优先、

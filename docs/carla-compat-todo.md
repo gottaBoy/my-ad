@@ -525,11 +525,20 @@ fallback，stdout 单对象、stderr 为空、exit 0；有资源限制的独立�
 
 | 待办 | 状态 | 交付 |
 | --- | --- | --- |
-| 源码观察与条件性等待边对应 | PLANNED | 复用既有 finding IDs，明确假设与未知，不假报真实死锁 |
-| 固定十图分析与负测 | PLANNED | shared/exclusive 冲突、真实环见证、UNKNOWN 不升级为 safe |
-| 独立契约/实现审查 | PENDING | 模型通过与真实 profile 可启用严格分开 |
+| 源码观察与条件性等待边对应 | IN_PROGRESS | 复用既有 finding IDs，明确假设与未知，不假报真实死锁 |
+| 固定十图分析与负测 | IN_PROGRESS | shared/exclusive 冲突、真实环见证、UNKNOWN 不升级为 safe |
+| 独立契约/实现审查 | IN_PROGRESS | 契约审查已启动，实现交付后再做代码审查 |
 | 集成、实际运行、记录与推送 | PENDING | 复核 CPU 与源码证据，仍不修改 UE |
 
 本轮只把 callback/caller-held lock 的等待关系具体化。完成后应集中判断
 真实接入缺口，不继续用增加假设模型代替 producer 注册、target build、
 callback 传递调用和真实失败语义的证据。GPU 复测仍暂停。
+
+计划提交 `f0181d4` 后，模型 `ctx_6c9af90e790b`、源码对应
+`ctx_c3f8d5ed7160`、契约审查 `ctx_bf78d98dcd48` 三个独立工作树
+均启动成功。当前尚无本阶段分析或测试通过结论。
+
+首次契约审查发现等待边的语义需要收窄：同一阻塞快照中的 actor 必须
+强制等待且保留列出的锁，异步完成依赖或等待前已释放的锁不能拼成环。
+已补契约和对应负测要求，并同步实现及源码对应 agent；固定十图字段与
+预期分类不变，也不把“移除模型持锁边”当作真实 UE 解锁修复建议。
