@@ -50,6 +50,14 @@ IMAGE_SDK_TOOLS = (
     "llvm-ar", "llvm-nm", "llvm-objcopy", "llvm-objdump", "llvm-ranlib",
     "llvm-readelf", "llvm-strip", "lld", "ld.lld",
 )
+UBT_IMAGE_ALIASES = {
+    "Engine/Binaries/DotNET/UnrealBuildTool/llvm/llvm-ar": "/usr/bin/llvm-ar-18",
+    "Engine/Binaries/DotNET/UnrealBuildTool/llvm/llvm-objcopy": "/usr/bin/llvm-objcopy-18",
+}
+IMAGE_TOOL_LINKS = {
+    **{f"{SDK_BIN}/{name}": f"/usr/lib/llvm-18/bin/{name}" for name in IMAGE_SDK_TOOLS},
+    **UBT_IMAGE_ALIASES,
+}
 IMAGE_LINK_INPUTS = (
     "/usr/lib/llvm-18/lib/libc++.a", "/usr/lib/llvm-18/lib/libc++abi.a",
 )
@@ -209,27 +217,33 @@ def tool_paths(roots: dict[str, Path]) -> dict[str, Path]:
         "sdk_objcopy": roots["ue"] / SDK_BIN / "llvm-objcopy",
     }
     candidates.update({f"sdk_{name}": roots["ue"] / SDK_BIN / name for name in IMAGE_SDK_TOOLS})
+    candidates.update({f"ubt_{Path(relative).name}": roots["ue"] / relative
+                       for relative in UBT_IMAGE_ALIASES})
     return candidates
 
 
 def tool_identities(roots: dict[str, Path]) -> dict:
     result = {}
     for name, path in tool_paths(roots).items():
+        relative = path.relative_to(roots["ue"]).as_posix() if path.is_relative_to(roots["ue"]) else None
+        expected_target = IMAGE_TOOL_LINKS.get(relative)
+        if expected_target is not None:
+            if not path.is_symlink() or os.readlink(path) != expected_target:
+                raise ValueError("image tool link differs from exact allowlist")
         if not path.exists():
             raise ValueError(f"MISSING_DEPENDENCY: required build tool {path}")
-        if name.startswith("sdk_") and path.name in IMAGE_SDK_TOOLS:
-            if not path.is_symlink() or os.readlink(path) != f"/usr/lib/llvm-18/bin/{path.name}":
-                raise ValueError("SDK image tool link differs from exact allowlist")
         resolved = path.resolve(strict=True)
-        allowed = (Path("/usr"), roots["ue"])
-        if not any(resolved.is_relative_to(root) for root in allowed):
-            raise ValueError("tool symlink escapes permitted tool roots")
+        allowed = Path("/usr") if expected_target is not None or relative is None else roots["ue"]
+        if not resolved.is_relative_to(allowed):
+            raise ValueError("tool symlink escapes its exact image or snapshot root")
         if name != "ubt" and not os.access(resolved, os.X_OK):
             raise ValueError(f"MISSING_DEPENDENCY: non-executable tool {path}")
         result[name] = {
             "path": str(path), "resolved_path": str(resolved),
             **file_identity(resolved, owned=resolved.is_relative_to(roots["ue"])),
         }
+        if expected_target is not None:
+            result[name]["link_target"] = expected_target
     return result
 
 
@@ -267,6 +281,8 @@ def require_dependencies(roots: dict[str, Path]) -> None:
 
 
 def selected_evidence(root: str, relative: str) -> bool:
+    if root == "ue" and relative in IMAGE_TOOL_LINKS:
+        return False
     fixed = (root == "carla" and relative in (BINARY, RECEIPT)) \
         or (root == "cmake_cache" and relative in CACHE_LIBRARIES) \
         or (root == "ue" and relative in (f"{SDK_BIN}/clang", f"{SDK_BIN}/clang++"))
@@ -304,7 +320,7 @@ def evidence_paths(roots: dict[str, Path]):
                     key = path.relative_to(roots[root]).as_posix()
                     if key in seen or not selected_evidence(root, key):
                         continue
-                    # The four canonical .def links are represented by the cache files.
+                    # Selected plugin .def links are represented by the cache files.
                     if root == "carla" and key in {
                         f"{PROJECT}/Plugins/Carla/{name}.def" for name in DEFINITIONS
                     } and path.is_symlink():

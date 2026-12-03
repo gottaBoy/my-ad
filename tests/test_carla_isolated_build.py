@@ -1,6 +1,7 @@
 """No Docker daemon, source-tree copy, compiler, or runtime is used here."""
 
 import copy
+from contextlib import contextmanager
 import hashlib
 import importlib.util
 import io
@@ -25,6 +26,7 @@ task = launcher.task
 REAL_PREPARATION_MODULE = launcher.preparation_module
 FIXED_COMMAND = task.fixed_command()
 FIXED_TOOL_PATHS = task.tool_paths(task.ROOTS)
+FIXED_UE_ROOT = task.ROOTS["ue"]
 FREE_SPACE = SimpleNamespace(free=1024 * task.GIB)
 
 
@@ -52,9 +54,34 @@ def target_receipt():
 
 
 def fake_tools():
-    return {name: {"path": str(path), "resolved_path": str(path),
-                   "bytes": 7, "sha256": hashlib.sha256(b"fixture").hexdigest()}
-            for name, path in FIXED_TOOL_PATHS.items()}
+    result = {}
+    for name, path in FIXED_TOOL_PATHS.items():
+        relative = path.relative_to(FIXED_UE_ROOT).as_posix() \
+            if path.is_relative_to(FIXED_UE_ROOT) else None
+        target = task.IMAGE_TOOL_LINKS.get(relative)
+        result[name] = {
+            "path": str(path), "resolved_path": target or str(path),
+            "bytes": 7, "sha256": hashlib.sha256(b"fixture").hexdigest(),
+        }
+        if target is not None:
+            result[name]["link_target"] = target
+    return result
+
+
+@contextmanager
+def simulated_image_tools(roots, resolved_targets=None):
+    def resolve(path, strict=True):
+        relative = path.relative_to(roots["ue"]).as_posix() \
+            if path.is_relative_to(roots["ue"]) else None
+        if relative in (resolved_targets or {}):
+            return Path(resolved_targets[relative])
+        return Path(os.readlink(path)) if relative is not None and path.is_symlink() else path
+    with mock.patch.object(Path, "exists", return_value=True), \
+            mock.patch.object(Path, "resolve", resolve), \
+            mock.patch.object(task, "file_identity", return_value={
+                "bytes": 7, "sha256": "a" * 64,
+            }) as hashed, mock.patch.object(task.os, "access", return_value=True) as executable:
+        yield hashed, executable
 
 
 class Fixture:
@@ -74,6 +101,10 @@ class Fixture:
         put(self.roots["ue"] / task.UBT)
         put(self.roots["ue"] / task.SDK_BIN / "clang")
         put(self.roots["ue"] / task.SDK_BIN / "clang++")
+        for relative, target in task.IMAGE_TOOL_LINKS.items():
+            link = self.roots["ue"] / relative
+            link.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+            link.symlink_to(target)
         put(self.roots["ue"] / "Engine/Binaries/DotNET/UnrealBuildTool/UnrealBuildTool.runtimeconfig.json")
         put(self.roots["ue"] / "Engine/Binaries/DotNET/UnrealBuildTool/UnrealBuildTool.deps.json")
         for name in task.DEFINITIONS:
@@ -91,7 +122,9 @@ class Fixture:
                     path = Path(current) / name
                     row = {"root": root, "path": path.relative_to(directory).as_posix()}
                     if path.is_symlink():
-                        row.update(type="symlink", target=os.readlink(path), target_scope="snapshot")
+                        scope = "image" if root == "ue" and row["path"] in task.IMAGE_TOOL_LINKS \
+                            else "snapshot"
+                        row.update(type="symlink", target=os.readlink(path), target_scope=scope)
                     else:
                         row.update(type="file", **task.file_identity(path))
                     manifest.append(row)
@@ -587,12 +620,11 @@ class IsolatedBuildTests(unittest.TestCase):
         roots = self.fixture.roots
         sdk = roots["ue"] / task.SDK_BIN
         sdk.mkdir(parents=True, exist_ok=True)
-        for name in task.IMAGE_SDK_TOOLS:
-            (sdk / name).symlink_to(f"/usr/lib/llvm-18/bin/{name}")
         put(sdk / "clang")
         put(sdk / "clang++")
         def resolve(path, strict=True):
-            return Path(os.readlink(path)) if path.parent == sdk and path.is_symlink() else path
+            return Path(os.readlink(path)) \
+                if path.is_relative_to(roots["ue"]) and path.is_symlink() else path
         with mock.patch.object(Path, "exists", return_value=True), \
                 mock.patch.object(Path, "resolve", resolve), \
                 mock.patch.object(task, "file_identity", return_value={
@@ -606,6 +638,94 @@ class IsolatedBuildTests(unittest.TestCase):
             (sdk / "llvm-ar").symlink_to("/usr/bin/llvm-ar")
             with self.assertRaisesRegex(ValueError, "exact allowlist"):
                 task.tool_identities(roots)
+
+    def test_both_ubt_image_aliases_are_resolved_hashed_and_recorded(self):
+        resolved = {
+            relative: f"/usr/lib/llvm-18/bin/{Path(relative).name}"
+            for relative in task.UBT_IMAGE_ALIASES
+        }
+        with simulated_image_tools(self.fixture.roots, resolved) as (hashed, executable):
+            tools = task.tool_identities(self.fixture.roots)
+        self.assertEqual(len(task.IMAGE_TOOL_LINKS), 11)
+        for relative, target in task.UBT_IMAGE_ALIASES.items():
+            identity = tools[f"ubt_{Path(relative).name}"]
+            self.assertEqual(identity["path"], str(self.fixture.roots["ue"] / relative))
+            self.assertEqual(identity["link_target"], target)
+            self.assertEqual(identity["resolved_path"], resolved[relative])
+            self.assertEqual(identity["sha256"], "a" * 64)
+            hashed.assert_any_call(Path(resolved[relative]), owned=False)
+            executable.assert_any_call(Path(resolved[relative]), os.X_OK)
+
+    def test_ubt_alias_wrong_target_basename_and_directory_are_rejected(self):
+        for relative, expected in task.UBT_IMAGE_ALIASES.items():
+            link = self.fixture.roots["ue"] / relative
+            for target in (expected.replace("-18", "-17"),
+                           f"/usr/lib/llvm-18/bin/{link.name}"):
+                with self.subTest(relative=relative, target=target):
+                    link.unlink()
+                    link.symlink_to(target)
+                    with simulated_image_tools(self.fixture.roots), \
+                            self.assertRaisesRegex(ValueError, "exact allowlist"):
+                        task.tool_identities(self.fixture.roots)
+                    link.unlink()
+                    link.symlink_to(expected)
+            for candidate in (link.with_name(link.name + "-other"),
+                              link.parent.with_name("other-llvm") / link.name):
+                with self.subTest(candidate=candidate):
+                    candidate.parent.mkdir(parents=True, exist_ok=True)
+                    candidate.symlink_to(expected)
+                    with simulated_image_tools(self.fixture.roots), \
+                            mock.patch.object(task, "tool_paths", return_value={"alias": candidate}), \
+                            self.assertRaisesRegex(ValueError, "exact image or snapshot root"):
+                        task.tool_identities(self.fixture.roots)
+
+    def test_ubt_alias_requires_executable_immutable_usr_target(self):
+        for relative in task.UBT_IMAGE_ALIASES:
+            with self.subTest(relative=relative):
+                with simulated_image_tools(self.fixture.roots, {
+                    relative: str(self.fixture.roots["ue"] / "writable-tool"),
+                }), self.assertRaisesRegex(ValueError, "exact image or snapshot root"):
+                    task.tool_identities(self.fixture.roots)
+                with simulated_image_tools(self.fixture.roots) as (_, executable):
+                    executable.side_effect = lambda path, mode: \
+                        str(path) != task.UBT_IMAGE_ALIASES[relative]
+                    with self.assertRaisesRegex(ValueError, "non-executable"):
+                        task.tool_identities(self.fixture.roots)
+
+    def test_host_never_follows_or_regular_hashes_image_aliases(self):
+        aliases = {self.fixture.roots["ue"] / relative for relative in task.IMAGE_TOOL_LINKS}
+        original_resolve, original_hash = Path.resolve, task.file_identity
+        def resolve(path, *args, **kwargs):
+            self.assertNotIn(path, aliases)
+            self.assertFalse(path.is_relative_to("/usr"))
+            return original_resolve(path, *args, **kwargs)
+        def file_hash(path, *args, **kwargs):
+            self.assertNotIn(path, aliases)
+            self.assertFalse(path.is_relative_to("/usr"))
+            return original_hash(path, *args, **kwargs)
+        with mock.patch.object(Path, "resolve", resolve), \
+                mock.patch.object(task, "file_identity", side_effect=file_hash):
+            result = self.run_fixture()
+        self.assertEqual(result["status"], "BUILD_OUTPUT_PARTIAL", result.get("errors"))
+        selected = launcher.prepared_inventory(self.fixture.run)
+        retained = launcher.read_inventory(Path(result["attempt_dir"]) / "output/artifacts-after.jsonl")
+        for relative in task.IMAGE_TOOL_LINKS:
+            self.assertNotIn(("ue", relative), selected)
+            self.assertNotIn(("ue", relative), retained)
+
+    def test_host_rejects_forged_ubt_alias_target_and_writable_resolution(self):
+        alias = "ubt_llvm-ar"
+        for mutation in (
+            lambda value: value["tools"][alias].update(link_target="/usr/bin/llvm-ar-17"),
+            lambda value: value["tools"][alias].update(resolved_path="/workspace/unreal-engine/fake"),
+        ):
+            with self.subTest(mutation=mutation):
+                result = self.run_fixture(
+                    mode="noop", result_mutation=lambda value, docker: mutation(value),
+                )
+                self.assertEqual(result["status"], "ISOLATED_BUILD_FAILED")
+                self.assertIn("build tool executable identity", result["errors"][0]["error"])
+                self.assertTrue(result["cleaned"])
 
     def test_missing_or_nonexecutable_image_tool_fails_without_running_it(self):
         with mock.patch.object(Path, "exists", return_value=False), \

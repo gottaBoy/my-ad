@@ -558,12 +558,18 @@ def validate_task_result(output: Path, path: Path, observed_exit: int) -> dict:
         raise ValueError("build tool identities are incomplete")
     for name, requested in task.tool_paths(task.ROOTS).items():
         identity = tools[name]
+        relative = requested.relative_to(task.ROOTS["ue"]).as_posix() \
+            if requested.is_relative_to(task.ROOTS["ue"]) else None
+        expected_target = task.IMAGE_TOOL_LINKS.get(relative)
+        allowed = Path("/usr") if expected_target is not None or relative is None else task.ROOTS["ue"]
         if not isinstance(identity, dict) or identity.get("path") != str(requested) \
                 or type(identity.get("bytes")) is not int or not 0 < identity["bytes"] <= task.MAX_FILE \
                 or not re.fullmatch(r"[0-9a-f]{64}", str(identity.get("sha256"))) \
                 or not isinstance(identity.get("resolved_path"), str) \
-                or not any(Path(identity["resolved_path"]).is_relative_to(root)
-                           for root in (Path("/usr"), task.ROOTS["ue"])):
+                or not Path(identity["resolved_path"]).is_absolute() \
+                or ".." in Path(identity["resolved_path"]).parts \
+                or not Path(identity["resolved_path"]).is_relative_to(allowed) \
+                or expected_target is not None and identity.get("link_target") != expected_target:
             raise ValueError("build tool executable identity differs")
     image_inputs = value.get("image_link_inputs")
     if not isinstance(image_inputs, dict) or set(image_inputs) != set(task.IMAGE_LINK_INPUTS):
@@ -583,7 +589,8 @@ def validate_task_result(output: Path, path: Path, observed_exit: int) -> dict:
     if set(after) != set(task.evidence_paths(roots)):
         raise ValueError("post-build artifact inventory omits or adds selected evidence")
     for name, requested in task.tool_paths(task.ROOTS).items():
-        if requested.is_relative_to(task.ROOTS["ue"]) and requested.name not in task.IMAGE_SDK_TOOLS:
+        if requested.is_relative_to(task.ROOTS["ue"]) \
+                and requested.relative_to(task.ROOTS["ue"]).as_posix() not in task.IMAGE_TOOL_LINKS:
             key = ("ue", requested.relative_to(task.ROOTS["ue"]).as_posix())
             identity = {field: tools[name][field] for field in ("bytes", "sha256")}
             if before.get(key) != identity or after.get(key) != identity:

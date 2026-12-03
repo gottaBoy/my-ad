@@ -78,14 +78,26 @@ rejected. The exact binds are:
 | attempt's fixed task copy | `/task` | read-only |
 | attempt's initially empty output | `/output` | writable |
 
-The duplicate cache source is required for the four rewritten `.def` links
-and the existing generated link response. No original source or historical
+The duplicate cache source is required for the eight rewritten `.def` links,
+four each under `Plugins/Carla` and `Plugins/CarlaTools`, and the existing
+generated link response. No original source or historical
 artifact directory is mounted. Cache archives, `.def` files, and selected
 include directories come from preparation's narrow manifest.
 
 The task preflights and hashes dotnet, UBT, the copied clang wrappers,
-`/usr/lib/llvm-18/bin/clang` and `clang++`, and all nine exact approved SDK
-image-tool links. It records requested and resolved executable paths. UBT
+`/usr/lib/llvm-18/bin/clang` and `clang++`, all nine exact approved SDK
+image-tool links, and both exact UBT aliases:
+
+| UE-Relative Link | Required Link Text |
+| --- | --- |
+| `Engine/Binaries/DotNET/UnrealBuildTool/llvm/llvm-ar` | `/usr/bin/llvm-ar-18` |
+| `Engine/Binaries/DotNET/UnrealBuildTool/llvm/llvm-objcopy` | `/usr/bin/llvm-objcopy-18` |
+
+These 11 exact image links are resolved only inside the pinned read-only
+container; their final targets must be executable regular `/usr` files.
+The task records requested paths, exact link texts, resolved paths, and
+file hashes. The host checks those records and excludes the exact image-link
+paths from regular snapshot inventories without following their targets. UBT
 runtimeconfig/deps JSON and companion assemblies are included in the
 artifact inventory. The two fixed image libc++/libc++abi static archives
 are hashed separately as selected link inputs. Missing or non-executable tools fail without execution,
@@ -183,8 +195,10 @@ UBT exits, timeout/cleanup, output drift, manifest binding, cache/no-op
 classification, tool preflight, and missing dependencies. They do not copy
 the real source trees, start a container, or invoke UBT/a compiler/runtime.
 
-On 2026-12-03, all 32 runner tests passed. Integration with preparation
-delivery `89daca86196d55df90f5d3e26858e8541263b910` also passed using its real
-small-copy fixture, both real read-only validators, FakeDocker compilation,
-and the runner's host output verification and cleanup; no real Docker or
-UE tool execution was involved.
+On 2026-12-03, all 37 runner tests passed, including exact UBT alias
+target/basename rejection and host no-follow inventory checks. The initial
+32-test delivery also passed integration with preparation
+`89daca86196d55df90f5d3e26858e8541263b910` using its real small-copy fixture,
+both real read-only validators, FakeDocker compilation, and host output
+verification and cleanup. The alias follow-up used only temporary/fake
+fixtures; no real Docker, compiler, or runtime execution was involved.
