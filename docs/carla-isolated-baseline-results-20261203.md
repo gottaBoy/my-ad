@@ -483,3 +483,23 @@ https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/plain/include
 已派原作者补精确编号、架构核对和“名称表缺失但编号可用”的回归，
 另一 agent 只读核对真实结果与下一步证据边界。尚未执行第二次诊断，
 不会安装新调试器、增加权限、改 W^X/文件上限或直接重跑整个构建。
+
+固定编号修复 `4d1c05c` 已以 `6d889d3` 合入，保留 name/number/catchpoint、
+线程及阶段依据；Linux AArch64 未确认时停止，不强制切换目标架构。
+系统调用尚未返回时收到信号，会单独保留 pending ENTRY，不编造返回值。
+宿主核对架构/编号摘要与实际 trace 一致。原 reviewer 正在定向检查。
+
+协调者实际运行 `make test-carla-dotnet-startup`：40 项、0.484 秒，
+全部通过、无 skip，使用无名称数据库的模拟 GDB、跨线程交错和提前信号
+等回归。未重复运行未变更的 runner 测试，未执行第二次真实诊断。
+新 launcher SHA256 为
+`9ae3d48bae36e269ffdc34fe177c607f92e52fffdc89e322c19239f27471e472`，
+task SHA256 为
+`127ca6b2a971eb76eac45cd83a15c56a62d4e8341b5026db43803806ffa87af8`。
+
+原 reviewer 已完成十项定向检查，确认架构 guard、两个独立编号
+catchpoint、覆盖 x0 后的参数保留、跨线程配对和返回前信号的 pending
+ENTRY 均符合要求，未发现执行阻断项。已派发 `ctx_83a3bdbac0f6`
+执行第二次真实诊断，stdout 独立保存为 `dotnet-diagnostic-execute-002.json`。
+它不覆盖第一次回执，也不重跑 UBT。真实 ptrace/编号断点支持和最终
+采样结果以这次实际回执为准，不能由模拟测试推定。
