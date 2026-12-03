@@ -594,3 +594,21 @@ Craft manifest: VERIFIED
 本阶段已完成，不认定真实 UE 死锁，也未证明真实接入安全。后续集中在
 owner 状态的实际归属、真实 producer/关闭入口、目标 binary/macro profile、
 callback 传递等待和真实失败语义五项证据；不再用增加假设图替代它们。
+
+## 下一阶段：Target Binary 与 Compile Profile
+
+按用户“继续”要求，优先核对真实目标身份，见
+[只读核对计划](carla-target-profile-plan-20261203.md)：
+
+| 待办 | 状态 | 可确认的结果 |
+| --- | --- | --- |
+| 历史诊断 binary 与 `.target` 身份 | PLANNED | 字节 hash/ELF/receipt 字段分开，核对历史 c9def 声明 |
+| CarlaUnreal Game 编译上下文 | PLANNED | 固定 response/definitions 的明确宏、条件和缺失关联 |
+| 双报告关联与独立审查 | PENDING | 不用相同 HEAD、mtime 或目录名冒充同次构建 |
+| 记录、输入复核、提交推送 | PENDING | UNKNOWN 如实保留，不运行或修改 UE |
+
+已从历史 REA command 定位原诊断 stage，发现同路径 `.target` 声称
+LinuxArm64 Development Game；也找到对应项目 VulkanRHI 的 response/
+definitions。初查旧 build manifest 主要记录源码/工具链，尚不能证明最终
+binary 与当前源码/宏完全绑定。本轮不调用旧 manifest capture/verify，
+不读取权限受限目录或执行其中命令，不启动 GPU。
