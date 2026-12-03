@@ -408,3 +408,16 @@ UNRESOLVED，不能再仅凭清理成功声明完整捕获。
 task SHA256：
 `d2b0b37b3ebfe18b33c232668b18581ca6ec5987762fffb1987e344f42256d6c`。
 独立复核通过后，使用这组身份在无源码挂载的固定容器内执行一次启动诊断。
+
+原 reviewer 随后确认 P1/P2 均已解决，11 项定向检查通过。真实权限布局
+现在可创建 0700 私有根/attempt，替换根和祖先的情况会在启动前拒绝；
+原先信号投递失败/缺失终止信号/强制 kill 的复现均降为 UNRESOLVED，
+正常整数 25 终止仍可捕获。真实 GDB/Python/ptrace 能力仍是待测项，
+不通过加权限来绕过不可用结果。
+
+已派发实际诊断 `ctx_7d923c98fc51`，使用上述已核对脚本和固定 helper
+身份，在主目录执行一次 `run_dotnet_startup_diagnostic.py --execute`，
+stdout 保存到新的
+`artifacts/carla-isolated-baseline-20261203/dotnet-diagnostic-execute-001.json`。
+只使用新诊断输入/输出挂载，保持全部资源和保护限制。具体容器状态、
+版本、信号、采样与清理结果须等实际回执；这里不提前声明复现或根因确认。
