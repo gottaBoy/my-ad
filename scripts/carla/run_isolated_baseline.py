@@ -7,6 +7,7 @@ import argparse
 from collections import deque
 from contextlib import contextmanager, ExitStack
 from datetime import datetime, timezone
+import hashlib
 import importlib.util
 import json
 import math
@@ -18,6 +19,7 @@ import shutil
 import stat
 import subprocess
 import sys
+import tarfile
 import time
 import uuid
 
@@ -53,6 +55,9 @@ PREPARATION_FIELDS = {
     "limits", "selection", "verification", "errors",
 }
 COMPILE_PREPARATION_FIELDS = {"profile", "compile_input_manifest", "compile_overlay"}
+BUILTIN_MAX_STREAM = 160 * 1024**2
+BUILTIN_MAX_METADATA = 16 * 1024**2
+BUILTIN_MAX_PAX = 64 * 1024
 
 
 def load_module(path: Path, name: str):
@@ -208,10 +213,13 @@ def compile_support():
     return helper, evidence, catalog, identities
 
 
-def check_compile_support(input_dir: Path, identities: dict) -> None:
+def check_compile_support(input_dir: Path, identities: dict, *, builtin_package=False) -> None:
     paths = compile_support_paths()
+    names = {path.name for path in input_dir.iterdir()}
+    expected = set(paths) | {"isolated_build_task.py"}
+    extra = {task.IMAGE_BUILTIN_COPY, task.IMAGE_BUILTIN_MANIFEST} if builtin_package else set()
     if set(identities) != set(paths) \
-            or {path.name for path in input_dir.iterdir()} != set(paths) | {"isolated_build_task.py"}:
+            or not expected <= names or names - expected - extra:
         raise ValueError("fixed compile task package file set differs")
     for name, source in paths.items():
         if task.file_identity(source, task.MAX_JSON) != identities[name] \
@@ -355,6 +363,193 @@ class AttemptDirectory:
             self.pins.check()
 
 
+def parse_builtin_pax(data: bytes) -> dict:
+    allowed = {"path", "mtime", "atime", "ctime", "uid", "gid", "uname", "gname"}
+    fields, offset = {}, 0
+    while offset < len(data):
+        space = data.find(b" ", offset, min(len(data), offset + 21))
+        prefix = data[offset:space] if space != -1 else b""
+        if not prefix or not prefix.isdigit() or prefix.startswith(b"0"):
+            raise ValueError("invalid image builtin PAX record length")
+        length = int(prefix)
+        if length <= space - offset + 3 or offset + length > len(data) \
+                or data[offset + length - 1] != 10:
+            raise ValueError("truncated image builtin PAX record")
+        record = data[space + 1:offset + length - 1]
+        key, equal, value = record.partition(b"=")
+        try:
+            key, value = key.decode("ascii"), value.decode("utf-8", "strict")
+        except UnicodeError as error:
+            raise ValueError("invalid image builtin PAX text") from error
+        limit = 4096 if key == "path" else 64 if key in ("uid", "gid", "mtime", "atime", "ctime") else 256
+        if not equal or key not in allowed or key in fields or len(value.encode()) > limit \
+                or any(ord(character) < 32 or ord(character) == 127 for character in value):
+            raise ValueError("INCOMPLETE: unsupported or duplicate image builtin PAX field")
+        if key in ("uid", "gid") and (not re.fullmatch(r"[0-9]{1,20}", value)
+                                     or int(value) > 2**63 - 1) \
+                or key in ("mtime", "atime", "ctime") \
+                and not re.fullmatch(r"-?[0-9]{1,20}(?:\.[0-9]{1,9})?", value):
+            raise ValueError("invalid image builtin PAX numeric field")
+        fields[key] = value
+        offset += length
+    return fields
+
+
+def extract_builtin_tar(stream, artifacts: AttemptDirectory, *, deadline, watcher, state=None) -> dict:
+    """Read plain tar headers; never let an archive choose filesystem operations."""
+    copy_root = artifacts.pins.mkdir(artifacts.path / "input", task.IMAGE_BUILTIN_COPY)
+    seen, directories, files, total, stream_bytes = set(), set(), {}, 0, 0
+    metadata_bytes, headers, pax = 0, 0, None
+    state = state if state is not None else {}
+
+    def read(size):
+        nonlocal stream_bytes
+        if time.monotonic() >= deadline:
+            raise ValueError("image builtin extraction timeout")
+        watcher.sample()
+        block = stream.read(min(size, BUILTIN_MAX_STREAM - stream_bytes + 1))
+        if not isinstance(block, bytes) or len(block) > size:
+            raise ValueError("invalid bounded image builtin stream read")
+        stream_bytes += len(block)
+        if stream_bytes > BUILTIN_MAX_STREAM:
+            raise ValueError("image builtin tar stream byte bound exceeded")
+        return block
+
+    def exact(size):
+        data = bytearray()
+        while len(data) < size:
+            block = read(min(65536, size - len(data)))
+            if not block:
+                raise ValueError("truncated image builtin tar stream")
+            data.extend(block)
+        return bytes(data)
+
+    def metadata(size):
+        nonlocal metadata_bytes
+        if size > BUILTIN_MAX_METADATA - metadata_bytes:
+            raise ValueError("image builtin tar metadata/padding byte bound exceeded")
+        metadata_bytes += size
+        state["metadata_bytes"] = metadata_bytes
+        return exact(size)
+
+    while True:
+        header = metadata(512)
+        if header == bytes(512):
+            if pax is not None or metadata(512) != bytes(512):
+                raise ValueError("invalid image builtin tar terminator")
+            while block := read(min(65536, BUILTIN_MAX_METADATA - metadata_bytes + 1)):
+                if len(block) > BUILTIN_MAX_METADATA - metadata_bytes:
+                    raise ValueError("image builtin tar trailing metadata byte bound exceeded")
+                metadata_bytes += len(block)
+                state["metadata_bytes"] = metadata_bytes
+                if any(block):
+                    raise ValueError("unsupported trailing image builtin tar content")
+            break
+        headers += 1
+        state["physical_headers"] = headers
+        if headers > task.BUILTIN_MAX_ENTRIES:
+            raise ValueError("image builtin physical tar header bound exceeded")
+        if header[257:265] != b"ustar\x0000":
+            raise ValueError("INCOMPLETE: image builtin tar requires plain POSIX ustar/PAX headers")
+        for start, length in ((100, 8), (108, 8), (116, 8), (124, 12), (136, 12),
+                              (148, 8), (329, 8), (337, 8)):
+            numeric = header[start:start + length].strip(b"\0 ")
+            if any(value not in b"01234567" for value in numeric):
+                raise ValueError("unsupported image builtin tar numeric encoding")
+        try:
+            member = tarfile.TarInfo.frombuf(header, "utf-8", "strict")
+        except (tarfile.HeaderError, UnicodeError) as error:
+            raise ValueError("invalid image builtin tar header") from error
+        if member.type == tarfile.XHDTYPE:
+            if pax is not None or member.linkname or not 0 < member.size <= BUILTIN_MAX_PAX:
+                raise ValueError("image builtin PAX metadata size/sequence differs")
+            pax = parse_builtin_pax(metadata(member.size))
+            padding = (-member.size) % 512
+            if padding and any(metadata(padding)):
+                raise ValueError("nonzero image builtin PAX padding")
+            continue
+        if member.type not in (tarfile.REGTYPE, tarfile.AREGTYPE, tarfile.DIRTYPE) \
+                or member.linkname or member.sparse is not None \
+                or b"//" in header[:100].split(b"\0", 1)[0] \
+                or b"//" in header[345:500].split(b"\0", 1)[0]:
+            raise ValueError("INCOMPLETE: unsupported image builtin tar member")
+        name = pax.get("path", member.name) if pax is not None else member.name
+        pax = None
+        if member.isdir() and name.endswith("/"):
+            name = name[:-1]
+        name = task.relative_path(name)
+        if "\\" in name or "\n" in name or "\r" in name \
+                or name != "include" and not name.startswith("include/") \
+                or name in seen or len(seen) >= task.BUILTIN_MAX_ENTRIES:
+            raise ValueError("image builtin tar path/duplicate/count differs")
+        if not seen and (name != "include" or not member.isdir()):
+            raise ValueError("image builtin tar must start with its single include directory")
+        seen.add(name)
+        state["logical_entries"] = len(seen)
+        if member.isdir():
+            if member.size != 0:
+                raise ValueError("image builtin tar directory has content")
+            if name != "include":
+                if Path(name).parent.as_posix() not in directories:
+                    raise ValueError("image builtin tar parent directory is absent")
+                path = copy_root / name[len("include/"):]
+                with task.directory_fd(path.parent) as parent:
+                    os.mkdir(path.name, mode=0o700, dir_fd=parent)
+            directories.add(name)
+            continue
+        if name == "include" or Path(name).parent.as_posix() not in directories \
+                or type(member.size) is not int or not 0 <= member.size <= task.BUILTIN_MAX_FILE:
+            raise ValueError("image builtin tar file size/parent differs")
+        total += member.size
+        state["payload_bytes"] = total
+        if total > task.BUILTIN_MAX_BYTES:
+            raise ValueError("image builtin tar total file bytes exceeded")
+        relative = name[len("include/"):]
+        destination = copy_root / relative
+        digest, remaining = hashlib.sha256(), member.size
+        with task.directory_fd(destination.parent) as parent:
+            fd = os.open(destination.name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
+                         0o600, dir_fd=parent)
+            with os.fdopen(fd, "wb") as target:
+                initial = os.fstat(target.fileno())
+                while remaining:
+                    data = exact(min(65536, remaining))
+                    target.write(data)
+                    digest.update(data)
+                    remaining -= len(data)
+                target.flush()
+                current = os.stat(destination.name, dir_fd=parent, follow_symlinks=False)
+                if BindPins.identity(current) != BindPins.identity(initial) \
+                        or current.st_nlink != 1 or current.st_size != member.size \
+                        or current.st_uid != os.geteuid():
+                    raise ValueError("image builtin output inode changed")
+        padding = (-member.size) % 512
+        if padding and any(metadata(padding)):
+            raise ValueError("nonzero image builtin tar file padding")
+        files[str(task.IMAGE_BUILTIN_ROOT / relative)] = {
+            "bytes": member.size, "sha256": digest.hexdigest(),
+        }
+    if not files:
+        raise ValueError("image builtin tar has no headers")
+    data = b"".join((json.dumps({"path": path, **identity}, sort_keys=True) + "\n").encode()
+                    for path, identity in sorted(files.items()))
+    if len(data) > task.BUILTIN_MAX_MANIFEST:
+        raise ValueError("image builtin manifest byte bound exceeded")
+    artifacts.write_new("input/" + task.IMAGE_BUILTIN_MANIFEST, data)
+    watcher.sample()
+    return task.image_builtin_inputs(
+        artifacts.path / "input" / task.IMAGE_BUILTIN_MANIFEST, copy_root, owned=True, deadline=deadline)
+
+
+def check_builtin_seals(input_dir: Path, expected: dict, *, deadline=None) -> dict:
+    observed = task.image_builtin_inputs(
+        input_dir / task.IMAGE_BUILTIN_MANIFEST, input_dir / task.IMAGE_BUILTIN_COPY,
+        owned=True, deadline=deadline)
+    if task.image_builtin_identity(observed) != task.image_builtin_identity(expected):
+        raise ValueError("independently retained image builtin input seals changed")
+    return observed
+
+
 def available_bytes(fd: int) -> int:
     metadata = os.fstatvfs(fd)
     return metadata.f_bavail * metadata.f_frsize
@@ -366,10 +561,20 @@ def disk_monitor_policy() -> dict:
             "growth_bytes": DISK_GROWTH, "report_allocation_bytes": 2 * task.MAX_JSON}
 
 
+def builtin_policy() -> dict:
+    return {
+        "root": str(task.IMAGE_BUILTIN_ROOT), "seconds": task.BUILTIN_MAX_SECONDS,
+        "stream_bytes": BUILTIN_MAX_STREAM, "metadata_bytes": BUILTIN_MAX_METADATA,
+        "pax_bytes_each": BUILTIN_MAX_PAX, "physical_headers": task.BUILTIN_MAX_ENTRIES,
+        "logical_entries": task.BUILTIN_MAX_ENTRIES, "file_bytes": task.BUILTIN_MAX_FILE,
+        "payload_bytes": task.BUILTIN_MAX_BYTES, "manifest_bytes": task.BUILTIN_MAX_MANIFEST,
+    }
+
+
 class DiskMonitor:
     """Observe only the pinned run filesystem; no source enumeration or background thread."""
 
-    def __init__(self, path: Path, pins: BindPins):
+    def __init__(self, path: Path, pins: BindPins, *, baseline_free=None):
         self.path, self.pins = path, pins
         self.fd = os.dup(pins.private_fd(path))
         self.errors, self.samples = [], deque(maxlen=MONITOR_SAMPLES)
@@ -377,10 +582,13 @@ class DiskMonitor:
         self.count, self.max_loss, self.max_gap, self.last = 0, 0, 0.0, None
         try:
             self.identity = BindPins.identity(os.fstat(self.fd))
-            self.baseline = available_bytes(self.fd)
-            if type(self.baseline) is not int or self.baseline < DISK_RESERVE + DISK_GROWTH:
+            observed = available_bytes(self.fd)
+            self.baseline = observed if baseline_free is None else baseline_free
+            if type(observed) is not int or observed < DISK_RESERVE + DISK_GROWTH \
+                    or type(self.baseline) is not int or self.baseline < DISK_RESERVE + DISK_GROWTH:
                 raise ValueError("host disk monitor requires reserve plus growth before start")
-            self.min_free = self.baseline
+            self.min_free = min(self.baseline, observed)
+            self.max_loss = max(0, self.baseline - observed)
         except BaseException:
             os.close(self.fd)
             self.fd = None
@@ -707,6 +915,60 @@ def validate_container(value: dict, identifier: str, name: str, path: Path, atte
         raise ValueError("container is not fresh and never-started")
 
 
+class BuiltinCopyStream:
+    """Drain both Docker pipes while exposing only bounded tar reads."""
+
+    def __init__(self, process, stderr, *, deadline, watcher, state):
+        self.process, self.stderr = process, stderr
+        self.deadline, self.watcher, self.state = deadline, watcher, state
+        self.buffer = bytearray()
+        self.selector = selectors.DefaultSelector()
+        self.selector.register(process.stdout, selectors.EVENT_READ, 0)
+        self.selector.register(process.stderr, selectors.EVENT_READ, 1)
+        self.stdout_open = True
+
+    def pump(self):
+        if time.monotonic() >= self.deadline:
+            raise ValueError("image builtin copy timeout")
+        self.watcher.sample()
+        for key, _ in self.selector.select(0.25):
+            remaining = BUILTIN_MAX_STREAM - self.state["stream_bytes"] if key.data == 0 \
+                else task.MAX_JSON - self.state["stderr_bytes"]
+            block = os.read(key.fileobj.fileno(), min(65536, remaining + 1))
+            if not block:
+                self.selector.unregister(key.fileobj)
+                if key.data == 0:
+                    self.stdout_open = False
+                continue
+            if key.data == 0:
+                self.state["stream_bytes"] += len(block)
+                if self.state["stream_bytes"] > BUILTIN_MAX_STREAM:
+                    raise ValueError("image builtin copy stream byte bound exceeded")
+                self.buffer.extend(block)
+            else:
+                self.state["stderr_bytes"] += len(block)
+                if self.state["stderr_bytes"] > task.MAX_JSON:
+                    raise ValueError("image builtin copy stderr byte bound exceeded")
+                self.stderr.write(block)
+                self.stderr.flush()
+
+    def read(self, size):
+        if type(size) is not int or not 0 < size <= 65536:
+            raise ValueError("image builtin copy requires a bounded read")
+        while not self.buffer and self.stdout_open:
+            self.pump()
+        data = bytes(self.buffer[:size])
+        del self.buffer[:size]
+        return data
+
+    def finish(self):
+        while self.selector.get_map() or self.process.poll() is None:
+            self.pump()
+            if self.buffer:
+                raise ValueError("image builtin parser left unread tar bytes")
+        self.process.wait(timeout=max(0.001, self.deadline - time.monotonic()))
+
+
 class DockerCLI:
     """Local-only transport; authoritative attached streams have independent bounds."""
 
@@ -783,12 +1045,44 @@ class DockerCLI:
     def inspect(self, identifier):
         return json_inspect(self.call(["container", "inspect", identifier]).stdout)
 
-    def start_attached(self, identifier, stdout, stderr, watcher=None):
+    def copy_image_builtins(self, identifier, consume, *, deadline, watcher, stderr, state):
+        if not re.fullmatch(r"[0-9a-f]{64}", identifier):
+            raise ValueError("image builtin copy requires the full controlled container ID")
+        args = ["container", "cp", f"{identifier}:{task.IMAGE_BUILTIN_ROOT}", "-"]
+        state.update(command=args, stream_bytes=0, stderr_bytes=0, raw_returncode=None)
+        reader = None
+        with subprocess.Popen(
+            [*self.prefix, *args], env={"PATH": DOCKER_PATH, "LANG": "C", "LC_ALL": "C"},
+            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            pass_fds=getattr(self, "client_fds", ()),
+        ) as process:
+            try:
+                reader = BuiltinCopyStream(process, stderr, deadline=deadline, watcher=watcher, state=state)
+                value = consume(reader)
+                reader.finish()
+                if process.returncode != 0:
+                    raise ValueError(f"image builtin Docker copy exited {process.returncode}")
+                return value
+            except (OSError, ValueError, subprocess.SubprocessError) as error:
+                state["error"] = str(error)
+                raise
+            finally:
+                if process.poll() is None:
+                    process.kill()
+                process.wait(timeout=10)
+                state["raw_returncode"] = process.returncode
+                if reader is not None:
+                    reader.selector.close()
+
+    def start_attached(self, identifier, stdout, stderr, watcher=None, *, deadline=None):
+        timeout = task.MAX_SECONDS if deadline is None else min(task.MAX_SECONDS, deadline - time.monotonic())
+        if timeout <= 0:
+            raise ValueError("BUILD_TIMEOUT: total host deadline exhausted before start")
         if watcher is not None:
             return self.call(["container", "start", "--attach", identifier],
-                             task.MAX_SECONDS, (stdout, stderr), False, watcher=watcher).returncode
+                             timeout, (stdout, stderr), False, watcher=watcher).returncode
         return self.call(["container", "start", "--attach", identifier],
-                         task.MAX_SECONDS, (stdout, stderr), False).returncode
+                         timeout, (stdout, stderr), False).returncode
 
     def stop(self, identifier):
         self.call(["container", "stop", "--time", "5", identifier], timeout=20)
@@ -889,7 +1183,7 @@ def prepared_inventory(path: Path, profile: str = task.CONTROL) -> dict:
 
 
 def validate_task_result(output: Path, path: Path, observed_exit: int,
-                         profile: str = task.CONTROL) -> dict:
+                         profile: str = task.CONTROL, *, image_builtins=None, deadline=None) -> dict:
     fsize = task.process_fsize(profile)
     value = task.strict_json(task.read_bytes(output / "task-result.json"))
     if type(value.get("schema_version")) is not int or value["schema_version"] != 1 \
@@ -917,11 +1211,16 @@ def validate_task_result(output: Path, path: Path, observed_exit: int,
     support = None
     if profile == task.COMPILE_ONLY_PROFILE:
         support = compile_support()
+        if image_builtins is None:
+            raise ValueError("compile-only task has no independently retained image builtin seal")
+        image_builtins = check_builtin_seals(output.parent / "input", image_builtins, deadline=deadline)
         if value.get("source_to_binary") != "UNKNOWN" \
                 or value.get("thread_start_linkage") != "UNPROVEN" \
                 or value.get("full_action_binding") is not False \
                 or "stage" in value or os.path.lexists(output / "stage") \
-                or value.get("compile_support") != support[3]:
+                or value.get("compile_support") != support[3] \
+                or json.dumps(value.get("image_builtins"), sort_keys=True) != json.dumps(
+                    task.image_builtin_identity(image_builtins), sort_keys=True):
             raise ValueError("compile-only task support, scope, or no-stage evidence differs")
     task.validate_process_errors(value.get("ubt_exit"), value.get("errors"))
     if value.get("status") in ("MISSING_DEPENDENCY", "BUILD_TASK_FAILED"):
@@ -991,7 +1290,7 @@ def validate_task_result(output: Path, path: Path, observed_exit: int,
         if value.get("compile_evidence") is not None:
             proof = evidence.validate_selected_evidence(
                 output, roots, value["compile_evidence"], before, after,
-                task_api=task.evidence_api(), catalog=catalog)
+                task_api=task.evidence_api(), catalog=catalog, image_builtins=image_builtins)
     classification = task.classify(before, after, actions, ubt_exit,
                                    profile=profile, compile_evidence=proof) if support is not None \
         else task.classify(before, after, actions, ubt_exit)
@@ -1037,7 +1336,8 @@ def plan(path: Path, profile: str = task.CONTROL) -> dict:
         "image_id": IMAGE_ID, "scope": task.SCOPE.copy(), "bridge": "NOT_IMPLEMENTED",
         "source_to_binary": "UNKNOWN",
         "command": task.fixed_command(profile) if profile == task.COMPILE_ONLY_PROFILE else task.fixed_command(),
-        **({"full_action_binding": False, "thread_start_linkage": "UNPROVEN"}
+        **({"full_action_binding": False, "thread_start_linkage": "UNPROVEN",
+            "image_builtin_policy": builtin_policy()}
            if profile == task.COMPILE_ONLY_PROFILE else {}),
         "snapshot_roots": value_roots(path),
         "limits": {"cpus": 2, "jobs": 2, "memory": MEMORY, "memory_swap": MEMORY,
@@ -1049,6 +1349,7 @@ def plan(path: Path, profile: str = task.CONTROL) -> dict:
 
 
 def execute(path: Path, docker_factory=DockerCLI, profile: str = task.CONTROL) -> dict:
+    host_deadline = time.monotonic() + task.MAX_SECONDS if profile == task.COMPILE_ONLY_PROFILE else None
     task.process_fsize(profile)
     require_run_path(path)
     if (os.geteuid(), os.getegid()) != (1000, 1000):
@@ -1064,13 +1365,18 @@ def execute(path: Path, docker_factory=DockerCLI, profile: str = task.CONTROL) -
         "report_persisted": False, "report_retained_via_fd": False,
     }
     docker = identifier = prep = receipt = seals = None
-    artifacts = monitor = support = None
+    artifacts = monitor = support = builtin_monitor = image_builtins = None
+    builtin_attempted = False
 
     def fail(stage, error):
         result["status"] = "ISOLATED_BUILD_FAILED"
         result["source_to_binary"] = "UNKNOWN"
         result["failure_stage"] = stage
         result["errors"].append({"stage": stage, "error": str(error)})
+
+    def check_deadline():
+        if host_deadline is not None and time.monotonic() >= host_deadline:
+            raise ValueError("BUILD_TIMEOUT: total host deadline exhausted")
 
     with BindPins([path, output_root]) as pins:
         try:
@@ -1080,6 +1386,7 @@ def execute(path: Path, docker_factory=DockerCLI, profile: str = task.CONTROL) -
             prep = preparation_module()
             receipt = validate_receipt(path, prep.validate_prepared_snapshot(path), profile)
             seals = seal_preparation(path, receipt, profile)
+            check_deadline()
             pins.check()
             result["preparation_seals"] = seals
             result["source_identity"] = receipt["source_identity"]
@@ -1123,6 +1430,34 @@ def execute(path: Path, docker_factory=DockerCLI, profile: str = task.CONTROL) -
             observed = docker.inspect(identifier)
             artifacts.write_json("container-prestart.json", observed)
             validate_container(observed, identifier, name, path, attempt, profile)
+            if profile == task.COMPILE_ONLY_PROFILE:
+                result["failure_stage"] = "image-builtin-extraction"
+                check_deadline()
+                copy_deadline = min(host_deadline, time.monotonic() + task.BUILTIN_MAX_SECONDS)
+                result["image_builtin_extraction"] = {}
+                builtin_attempted = True
+                builtin_monitor = DiskMonitor(path, pins)
+                try:
+                    builtin_monitor.start()
+                    with artifacts.open_new("image-builtins.stderr") as stderr:
+                        image_builtins = docker.copy_image_builtins(
+                            identifier, lambda stream: extract_builtin_tar(
+                                stream, artifacts, deadline=copy_deadline, watcher=builtin_monitor,
+                                state=result["image_builtin_extraction"]),
+                            deadline=copy_deadline, watcher=builtin_monitor, stderr=stderr,
+                            state=result["image_builtin_extraction"])
+                    result["image_builtin_seals"] = task.image_builtin_identity(image_builtins)
+                finally:
+                    try:
+                        if builtin_monitor.active:
+                            builtin_monitor.finish()
+                    finally:
+                        builtin_monitor.close()
+                        result["image_builtin_disk_monitor"] = builtin_monitor.report()
+                validate_disk_monitor(result["image_builtin_disk_monitor"], path,
+                                      BindPins.identity(os.fstat(pins.private_fd(path))))
+                check_deadline()
+                result["failure_stage"] = "container-prestart"
             # Full source/snapshot sealing is only valid before tools modify the copy.
             current = validate_receipt(path, prep.validate_prepared_snapshot(path), profile)
             if current != receipt or seal_preparation(path, current, profile) != seals:
@@ -1130,20 +1465,26 @@ def execute(path: Path, docker_factory=DockerCLI, profile: str = task.CONTROL) -
             if task.file_identity(attempt / "input/isolated_build_task.py", task.MAX_JSON) != task_hash:
                 raise ValueError("fixed task source changed before start")
             if support is not None:
-                check_compile_support(attempt / "input", support[3])
+                check_compile_support(attempt / "input", support[3], builtin_package=builtin_attempted)
+                image_builtins = check_builtin_seals(
+                    attempt / "input", image_builtins, deadline=host_deadline)
             pins.check()
             # Full hashing can take time; inspect effective settings again at the start boundary.
             observed = docker.inspect(identifier)
             validate_container(observed, identifier, name, path, attempt, profile)
             artifacts.write_json("container-start-boundary.json", observed)
             if support is not None:
-                check_compile_support(attempt / "input", support[3])
+                check_compile_support(attempt / "input", support[3], builtin_package=builtin_attempted)
+                image_builtins = check_builtin_seals(
+                    attempt / "input", image_builtins, deadline=host_deadline)
                 if task.file_identity(attempt / "input/isolated_build_task.py", task.MAX_JSON) != task_hash:
                     raise ValueError("fixed task source changed at start boundary")
             pins.check()
             result["failure_stage"] = "build"
+            check_deadline()
             if task.monitored_profile(profile):
-                monitor = DiskMonitor(path, pins)
+                monitor = DiskMonitor(path, pins, baseline_free=builtin_monitor.baseline) \
+                    if builtin_monitor is not None else DiskMonitor(path, pins)
             with artifacts.open_new("container.stdout") as stdout, \
                     artifacts.open_new("container.stderr") as stderr:
                 pins.check()
@@ -1151,7 +1492,10 @@ def execute(path: Path, docker_factory=DockerCLI, profile: str = task.CONTROL) -
                     if monitor is not None:
                         monitor.start()
                         result["container_started"] = True
-                        attached_exit = docker.start_attached(identifier, stdout, stderr, watcher=monitor)
+                        attached_exit = docker.start_attached(
+                            identifier, stdout, stderr, watcher=monitor, deadline=host_deadline) \
+                            if host_deadline is not None else docker.start_attached(
+                                identifier, stdout, stderr, watcher=monitor)
                     else:
                         result["container_started"] = True
                         attached_exit = docker.start_attached(identifier, stdout, stderr)
@@ -1182,7 +1526,12 @@ def execute(path: Path, docker_factory=DockerCLI, profile: str = task.CONTROL) -
             pins.check()
             result["original_sources_preserved"] = True
             result["failure_stage"] = "output-validation"
-            built = validate_task_result(attempt / "output", path, state["ExitCode"], profile)
+            check_deadline()
+            built = validate_task_result(
+                attempt / "output", path, state["ExitCode"], profile,
+                image_builtins=image_builtins, deadline=host_deadline) if image_builtins is not None \
+                else validate_task_result(attempt / "output", path, state["ExitCode"], profile)
+            check_deadline()
             pins.check()
             result["task_result"] = built
             result["status"] = built["status"]
@@ -1224,9 +1573,17 @@ def execute(path: Path, docker_factory=DockerCLI, profile: str = task.CONTROL) -
                     fail("original-preservation", error)
             if support is not None:
                 try:
-                    check_compile_support(attempt / "input", support[3])
+                    check_compile_support(attempt / "input", support[3], builtin_package=builtin_attempted)
+                    if image_builtins is not None:
+                        check_builtin_seals(attempt / "input", image_builtins)
                 except (OSError, ValueError) as error:
                     fail("compile-support", error)
+            if builtin_monitor is not None:
+                try:
+                    validate_disk_monitor(result["image_builtin_disk_monitor"], path,
+                                          BindPins.identity(os.fstat(pins.private_fd(path))))
+                except (OSError, ValueError, KeyError) as error:
+                    fail("image-builtin-monitor", error)
             if monitor is not None:
                 try:
                     monitor.sample(force=True)

@@ -29,6 +29,15 @@ COMPILE_ONLY_PROFILE = "ue-gbh-compile-only-20261205"
 PROFILES = (CONTROL, DOTNET_FSIZE_PROFILE, COMPILE_ONLY_PROFILE)
 COMPILE_HELPERS = ("ue_compile_profile.py", "ue_compile_evidence.py")
 COMPILE_CATALOG = "ue-compile-only-20261205.json"
+IMAGE_ID = "sha256:6dd61c0cc7b860865e1b2ef14a54af1a097d7f6e5fed4a0bb9407a6cec79a064"
+IMAGE_BUILTIN_ROOT = Path("/usr/lib/llvm-18/lib/clang/18/include")
+IMAGE_BUILTIN_MANIFEST = "image-builtin-manifest.jsonl"
+IMAGE_BUILTIN_COPY = "image-builtins"
+BUILTIN_MAX_ENTRIES = 16384
+BUILTIN_MAX_FILE = 8 * 1024**2
+BUILTIN_MAX_BYTES = 128 * 1024**2
+BUILTIN_MAX_MANIFEST = 4 * 1024**2
+BUILTIN_MAX_SECONDS = 120
 HERE = Path(__file__).absolute().parent
 _compile_profile = None
 DOTNET_PROCESS_FSIZE = 2199023255552
@@ -303,6 +312,123 @@ def evidence_api():
         "ROOTS", "MAX_FILE", "MAX_JSON", "MAX_LOG", "MAX_HASH_BYTES", "MAX_ENTRIES",
     )
     return SimpleNamespace(**{name: globals()[name] for name in names})
+
+
+def builtin_relative(path: object) -> str:
+    prefix = str(IMAGE_BUILTIN_ROOT) + "/"
+    if type(path) is not str or not path.startswith(prefix) or any(
+            value in path for value in ("\\", "\0", "\n", "\r")):
+        raise ValueError("image builtin path differs from the fixed root")
+    return relative_path(path[len(prefix):])
+
+
+def read_builtin_manifest(path: Path, *, deadline=None) -> tuple[dict, dict]:
+    data = read_bytes(path, BUILTIN_MAX_MANIFEST)
+    files, previous, total = {}, None, 0
+    for line in data.splitlines():
+        if deadline is not None and time.monotonic() >= deadline:
+            raise ValueError("image builtin manifest verification timeout")
+        row = strict_json(line)
+        if set(row) != {"path", "bytes", "sha256"}:
+            raise ValueError("image builtin manifest row fields differ")
+        builtin_relative(row["path"])
+        if previous is not None and row["path"] <= previous \
+                or len(files) >= BUILTIN_MAX_ENTRIES \
+                or type(row["bytes"]) is not int or not 0 <= row["bytes"] <= BUILTIN_MAX_FILE \
+                or not re.fullmatch(r"[0-9a-f]{64}", str(row["sha256"])):
+            raise ValueError("image builtin manifest order/identity/bound differs")
+        previous = row["path"]
+        total += row["bytes"]
+        if total > BUILTIN_MAX_BYTES:
+            raise ValueError("image builtin manifest byte bound exceeded")
+        files[row["path"]] = {key: row[key] for key in ("bytes", "sha256")}
+    if not files:
+        raise ValueError("image builtin manifest has no files")
+    identity = {"bytes": len(data), "sha256": hashlib.sha256(data).hexdigest()}
+    if file_identity(path, BUILTIN_MAX_MANIFEST, deadline=deadline) != identity:
+        raise ValueError("image builtin manifest changed while reading")
+    return files, identity
+
+
+def builtin_files(local_root: Path, *, owned: bool, deadline=None) -> dict:
+    """Inventory only the approved builtin tree, without following any links."""
+    files, pending, count, total = {}, [local_root], 1, 0
+    deadline = deadline if deadline is not None else time.monotonic() + BUILTIN_MAX_SECONDS
+    while pending:
+        current = pending.pop()
+        if time.monotonic() >= deadline:
+            raise ValueError("image builtin inventory timeout")
+        with directory_fd(current) as parent:
+            metadata = os.fstat(parent)
+            if owned and (metadata.st_uid != os.geteuid() or metadata.st_mode & 0o022):
+                raise ValueError("image builtin copy directory is not private")
+            entries = []
+            with os.scandir(parent) as iterator:
+                for entry in iterator:
+                    count += 1
+                    if count > BUILTIN_MAX_ENTRIES or time.monotonic() >= deadline:
+                        raise ValueError("image builtin inventory count/time bound exceeded")
+                    entries.append(entry)
+            for entry in sorted(entries, key=lambda value: value.name):
+                path = current / entry.name
+                relative = path.relative_to(local_root).as_posix()
+                image_path = str(IMAGE_BUILTIN_ROOT / relative)
+                builtin_relative(image_path)
+                metadata = entry.stat(follow_symlinks=False)
+                if stat.S_ISDIR(metadata.st_mode):
+                    pending.append(path)
+                elif stat.S_ISREG(metadata.st_mode):
+                    total += metadata.st_size
+                    if metadata.st_size > BUILTIN_MAX_FILE or total > BUILTIN_MAX_BYTES:
+                        raise ValueError("image builtin inventory size bound exceeded")
+                    if owned and metadata.st_mode & 0o022:
+                        raise ValueError("image builtin copy file is not private")
+                    files[image_path] = file_identity(path, BUILTIN_MAX_FILE, owned, deadline)
+                else:
+                    raise ValueError("image builtin tree contains a link or unsupported member")
+    return dict(sorted(files.items()))
+
+
+def image_builtin_identity(value: dict) -> dict:
+    if type(value) is not dict or set(value) != {"image_id", "root", "manifest", "files", "files_root"} \
+            or value["image_id"] != IMAGE_ID or value["root"] != str(IMAGE_BUILTIN_ROOT) \
+            or not isinstance(value["files_root"], Path):
+        raise ValueError("image builtin seal identity differs")
+    manifest, files = value["manifest"], value["files"]
+    if type(manifest) is not dict or set(manifest) != {"bytes", "sha256"} \
+            or type(manifest["bytes"]) is not int or not 0 < manifest["bytes"] <= BUILTIN_MAX_MANIFEST \
+            or not re.fullmatch(r"[0-9a-f]{64}", str(manifest["sha256"])) \
+            or type(files) is not dict or not 0 < len(files) <= BUILTIN_MAX_ENTRIES \
+            or not value["files_root"].is_absolute() or ".." in value["files_root"].parts:
+        raise ValueError("image builtin seal manifest/file set differs")
+    total = 0
+    for path, identity in files.items():
+        builtin_relative(path)
+        if type(identity) is not dict or set(identity) != {"bytes", "sha256"} \
+                or type(identity["bytes"]) is not int or not 0 <= identity["bytes"] <= BUILTIN_MAX_FILE \
+                or not re.fullmatch(r"[0-9a-f]{64}", str(identity["sha256"])):
+            raise ValueError("image builtin seal file identity differs")
+        total += identity["bytes"]
+    if total > BUILTIN_MAX_BYTES:
+        raise ValueError("image builtin seal byte bound exceeded")
+    return {key: value[key] for key in ("image_id", "root", "manifest", "files")}
+
+
+def image_builtin_inputs(manifest: Path, files_root: Path, *, owned: bool, deadline=None) -> dict:
+    if deadline is not None and time.monotonic() >= deadline:
+        raise ValueError("image builtin verification timeout")
+    files, identity = read_builtin_manifest(manifest, deadline=deadline)
+    if builtin_files(files_root, owned=owned, deadline=deadline) != files:
+        raise ValueError("image builtin manifest differs from the complete retained or image tree")
+    return {
+        "image_id": IMAGE_ID, "root": str(IMAGE_BUILTIN_ROOT),
+        "manifest": identity, "files": files, "files_root": files_root,
+    }
+
+
+def load_image_builtins(*, deadline=None) -> dict:
+    return image_builtin_inputs(HERE / IMAGE_BUILTIN_MANIFEST, IMAGE_BUILTIN_ROOT,
+                                owned=False, deadline=deadline)
 
 
 def build_environment() -> dict[str, str]:
@@ -766,7 +892,7 @@ def execute_task(output: Path = Path("/output"), profile: str = CONTROL) -> tupl
     if profile == COMPILE_ONLY_PROFILE:
         result.update(thread_start_linkage="UNPROVEN", full_action_binding=False)
     code = 1
-    helper = evidence = catalog = None
+    helper = evidence = catalog = image_builtins = None
 
     def check_deadline():
         if deadline is not None and time.monotonic() >= deadline:
@@ -786,6 +912,10 @@ def execute_task(output: Path = Path("/output"), profile: str = CONTROL) -> tupl
         if profile == COMPILE_ONLY_PROFILE:
             helper, evidence, catalog, result["compile_support"] = compile_support()
             fixed_compile_identities(helper, catalog)
+            result["failure_stage"] = "image-builtin-verification"
+            image_builtins = load_image_builtins(deadline=deadline)
+            result["image_builtins"] = image_builtin_identity(image_builtins)
+            result["failure_stage"] = "preflight"
         if deadline is not None:
             require_dependencies(ROOTS, deadline=deadline)
             result["tools"] = tool_identities(ROOTS, deadline=deadline)
@@ -832,11 +962,14 @@ def execute_task(output: Path = Path("/output"), profile: str = CONTROL) -> tupl
                 result["failure_stage"] = "selected-compile-evidence"
                 result["compile_evidence"] = evidence.collect_selected_evidence(
                     ROOTS, output, before, after, deadline=deadline,
-                    initial_free=initial_free, task_api=evidence_api(), catalog=catalog)
+                    initial_free=initial_free, task_api=evidence_api(), catalog=catalog,
+                    image_builtins=image_builtins)
                 check_deadline()
                 proof = evidence.validate_selected_evidence(
                     output, ROOTS, result["compile_evidence"], before, after,
-                    task_api=evidence_api(), catalog=catalog)
+                    task_api=evidence_api(), catalog=catalog, image_builtins=image_builtins)
+                if image_builtin_identity(load_image_builtins(deadline=deadline)) != result["image_builtins"]:
+                    raise ValueError("actual image builtin seal changed during selected evidence")
                 check_disk_budget(output, initial_free)
                 check_deadline()
         classification = classify(before, after, actions, result["ubt_exit"],

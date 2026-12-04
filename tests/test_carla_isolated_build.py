@@ -12,6 +12,7 @@ import shutil
 import stat
 import subprocess
 import sys
+import tarfile
 import tempfile
 from types import SimpleNamespace
 import unittest
@@ -35,6 +36,25 @@ FREE_SPACE = SimpleNamespace(free=1024 * task.GIB)
 def put(path, data=b"fixture"):
     path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     path.write_bytes(data)
+
+
+BUILTIN_FIXTURE_FILES = {"stddef.h": b"fixture stddef\n", "nested/stdint.h": b"fixture stdint\n"}
+
+
+def builtin_tar(members=None):
+    stream = io.BytesIO()
+    if members is None:
+        members = [("include", tarfile.DIRTYPE, b"", "")]
+        members += [("include/nested", tarfile.DIRTYPE, b"", "")]
+        members += [("include/" + name, tarfile.REGTYPE, data, "")
+                    for name, data in BUILTIN_FIXTURE_FILES.items()]
+    with tarfile.open(fileobj=stream, mode="w", format=tarfile.USTAR_FORMAT) as archive:
+        for name, kind, data, link in members:
+            member = tarfile.TarInfo(name)
+            member.type, member.linkname = kind, link
+            member.size = len(data)
+            archive.addfile(member, io.BytesIO(data))
+    return stream.getvalue()
 
 
 def elf(payload=b"old"):
@@ -198,6 +218,12 @@ class Fixture:
         def build(out, **kwargs):
             self.build_options = kwargs
             return self.build(out, mode)
+        builtin_loader = mock.patch.object(
+            task, "load_image_builtins",
+            side_effect=lambda **kwargs: task.image_builtin_inputs(
+                output.parent / "input" / task.IMAGE_BUILTIN_MANIFEST, self.image_root,
+                owned=False, **kwargs),
+        ) if profile == task.COMPILE_ONLY_PROFILE else nullcontext()
         with mock.patch.object(task, "ROOTS", self.roots), \
                 mock.patch.object(task, "fixed_command", return_value=command), \
                 mock.patch.object(task, "tool_identities", return_value=fake_tools()), \
@@ -207,6 +233,7 @@ class Fixture:
                 }), \
                 mock.patch.object(task, "run_build", side_effect=build), \
                 mock.patch.object(task, "HERE", output.parent / "input"), \
+                builtin_loader, \
                 mock.patch.object(task.resource, "setrlimit"), \
                 mock.patch.object(task.resource, "getrlimit", return_value=(task.process_fsize(profile),) * 2), \
                 mock.patch.object(task.shutil, "disk_usage", return_value=FREE_SPACE):
@@ -215,11 +242,12 @@ class Fixture:
 
 class FakeDocker:
     def __init__(self, fixture, attempt, mode="compile", mutate=None, timeout=False,
-                 cleanup_failure=False, result_mutation=None, original_drift=False):
+                 cleanup_failure=False, result_mutation=None, original_drift=False, builtin_archive=None):
         self.fixture, self.attempt, self.mode = fixture, attempt, mode
         self.mutate, self.timeout = mutate, timeout
         self.cleanup_failure, self.result_mutation = cleanup_failure, result_mutation
         self.original_drift = original_drift
+        self.builtin_archive = builtin_archive
         self.identifier = "b" * 64
         self.name = ""
         self.started = self.running = self.removed = False
@@ -289,8 +317,23 @@ class FakeDocker:
             self.mutate(value, self)
         return value
 
-    def start_attached(self, identifier, stdout, stderr, watcher=None):
+    def copy_image_builtins(self, identifier, consume, *, deadline, watcher, stderr, state):
+        self.calls.append("copy-builtins")
+        self.copy_deadline = deadline
+        if self.started or self.running:
+            raise AssertionError("builtin extraction must precede container start")
+        data = self.builtin_archive if self.builtin_archive is not None else builtin_tar()
+        state.update(
+            command=["container", "cp", f"{identifier}:{task.IMAGE_BUILTIN_ROOT}", "-"],
+            stream_bytes=len(data), stderr_bytes=0, raw_returncode=0)
+        watcher.sample(force=True)
+        value = consume(io.BytesIO(data))
+        watcher.sample(force=True)
+        return value
+
+    def start_attached(self, identifier, stdout, stderr, watcher=None, *, deadline=None):
         self.calls.append("start")
+        self.host_deadline = deadline
         self.started = True
         self.running = True
         if self.timeout:
@@ -358,10 +401,11 @@ COMPILE_MACROS = dict.fromkeys((
 # These explicit fixture APIs test E2 integration, never UE compilation or E3 proof logic.
 FAKE_EVIDENCE_SOURCE = b'''
 import json
+from pathlib import Path
 import time
 
 def collect_selected_evidence(roots, output, before, after, *,
-                              deadline, initial_free, task_api, catalog):
+                              deadline, initial_free, task_api, catalog, image_builtins=None):
     if time.monotonic() >= deadline:
         raise ValueError("BUILD_TIMEOUT: fixture shared deadline")
     selected = output / "selected"
@@ -378,6 +422,8 @@ def collect_selected_evidence(roots, output, before, after, *,
         "macro_scan": catalog["macros"].copy(),
         "files": {"selected/replay.o": task_api.file_identity(selected / "replay.o")},
         "fixture_deadline": deadline,
+        "image_builtins": {key: image_builtins[key]
+                           for key in ("image_id", "root", "manifest", "files")},
     }
     if catalog["fixture_mode"] == "macro0":
         proof["macro_scan"]["CARLA_UE_COMPILE_ONLY_20261205"] = "0"
@@ -386,7 +432,7 @@ def collect_selected_evidence(roots, output, before, after, *,
             **task_api.file_identity(selected / "compile-evidence.json")}
 
 def validate_selected_evidence(output, roots, descriptor, before, after, *,
-                               task_api, catalog):
+                               task_api, catalog, image_builtins=None):
     if type(descriptor) is not dict or set(descriptor) != {"path", "bytes", "sha256"} \\
             or descriptor["path"] != "selected/compile-evidence.json":
         raise ValueError("fixture selected descriptor differs")
@@ -399,6 +445,8 @@ def validate_selected_evidence(output, roots, descriptor, before, after, *,
         "status": "SELECTED_COMPILE_PASS_PARTIAL", "source_to_binary": "UNKNOWN",
         "full_action_binding": False, "thread_start_linkage": "UNPROVEN",
         "tus": catalog["tus"], "actions": [{"exit": 0}], "macro_scan": catalog["macros"],
+        "image_builtins": {key: image_builtins[key]
+                           for key in ("image_id", "root", "manifest", "files")},
     }
     if any(type(value.get(key)) is not type(wanted) or value.get(key) != wanted
            for key, wanted in expected.items()):
@@ -408,6 +456,10 @@ def validate_selected_evidence(output, roots, descriptor, before, after, *,
     for relative, identity in value["files"].items():
         if task_api.file_identity(output / relative) != identity:
             raise ValueError("fixture selected replay output changed")
+    for path, identity in image_builtins["files"].items():
+        relative = Path(path).relative_to(image_builtins["root"])
+        if task_api.file_identity(image_builtins["files_root"] / relative, owned=False) != identity:
+            raise ValueError("fixture builtin dependency changed")
     return value
 '''
 
@@ -415,6 +467,9 @@ def validate_selected_evidence(output, roots, descriptor, before, after, *,
 class CompileFixture(Fixture):
     def __init__(self, base, proof_mode="valid", cached_binary=False):
         super().__init__(base)
+        self.image_root = base / "fixture-image-builtins"
+        for relative, data in BUILTIN_FIXTURE_FILES.items():
+            put(self.image_root / relative, data)
         original_rows = [
             json.loads(line) for line in (self.run / "snapshot-manifest.jsonl").read_bytes().splitlines()
         ]
@@ -1992,6 +2047,11 @@ class CompileOnlyRunnerTests(unittest.TestCase):
         self.assertEqual(value["limits"]["memory"], 32 * task.GIB)
         self.assertEqual(value["limits"]["memory_swap"], 32 * task.GIB)
         self.assertEqual(value["limits"]["wall_seconds"], 4 * 60 * 60)
+        self.assertEqual(value["image_builtin_policy"], launcher.builtin_policy())
+        self.assertEqual(value["image_builtin_policy"]["stream_bytes"], 160 * 1024**2)
+        self.assertEqual(value["image_builtin_policy"]["metadata_bytes"], 16 * 1024**2)
+        self.assertEqual(value["image_builtin_policy"]["pax_bytes_each"], 64 * 1024)
+        self.assertNotIn("image_builtin_policy", launcher.plan(missing))
         self.assertFalse(missing.exists())
 
     def test_profile_preparation_pairing_never_infers_or_downgrades(self):
@@ -2073,7 +2133,8 @@ class CompileOnlyRunnerTests(unittest.TestCase):
             self.assertEqual(seals["sources"], seals["copies"])
             self.assertEqual(seals["copies"], result["task_result"]["compile_support"])
             self.assertEqual({path.name for path in input_dir.iterdir()},
-                             expected_names | {"isolated_build_task.py"})
+                             expected_names | {"isolated_build_task.py", task.IMAGE_BUILTIN_COPY,
+                                               task.IMAGE_BUILTIN_MANIFEST})
             for name in expected_names:
                 self.assertEqual(task.file_identity(input_dir / name), seals["copies"][name])
             mounts = launcher.mount_table(self.fixture.run, Path(result["attempt_dir"]))
@@ -2357,6 +2418,13 @@ class CompileOnlyRunnerTests(unittest.TestCase):
                 clock[0] += task.MAX_SECONDS + 1
             with mock.patch.object(task.time, "monotonic", side_effect=lambda: clock[0]), \
                     mock.patch.object(task, "compile_support", return_value=(None, None, None, {})), \
+                    mock.patch.object(task, "load_image_builtins", return_value={
+                        "image_id": task.IMAGE_ID, "root": str(task.IMAGE_BUILTIN_ROOT),
+                        "manifest": {"bytes": 1, "sha256": "a" * 64},
+                        "files": {str(task.IMAGE_BUILTIN_ROOT / "stddef.h"):
+                                  task.file_identity(fixture.image_root / "stddef.h")},
+                        "files_root": fixture.image_root,
+                    }), \
                     mock.patch.object(task, "fixed_compile_identities"), \
                     mock.patch.object(task, "require_dependencies", side_effect=dependencies), \
                     mock.patch.object(task, "tool_identities", return_value={}), \
@@ -2404,6 +2472,607 @@ class CompileOnlyRunnerTests(unittest.TestCase):
             self.assertNotIn("compile_evidence", built)
             self.assertTrue(result["original_sources_preserved"])
             self.assertTrue(result["cleaned"])
+
+    def test_builtin_input_is_independent_fixed_and_sealed_before_start(self):
+        with self.compile_case() as fixture:
+            result = self.run_compile(mode="noop")
+            self.assertEqual(result["status"], "COMPILE_ONLY_PASS_PARTIAL", result["errors"])
+            input_dir = Path(result["attempt_dir"]) / "input"
+            self.assertLess(self.docker.calls.index("copy-builtins"), self.docker.calls.index("start"))
+            self.assertEqual(result["image_builtin_extraction"]["command"], [
+                "container", "cp", f"{self.docker.identifier}:{task.IMAGE_BUILTIN_ROOT}", "-",
+            ])
+            self.assertEqual(result["image_builtin_extraction"]["raw_returncode"], 0)
+            self.assertEqual(result["image_builtin_seals"], result["task_result"]["image_builtins"])
+            self.assertEqual(result["image_builtin_seals"]["image_id"], launcher.IMAGE_ID)
+            self.assertNotIn("files_root", result["image_builtin_seals"])
+            rows = [json.loads(line) for line in (input_dir / task.IMAGE_BUILTIN_MANIFEST).read_bytes().splitlines()]
+            self.assertEqual([row["path"] for row in rows], sorted(row["path"] for row in rows))
+            self.assertTrue(all(set(row) == {"path", "bytes", "sha256"} for row in rows))
+            for relative, data in BUILTIN_FIXTURE_FILES.items():
+                copied = input_dir / task.IMAGE_BUILTIN_COPY / relative
+                self.assertEqual(copied.read_bytes(), data)
+                self.assertNotEqual(copied.stat().st_ino, (fixture.image_root / relative).stat().st_ino)
+            self.assertFalse((input_dir / task.IMAGE_BUILTIN_COPY / "include").exists())
+            self.assertFalse(any("/task/image-builtins" in value for value in result["command"]))
+            launcher.validate_disk_monitor(result["image_builtin_disk_monitor"], fixture.run,
+                                           launcher.BindPins.identity(fixture.run.stat()))
+
+    def test_builtin_manifest_and_copy_drift_cannot_be_resealed_by_task(self):
+        for mode in ("manifest", "file", "reseal", "image-id", "root", "reported-local-path", "numeric-type"):
+            with self.subTest(mode=mode), self.compile_case():
+                def mutate(value, docker):
+                    input_dir = docker.attempt / "input"
+                    manifest = input_dir / task.IMAGE_BUILTIN_MANIFEST
+                    if mode in ("manifest", "reseal"):
+                        if mode == "manifest":
+                            put(manifest, manifest.read_bytes() + b"\n")
+                        else:
+                            header = input_dir / task.IMAGE_BUILTIN_COPY / "stddef.h"
+                            put(header, b"forged image header")
+                            rows = [json.loads(line) for line in manifest.read_bytes().splitlines()]
+                            for row in rows:
+                                if row["path"].endswith("/stddef.h"):
+                                    row.update(task.file_identity(header))
+                            put(manifest, b"".join((json.dumps(row, sort_keys=True) + "\n").encode() for row in rows))
+                            value["image_builtins"] = task.image_builtin_identity(task.image_builtin_inputs(
+                                manifest, input_dir / task.IMAGE_BUILTIN_COPY, owned=True))
+                    elif mode == "file":
+                        put(input_dir / task.IMAGE_BUILTIN_COPY / "stddef.h", b"modified retained header")
+                    elif mode == "image-id":
+                        value["image_builtins"]["image_id"] = "sha256:" + "0" * 64
+                    elif mode == "root":
+                        value["image_builtins"]["root"] = "/usr/include"
+                    elif mode == "numeric-type":
+                        identity = next(iter(value["image_builtins"]["files"].values()))
+                        identity["bytes"] = float(identity["bytes"])
+                    else:
+                        value["image_builtins"]["files_root"] = "/usr/lib/llvm-18/lib/clang/18/include"
+                result = self.run_compile(mode="noop", result_mutation=mutate)
+                self.assertEqual(result["status"], "ISOLATED_BUILD_FAILED")
+                self.assertTrue(result["cleaned"])
+                self.assertTrue(result["original_sources_preserved"])
+
+    def test_actual_image_headers_must_match_the_complete_host_manifest(self):
+        for mode in ("changed", "missing", "extra", "link"):
+            with self.subTest(mode=mode), self.compile_case() as fixture:
+                def mutate(value, docker):
+                    if docker.calls.count("inspect") == 2:
+                        path = fixture.image_root / "stddef.h"
+                        if mode == "changed":
+                            put(path, b"changed image header")
+                        elif mode == "missing":
+                            path.unlink()
+                        elif mode == "extra":
+                            put(fixture.image_root / "extra.h", b"not in the extracted image seal")
+                        else:
+                            path.unlink()
+                            path.symlink_to(fixture.image_root / "nested/stdint.h")
+                result = self.run_compile(mode="noop", mutate=mutate)
+                self.assertEqual(result["status"], "ISOLATED_BUILD_FAILED")
+                raw = json.loads((Path(result["attempt_dir"]) / "output/task-result.json").read_bytes())
+                self.assertEqual(raw["failure_stage"], "image-builtin-verification")
+                self.assertEqual(raw["status"], "BUILD_TASK_FAILED")
+                self.assertIsNone(raw["ubt_exit"])
+                self.assertTrue(result["original_sources_preserved"])
+
+    def test_builtin_copy_mutation_at_final_inspect_stops_before_start(self):
+        for mode in ("manifest", "file", "extra"):
+            with self.subTest(mode=mode), self.compile_case():
+                def mutate(value, docker):
+                    if docker.calls.count("inspect") == 2:
+                        input_dir = docker.attempt / "input"
+                        path = input_dir / task.IMAGE_BUILTIN_MANIFEST if mode == "manifest" \
+                            else input_dir / task.IMAGE_BUILTIN_COPY / ("extra.h" if mode == "extra" else "stddef.h")
+                        put(path, b"changed sealed input")
+                result = self.run_compile(mode="noop", mutate=mutate)
+                self.assertEqual(result["status"], "ISOLATED_BUILD_FAILED")
+                self.assertFalse(result["container_started"])
+                self.assertTrue(result["cleaned"])
+
+    def test_host_builtin_validation_never_reads_actual_image_or_host_usr(self):
+        with self.compile_case() as fixture:
+            original_hash = task.file_identity
+            guard = None
+            def mutate(value, docker):
+                nonlocal guard
+                def file_identity(path, *args, **kwargs):
+                    if path.is_relative_to(fixture.image_root) or path.is_relative_to("/usr"):
+                        raise AssertionError("host read an unsealed actual-image/host path")
+                    return original_hash(path, *args, **kwargs)
+                guard = mock.patch.object(task, "file_identity", side_effect=file_identity)
+                guard.start()
+            try:
+                result = self.run_compile(mode="noop", result_mutation=mutate)
+                self.assertEqual(result["status"], "COMPILE_ONLY_PASS_PARTIAL", result["errors"])
+            finally:
+                if guard is not None:
+                    guard.stop()
+
+    def test_extraction_and_attached_monitor_share_growth_baseline(self):
+        with self.compile_case():
+            free = [FREE_SPACE.free]
+            original_copy = FakeDocker.copy_image_builtins
+            def copy(docker, *args, **kwargs):
+                value = original_copy(docker, *args, **kwargs)
+                free[0] -= task.GIB
+                return value
+            with mock.patch.object(launcher, "available_bytes", side_effect=lambda fd: free[0]), \
+                    mock.patch.object(FakeDocker, "copy_image_builtins", copy):
+                result = self.run_compile(mode="noop")
+            self.assertEqual(result["status"], "COMPILE_ONLY_PASS_PARTIAL", result["errors"])
+            self.assertEqual(result["image_builtin_disk_monitor"]["baseline_free_bytes"],
+                             result["host_disk_monitor"]["baseline_free_bytes"])
+            self.assertGreaterEqual(result["host_disk_monitor"]["max_free_loss_bytes"], task.GIB)
+
+    def test_copy_deadline_is_capped_and_consumes_the_total_host_budget(self):
+        with self.compile_case():
+            clock = [100.0]
+            original_copy = FakeDocker.copy_image_builtins
+            def copy(docker, *args, **kwargs):
+                for _ in range(20):
+                    clock[0] += 1
+                    kwargs["watcher"].sample(force=True)
+                return original_copy(docker, *args, **kwargs)
+            with mock.patch.object(task.time, "monotonic", side_effect=lambda: clock[0]), \
+                    mock.patch.object(FakeDocker, "copy_image_builtins", copy):
+                result = self.run_compile(mode="noop")
+            self.assertEqual(result["status"], "COMPILE_ONLY_PASS_PARTIAL", result["errors"])
+            self.assertEqual(self.docker.copy_deadline, 220.0)
+            self.assertEqual(self.docker.host_deadline, 100.0 + task.MAX_SECONDS)
+            proof = json.loads((Path(result["attempt_dir"]) / "output/selected/compile-evidence.json").read_bytes())
+            self.assertEqual(proof["fixture_deadline"] - self.docker.host_deadline, 20.0)
+
+    def test_committed_e1_catalog_matches_e2_fixed_input_contract(self):
+        helper, _ = task.load_fixed_module(
+            ROOT / "scripts/carla/ue_compile_profile.py", "e2_real_profile_dependency_fixture")
+        catalog = helper.load_catalog(ROOT / "config/carla" / task.COMPILE_CATALOG)
+        identities = task.fixed_compile_identities(helper, catalog)
+        self.assertEqual(len(identities), 28)
+        self.assertEqual(set(identities), set(COMPILE_OVERLAY) | set(COMPILE_VULKAN))
+        self.assertEqual(helper.PROFILE, task.COMPILE_ONLY_PROFILE)
+
+    def test_builtin_extraction_requires_pinned_never_started_container(self):
+        for field in ("image", "running", "started"):
+            with self.subTest(field=field), self.compile_case():
+                def mutate(value, docker):
+                    if docker.calls.count("inspect") == 1:
+                        if field == "image":
+                            value["Image"] = "sha256:" + "0" * 64
+                        elif field == "running":
+                            value["State"]["Running"] = True
+                        else:
+                            value["State"]["StartedAt"] = "2026-12-05T00:00:00Z"
+                result = self.run_compile(mode="noop", mutate=mutate)
+                self.assertEqual(result["status"], "ISOLATED_BUILD_FAILED")
+                self.assertNotIn("copy-builtins", self.docker.calls)
+                self.assertFalse(result["container_started"])
+
+    def test_invalid_builtin_tar_preserves_source_seals_and_cleans_unstarted_container(self):
+        with self.compile_case() as fixture:
+            expected = launcher.seal_preparation(fixture.run, fixture.receipt, task.COMPILE_ONLY_PROFILE)
+            archive = builtin_tar([
+                ("include", tarfile.DIRTYPE, b"", ""),
+                ("include/../escape.h", tarfile.REGTYPE, b"unsafe", ""),
+            ])
+            result = self.run_compile(mode="noop", builtin_archive=archive)
+            self.assertEqual(result["status"], "ISOLATED_BUILD_FAILED")
+            self.assertEqual(result["failure_stage"], "image-builtin-extraction")
+            self.assertFalse(result["container_started"])
+            self.assertTrue(result["cleaned"])
+            self.assertEqual(launcher.seal_preparation(fixture.run, fixture.receipt, task.COMPILE_ONLY_PROFILE),
+                             expected)
+            self.assertFalse((Path(result["attempt_dir"]) / "input/escape.h").exists())
+            self.assertTrue((Path(result["attempt_dir"]) / "image-builtins.stderr").exists())
+
+
+class ImageBuiltinTarTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.base, self.scenario = Path(self.tmp.name), 0
+
+    @contextmanager
+    def extraction_case(self):
+        self.scenario += 1
+        attempt = self.base / ("attempt-" + str(self.scenario))
+        attempt.mkdir(mode=0o700)
+        with launcher.BindPins([attempt]) as pins:
+            artifacts = launcher.AttemptDirectory(attempt, pins)
+            artifacts.mkdir("input")
+            yield artifacts, SimpleNamespace(sample=mock.Mock())
+
+    def extract(self, archive, artifacts, watcher, **kwargs):
+        return launcher.extract_builtin_tar(
+            io.BytesIO(archive), artifacts, watcher=watcher,
+            deadline=kwargs.pop("deadline", task.time.monotonic() + 120), **kwargs)
+
+    @staticmethod
+    def header(name, *, size=0, kind=tarfile.REGTYPE):
+        value = tarfile.TarInfo(name)
+        value.size, value.type = size, kind
+        return value.tobuf(format=tarfile.USTAR_FORMAT)
+
+    @staticmethod
+    def pax_record(key, value):
+        body = (key + "=" + value + "\n").encode()
+        length = len(body) + 2
+        while len(str(length)) + 1 + len(body) != length:
+            length = len(str(length)) + 1 + len(body)
+        return str(length).encode() + b" " + body
+
+    def test_plain_tar_has_exact_prefix_mapping_sorted_manifest_and_no_overwrite(self):
+        with self.extraction_case() as (artifacts, watcher):
+            value = self.extract(builtin_tar(), artifacts, watcher)
+            self.assertEqual(value["image_id"], launcher.IMAGE_ID)
+            self.assertEqual(value["root"], str(task.IMAGE_BUILTIN_ROOT))
+            self.assertEqual(set(value), {"image_id", "root", "manifest", "files", "files_root"})
+            for relative, data in BUILTIN_FIXTURE_FILES.items():
+                self.assertEqual((value["files_root"] / relative).read_bytes(), data)
+            self.assertFalse((value["files_root"] / "include").exists())
+            with self.assertRaises(FileExistsError):
+                self.extract(builtin_tar(), artifacts, watcher)
+
+    def test_restricted_per_member_pax_is_parsed_without_hidden_extensions(self):
+        pax = b"".join(self.pax_record(key, value) for key, value in (
+            ("path", "include/actual.h"), ("mtime", "123.123456789"), ("atime", "-1"),
+            ("ctime", "1"), ("uid", "0"), ("gid", "1000"), ("uname", "root"), ("gname", "build"),
+        ))
+        archive = builtin_tar([
+            ("include", tarfile.DIRTYPE, b"", ""),
+            ("PaxHeaders/header", tarfile.XHDTYPE, pax, ""),
+            ("include/placeholder.h", tarfile.REGTYPE, b"actual data", ""),
+        ])
+        with self.extraction_case() as (artifacts, watcher):
+            state = {}
+            value = self.extract(archive, artifacts, watcher, state=state)
+            self.assertEqual((value["files_root"] / "actual.h").read_bytes(), b"actual data")
+            self.assertFalse((value["files_root"] / "placeholder.h").exists())
+            self.assertEqual(state["physical_headers"], 3)
+            self.assertEqual(state["logical_entries"], 2)
+            self.assertEqual(state["payload_bytes"], len(b"actual data"))
+
+    def test_paths_links_special_sparse_and_unknown_formats_are_rejected(self):
+        root = ("include", tarfile.DIRTYPE, b"", "")
+        cases = [
+            [("/include/x.h", tarfile.REGTYPE, b"x", "")],
+            [("other", tarfile.DIRTYPE, b"", "")],
+            [("include", tarfile.REGTYPE, b"x", "")],
+            [root, ("include/../x.h", tarfile.REGTYPE, b"x", "")],
+            [root, ("include//x.h", tarfile.REGTYPE, b"x", "")],
+            [root, ("include/./x.h", tarfile.REGTYPE, b"x", "")],
+            [root, ("include/x\\y.h", tarfile.REGTYPE, b"x", "")],
+            [root, root],
+            [root, ("include/x.h", tarfile.REGTYPE, b"x", ""),
+             ("include/x.h", tarfile.REGTYPE, b"y", "")],
+            [root, ("include/sub", tarfile.DIRTYPE, b"x", "")],
+            [root, ("include/missing/x.h", tarfile.REGTYPE, b"x", "")],
+        ]
+        cases += [[root, ("include/x.h", kind, b"", "outside" if kind in (
+            tarfile.SYMTYPE, tarfile.LNKTYPE) else "")] for kind in (
+                tarfile.SYMTYPE, tarfile.LNKTYPE, tarfile.CHRTYPE, tarfile.BLKTYPE,
+                tarfile.FIFOTYPE, tarfile.GNUTYPE_SPARSE, tarfile.GNUTYPE_LONGNAME,
+                tarfile.GNUTYPE_LONGLINK, tarfile.XGLTYPE,
+            )]
+        for members in cases:
+            with self.subTest(members=members), self.extraction_case() as (artifacts, watcher), \
+                    self.assertRaises((OSError, ValueError)):
+                self.extract(builtin_tar(members), artifacts, watcher)
+
+    def test_pax_unknown_duplicate_numeric_and_escape_fields_are_rejected(self):
+        cases = [(key, value) for key, value in (
+            ("path", "../escape"), ("path", "/include/x"), ("path", "include/../x"),
+            ("path", "include//x"), ("path", "include/./x"), ("path", "elsewhere/x"),
+            ("path", "include/x\\y"), ("path", "include/" + "x" * 4096),
+            ("size", "1000000"), ("linkpath", "elsewhere"), ("GNU.sparse.size", "1"),
+            ("SCHILY.xattr.user.key", "value"), ("uid", "1.0"), ("gid", "-1"),
+            ("mtime", "nan"), ("atime", "1e100"), ("ctime", "1." + "1" * 10),
+            ("uname", "x" * 257), ("gname", "bad\0name"),
+        )]
+        payloads = [self.pax_record(key, value) for key, value in cases]
+        payloads += [
+            self.pax_record("path", "include/a") + self.pax_record("path", "include/b"),
+            b"999999999999999999999999 path=include/a\n", b"12 path=include/a\n",
+        ]
+        for data in payloads:
+            with self.subTest(data=data[:80]), self.extraction_case() as (artifacts, watcher), \
+                    self.assertRaises(ValueError):
+                self.extract(builtin_tar([
+                    ("include", tarfile.DIRTYPE, b"", ""),
+                    ("PaxHeader", tarfile.XHDTYPE, data, ""),
+                    ("include/x.h", tarfile.REGTYPE, b"x", ""),
+                ]), artifacts, watcher)
+
+    def test_declared_payload_and_extension_bounds_are_checked_before_reading(self):
+        for kind, size, expected in (
+            (tarfile.REGTYPE, task.BUILTIN_MAX_FILE + 1, "size"),
+            (tarfile.XHDTYPE, launcher.BUILTIN_MAX_PAX + 1, "metadata size"),
+        ):
+            archive = self.header("include", kind=tarfile.DIRTYPE) \
+                + self.header("include/x.h", size=size, kind=kind)
+            with self.subTest(kind=kind), self.extraction_case() as (artifacts, watcher), \
+                    self.assertRaisesRegex(ValueError, expected):
+                self.extract(archive, artifacts, watcher)
+
+    def test_total_count_manifest_stream_and_metadata_bounds(self):
+        small = builtin_tar([
+            ("include", tarfile.DIRTYPE, b"", ""),
+            ("include/a.h", tarfile.REGTYPE, b"abc", ""),
+            ("include/b.h", tarfile.REGTYPE, b"def", ""),
+        ])
+        for owner, name, limit, expected in (
+            (task, "BUILTIN_MAX_BYTES", 5, "total file bytes"),
+            (task, "BUILTIN_MAX_ENTRIES", 2, "header bound"),
+            (task, "BUILTIN_MAX_MANIFEST", 32, "manifest byte bound"),
+            (launcher, "BUILTIN_MAX_STREAM", 1024, "stream byte bound"),
+            (launcher, "BUILTIN_MAX_METADATA", 1024, "metadata/padding"),
+        ):
+            with self.subTest(name=name), self.extraction_case() as (artifacts, watcher), \
+                    mock.patch.object(owner, name, limit), self.assertRaisesRegex(ValueError, expected):
+                self.extract(small, artifacts, watcher)
+
+    def test_end_blocks_padding_tail_checksum_and_physical_header_validation(self):
+        plain = builtin_tar()
+        corrupt = bytearray(plain)
+        corrupt[0] ^= 1
+        bad_padding = self.header("include", kind=tarfile.DIRTYPE) \
+            + self.header("include/x.h", size=1) + b"xY" + bytes(510) + bytes(1024)
+        bad_magic = bytearray(plain)
+        bad_magic[257:265] = b"ustar  \0"
+        for data in (plain[:700], plain[:512], bytes(corrupt), bad_padding,
+                     plain + b"x", bytes(bad_magic)):
+            with self.subTest(length=len(data)), self.extraction_case() as (artifacts, watcher), \
+                    self.assertRaises(ValueError):
+                self.extract(data, artifacts, watcher)
+        with self.extraction_case() as (artifacts, watcher), \
+                mock.patch.object(launcher, "BUILTIN_MAX_METADATA", 16384), \
+                self.assertRaisesRegex(ValueError, "trailing metadata"):
+            self.extract(plain + bytes(16384), artifacts, watcher)
+
+    def test_pax_sequence_and_aggregate_metadata_are_bounded(self):
+        pax = self.pax_record("path", "include/a.h")
+        for members in (
+            [("include", tarfile.DIRTYPE, b"", ""), ("Pax", tarfile.XHDTYPE, pax, "")],
+            [("include", tarfile.DIRTYPE, b"", ""), ("Pax", tarfile.XHDTYPE, pax, ""),
+             ("Pax", tarfile.XHDTYPE, pax, ""), ("include/a.h", tarfile.REGTYPE, b"x", "")],
+        ):
+            with self.extraction_case() as (artifacts, watcher), self.assertRaises(ValueError):
+                self.extract(builtin_tar(members), artifacts, watcher)
+        archive = self.header("include", kind=tarfile.DIRTYPE) \
+            + self.header("Pax", kind=tarfile.XHDTYPE, size=2000)
+        with self.extraction_case() as (artifacts, watcher), \
+                mock.patch.object(launcher, "BUILTIN_MAX_METADATA", 2048), \
+                self.assertRaisesRegex(ValueError, "metadata/padding"):
+            self.extract(archive, artifacts, watcher)
+
+    def test_expired_deadline_and_member_processing_timeout_leave_no_manifest(self):
+        with self.extraction_case() as (artifacts, watcher), self.assertRaisesRegex(ValueError, "timeout"):
+            self.extract(builtin_tar(), artifacts, watcher, deadline=0)
+        with self.extraction_case() as (artifacts, watcher):
+            clock = [100.0]
+            stream = io.BytesIO(builtin_tar())
+            class SlowStream:
+                def read(self, size):
+                    clock[0] += 25
+                    return stream.read(size)
+            with mock.patch.object(task.time, "monotonic", side_effect=lambda: clock[0]), \
+                    self.assertRaisesRegex(ValueError, "timeout"):
+                launcher.extract_builtin_tar(SlowStream(), artifacts, watcher=watcher, deadline=220)
+            self.assertFalse((artifacts.path / "input" / task.IMAGE_BUILTIN_MANIFEST).exists())
+
+    def test_manifest_schema_complete_tree_and_file_identity_reject_mutation(self):
+        for mode in ("duplicate", "reverse", "field", "path", "bytes", "sha256", "extra", "link", "changed"):
+            with self.subTest(mode=mode), self.extraction_case() as (artifacts, watcher):
+                value = self.extract(builtin_tar(), artifacts, watcher)
+                manifest = artifacts.path / "input" / task.IMAGE_BUILTIN_MANIFEST
+                rows = [json.loads(line) for line in manifest.read_bytes().splitlines()]
+                if mode == "duplicate":
+                    rows.append(rows[-1])
+                elif mode == "reverse":
+                    rows.reverse()
+                elif mode == "field":
+                    rows[0]["source"] = "not allowed"
+                elif mode == "path":
+                    rows[0]["path"] = "/usr/include/x.h"
+                elif mode == "bytes":
+                    rows[0]["bytes"] = True
+                elif mode == "sha256":
+                    rows[0]["sha256"] = "wrong"
+                elif mode == "extra":
+                    put(value["files_root"] / "extra.h", b"extra")
+                elif mode == "link":
+                    (value["files_root"] / "link.h").symlink_to(value["files_root"] / "stddef.h")
+                else:
+                    put(value["files_root"] / "stddef.h", b"changed")
+                put(manifest, b"".join((json.dumps(row) + "\n").encode() for row in rows))
+                with self.assertRaises((OSError, ValueError)):
+                    task.image_builtin_inputs(manifest, value["files_root"], owned=True)
+
+    def test_fixed_copy_transport_uses_streams_and_preserves_real_python_child_exit(self):
+        actual_popen = subprocess.Popen
+        for mode in ("success", "exit", "timeout", "stdout-limit", "stderr-limit"):
+            with self.subTest(mode=mode), self.extraction_case() as (artifacts, watcher):
+                docker = object.__new__(launcher.DockerCLI)
+                docker.prefix, docker.client_fds = ["fixture-docker"], ()
+                data = builtin_tar()
+                program = (
+                    "import sys,time; sys.stderr.write('fixture copy stderr\\n'); sys.stderr.flush(); "
+                    + ("sys.stdout.buffer.write(" + repr(data[:512]) + "); sys.stdout.flush(); time.sleep(2)"
+                       if mode == "timeout" else
+                       "sys.stdout.buffer.write(" + repr(data) + "); sys.stdout.flush(); "
+                       + ("sys.stderr.write('x'*1000); sys.stderr.flush(); " if mode == "stderr-limit" else "")
+                       + ("sys.exit(7)" if mode == "exit" else "sys.exit(0)"))
+                )
+                commands, children = [], []
+                def popen(args, **kwargs):
+                    commands.append(args)
+                    process = actual_popen(
+                        [sys.executable, "-I", "-B", "-S", "-c", program], **kwargs)
+                    children.append(process)
+                    return process
+                state, stderr = {}, io.BytesIO()
+                deadline = task.time.monotonic() + (0.03 if mode == "timeout" else 5)
+                stream_bound = mock.patch.object(launcher, "BUILTIN_MAX_STREAM", 1024) \
+                    if mode == "stdout-limit" else nullcontext()
+                stderr_bound = mock.patch.object(task, "MAX_JSON", 128) \
+                    if mode == "stderr-limit" else nullcontext()
+                outcome = nullcontext() if mode == "success" else self.assertRaises(ValueError)
+                with mock.patch.object(launcher.subprocess, "Popen", side_effect=popen), \
+                        stream_bound, stderr_bound, outcome:
+                    docker.copy_image_builtins(
+                        "b" * 64, lambda stream: launcher.extract_builtin_tar(
+                            stream, artifacts, deadline=deadline, watcher=watcher),
+                        deadline=deadline, watcher=watcher, stderr=stderr, state=state)
+                self.assertEqual(commands[0], [
+                    "fixture-docker", "container", "cp",
+                    "b" * 64 + ":" + str(task.IMAGE_BUILTIN_ROOT), "-",
+                ])
+                self.assertIsNotNone(children[0].poll())
+                self.assertEqual(state["raw_returncode"], children[0].returncode)
+                if mode == "timeout":
+                    self.assertEqual(state["raw_returncode"], -9)
+                if mode == "exit":
+                    self.assertEqual(state["raw_returncode"], 7)
+                if mode == "success":
+                    self.assertIn(b"fixture copy stderr", stderr.getvalue())
+
+
+class RealCompileHelperIntegrationTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory(prefix="e2-real-helper-")
+        self.addCleanup(self.tmp.cleanup)
+        self.base = Path(self.tmp.name)
+
+    @contextmanager
+    def packet(self, base=None, archive=None):
+        base = base or self.base
+        with launcher.BindPins([base]) as pins:
+            artifacts = launcher.AttemptDirectory(base, pins)
+            artifacts.mkdir("input")
+            if not (base / "output").exists():
+                artifacts.mkdir("output")
+            for filename, source in launcher.compile_support_paths().items():
+                artifacts.write_new("input/" + filename, task.read_bytes(source))
+            artifacts.write_new("input/isolated_build_task.py",
+                                task.read_bytes(ROOT / "scripts/carla/isolated_build_task.py"))
+            image_builtins = launcher.extract_builtin_tar(
+                io.BytesIO(archive if archive is not None else builtin_tar()), artifacts,
+                deadline=task.time.monotonic() + 120, watcher=SimpleNamespace(sample=mock.Mock()))
+            yield artifacts, image_builtins
+
+    def test_real_host_and_copied_helpers_load_under_isolated_python_with_seal_handoff(self):
+        helper, evidence, catalog, sources = launcher.compile_support()
+        self.assertEqual(len(task.fixed_compile_identities(helper, catalog)), 28)
+        self.assertEqual(evidence.IMAGE_ID, launcher.IMAGE_ID)
+        with self.packet() as (artifacts, image_builtins):
+            input_dir = artifacts.path / "input"
+            for root in ("carla", "ue", "cmake_cache"):
+                (artifacts.path / root).mkdir(mode=0o700)
+            identities = {name: task.file_identity(input_dir / name) for name in sources}
+            self.assertEqual(identities, sources)
+            for path in input_dir.rglob("*"):
+                path.chmod(0o500 if path.is_dir() else 0o400)
+            input_dir.chmod(0o500)
+            program = (
+                "import importlib.util,json,sys; from pathlib import Path; "
+                "p=Path(sys.argv[1]); "
+                "s=importlib.util.spec_from_file_location('copied_real_task',p/'input/isolated_build_task.py'); "
+                "m=importlib.util.module_from_spec(s); s.loader.exec_module(m); "
+                "h,e,c,ids=m.compile_support(); "
+                "seal=m.image_builtin_inputs(p/'input/image-builtin-manifest.jsonl',"
+                "p/'input/image-builtins',owned=True); "
+                "roots={k:p/k for k in ('carla','ue','cmake_cache')}; "
+                "ctx=e.Context(roots,p/'output',{},{},m.evidence_api(),c,image_builtins=seal); "
+                "record=ctx.input(ctx.address(str(m.IMAGE_BUILTIN_ROOT/'stddef.h')),'include'); "
+                "assert ctx.files[record]['scope']=='image'; "
+                "assert ctx.portable_image()==m.image_builtin_identity(seal); "
+                "print(json.dumps({'profile':h.PROFILE,'files':sorted(ids),"
+                "'image':ctx.portable_image(),'schema':sorted(e.TOP_KEYS)}))"
+            )
+            with mock.patch.dict(os.environ, {"PYTHONPATH": "/untrusted/site"}):
+                process = subprocess.run(
+                    [sys.executable, "-I", "-B", "-S", "-c", program, str(artifacts.path)],
+                    check=True, capture_output=True, timeout=10)
+            value = json.loads(process.stdout)
+            self.assertEqual(value["profile"], task.COMPILE_ONLY_PROFILE)
+            self.assertEqual(value["image"], task.image_builtin_identity(image_builtins))
+            self.assertEqual(set(value["schema"]), evidence.TOP_KEYS)
+            self.assertEqual({name: task.file_identity(input_dir / name) for name in sources}, sources)
+            self.assertFalse(list(input_dir.rglob("__pycache__")))
+            input_dir.chmod(0o700)
+            for path in input_dir.rglob("*"):
+                if path.is_dir():
+                    path.chmod(0o700)
+
+    def test_real_e3_collect_accepts_fixed_seal_and_rejects_missing_proof_without_execution(self):
+        helper, evidence, catalog, _ = launcher.compile_support()
+        with self.packet() as (artifacts, image_builtins):
+            roots = {key: artifacts.path / key for key in ("carla", "ue", "cmake_cache")}
+            for path in roots.values():
+                path.mkdir(mode=0o700)
+            api = task.evidence_api()
+            api.ROOTS = roots
+            api.check_disk_budget = mock.Mock()
+            originals = {name: getattr(api, name) for name in (
+                "directory_fd", "regular_file", "file_identity", "read_bytes")}
+            def mapped(path):
+                return image_builtins["files_root"] / path.relative_to(task.IMAGE_BUILTIN_ROOT) \
+                    if path.is_relative_to(task.IMAGE_BUILTIN_ROOT) else path
+            for name, function in originals.items():
+                setattr(api, name, (lambda original: lambda path, *args, **kwargs:
+                                   original(mapped(path), *args, **kwargs))(function))
+            actual_image_seal = {**image_builtins, "files_root": task.IMAGE_BUILTIN_ROOT}
+            with mock.patch.object(evidence.subprocess, "Popen",
+                                   side_effect=AssertionError("no replay may execute without proof")), \
+                    self.assertRaisesRegex(ValueError, "fixed effective before/after"):
+                evidence.collect_selected_evidence(
+                    roots, artifacts.path / "output", {}, {},
+                    deadline=task.time.monotonic() + 5, initial_free=FREE_SPACE.free,
+                    task_api=api, catalog=catalog, image_builtins=actual_image_seal)
+            incomplete = json.loads((artifacts.path / "output/selected/compile-incomplete.json").read_bytes())
+            self.assertEqual(incomplete["status"], "SELECTED_COMPILE_INCOMPLETE")
+            self.assertEqual(incomplete["started_processes"], 0)
+            self.assertFalse((artifacts.path / "output/selected/compile-evidence.json").exists())
+
+    def test_real_e3_child_schema_host_validation_consumes_e2_extracted_seal(self):
+        fixture_module, _ = task.load_fixed_module(
+            ROOT / "tests/test_carla_ue_compile_evidence.py", "e2_e3_protocol_fixture")
+        fixture = fixture_module.Fixture(self.base)
+        _, real_evidence, _, _ = launcher.compile_support()
+        with fixture.builtin_fixture() as (task_seal, image_source):
+            descriptor = fixture.collect(image_builtins=task_seal)
+            # The actual fixture image contains one builtin; extraction must seal
+            # that exact file set and produce the same portable manifest identity.
+            archive = builtin_tar([
+                ("include", tarfile.DIRTYPE, b"", ""),
+                ("include/stddef.h", tarfile.REGTYPE, (image_source / "stddef.h").read_bytes(), ""),
+            ])
+            with self.packet(archive=archive) as (artifacts, host_seal):
+                self.assertEqual(task.image_builtin_identity(host_seal), task.image_builtin_identity(task_seal))
+                mapped_roots = {}
+                for key, source in fixture.roots.items():
+                    mapped_roots[key] = self.base / ("mapped-" + key)
+                    shutil.copytree(source, mapped_roots[key])
+                with mock.patch.object(real_evidence, "_profile", return_value=fixture.profile), \
+                        mock.patch.object(real_evidence.subprocess, "Popen",
+                                          side_effect=AssertionError("host must never replay")):
+                    value = real_evidence.validate_selected_evidence(
+                        fixture.output, mapped_roots, descriptor, fixture.before, fixture.after,
+                        task_api=fixture.api, catalog={}, image_builtins=host_seal)
+                    self.assertEqual(set(value), real_evidence.TOP_KEYS)
+                    self.assertEqual(value["image_builtins"], task.image_builtin_identity(host_seal))
+                    self.assertNotIn("files_root", value["image_builtins"])
+                    self.assertEqual(value["ubt_pch_provenance"], "UNKNOWN")
+                    self.assertEqual(value["selected_replay_pch_provenance"], "NOT_USED")
+                    classification = task.classify(
+                        fixture.before, fixture.after, {"compile": 0, "link": 0, "other": 0}, 0,
+                        profile=task.COMPILE_ONLY_PROFILE, compile_evidence=value)
+                    self.assertEqual(classification["status"], "COMPILE_ONLY_PASS_PARTIAL")
+                    put(host_seal["files_root"] / "stddef.h", b"mutated independently retained copy")
+                    with self.assertRaisesRegex(ValueError, "builtin dependency"):
+                        real_evidence.validate_selected_evidence(
+                            fixture.output, mapped_roots, descriptor, fixture.before, fixture.after,
+                            task_api=fixture.api, catalog={}, image_builtins=host_seal)
 
 
 if __name__ == "__main__":
