@@ -358,8 +358,10 @@ int main(int argc, char** argv) {
         end = public.index("class FVulkanFramebuffer;", start)
         source = self.directory / "enabled_stop.cpp"
         source.write_text("#define CARLA_VULKAN_COMPUTE_SERVICE 1\n" + public[start:end])
-        run = native_command([GXX, "-std=c++17", "-c", str(source),
-                              "-o", str(self.directory / "stop.o")], compile=True)
+        run = native_command([
+            GXX, *BUILD_FLAGS, "-fno-exceptions", "-fno-rtti", "-fno-elide-constructors",
+            "-c", str(source), "-o", str(self.directory / "stop.o"),
+        ], compile=True)
         self.assertNotEqual(0, run.returncode)
         self.assertIn("CARLA compute service cannot be enabled:", run.stderr)
 

@@ -150,6 +150,10 @@ git diff --check
 W 7 + V 14 + G native 5 + G patch 6，不与早期运行相加。
 W header 改变已通知 coordinator；这里 V 全部 14 方法确实针对新字节重跑。
 主线完整兼容套件和独立审查留给 coordinator，未更改 Makefile。
+这次历史 93 方法中的 guard-only expected-error 编译只使用了
+`GXX -std=c++17 -c ... -o ...`，没有 NDEBUG/no-exceptions/no-rtti；
+它仍经过同一个有界 native_command。其余 fixture 编译的 flags 不受此差异影响。
+下文 P3 修正记录单独验证完整 flags，不把新结果追认或累加到这次历史运行。
 
 canonical fixture 的确定性 CV 分别停住 wrapper、原 caller 发布作用域和 G
 已消费但未析构父 Permit，证明这些阶段不能提前 retire/delete；
@@ -173,7 +177,8 @@ wrapper lock 提前；缺 Permit 的实际片段不能编译；移除编译 stop
 
 所有原生进程沿用 native_command：最多 2 affinity CPU、1 GiB AS、core 0，
 编译 wall/CPU/file 为 45s/35s/64 MiB，执行为 10s/5s/4 MiB，
-C++17、NDEBUG、no-exceptions、no-rtti，保留更紧继承限制。
+保留更紧继承限制。fixture 编译使用 C++17、NDEBUG、no-exceptions、no-rtti；
+上述历史 guard-only 命令的有限 flags 例外在后续 P3 修正中补齐。
 没有 sanitizer 或内存放宽。ELF/未定义符号检查没有 Vulkan/GPU/engine 或
 动态解析器依赖。后续 H 编译对十一份声明一次校验读取后使用精确临时副本，
 不反复读取 ORIGINAL 声明，也不使用系统 Vulkan 替代品。
@@ -183,7 +188,51 @@ C++17、NDEBUG、no-exceptions、no-rtti，保留更紧继承限制。
 compact Git delta，其余沿用 same-byte paired context；默认 apply/空白检查通过。
 最初测试 identity helper 比较 atime 导致新文件首读误报，H 改用已有 no-follow
 reader 的稳定 metadata；两个 mutation binary 与目录重名导致链接失败，改名后通过。
-这些失败不记为通过；最终 93 方法是修正后的实际结果。
+这些失败不记为通过；历史 93 方法是上述源码/链接问题修正后的实际结果，
+仍保留前述 guard-only flags 的限定。
+
+## P3 guard 编译 flags 修正
+
+两项独立审查均未发现具体 glue/UE patch 正确性阻塞：
+canonical `ctx_d106e3a2b53b/msg_663550374b63`，
+source `ctx_4cea950dafc1/msg_e8a1ace8abc6`。本次只修正 source 测试中
+expected-enabled-error 命令的 flags 与报告表述不一致；不改变 guard 文本、
+canonical H/W、UE proposal/checker 或其余语义。
+
+`test_enabled_guard_is_unconditional_host_compile_error` 现在仍调用相同
+`native_command(..., compile=True)`，参数为
+`GXX, *BUILD_FLAGS, -fno-exceptions, -fno-rtti, -fno-elide-constructors, -c, source, -o, stop.o`。
+在本机展开如下，`<temporary>` 是该次测试创建并清理的临时目录：
+
+```text
+/usr/bin/g++ -std=c++17 -O2 -g -DNDEBUG -Wall -Wextra -Werror -pthread \
+  -fno-exceptions -fno-rtti -fno-elide-constructors \
+  -c <temporary>/enabled_stop.cpp -o <temporary>/stop.o
+```
+
+实际结果仍为预期的非零 compiler exit，并包含
+`CARLA compute service cannot be enabled:` 的无条件 `#error`。
+编译保持最多 2 affinity CPU、1 GiB AS、core 0，
+45s wall / 35s CPU / 64 MiB file 限额，保留更紧继承限制。
+没有编译 UE translation unit 或改变任何宏；测试的临时 host guard 片段仍只用于负测。
+
+本次实际执行：
+
+```text
+python3 -B -m unittest -v tests.test_carla_ue_compute_context_source
+  Ran 7 tests in 6.440s
+  OK，0 skipped
+git diff --check
+  PASS，默认规则
+```
+
+这七项还覆盖实际片段、G/B/H 组合和相邻负测；没有重跑 93/432 套件，
+没有把独立 review、本次七项与历史 93 项相加。
+其余七个 H delta 文件及 owner 头通过与 `64a28936b34e4d6f1f46d3b55c071f956357dfe1`
+的 byte diff 核对，全部未变；尤其 H 6210 B、W 19284 B、patch 10083 B
+及 owner 19128 B 的 SHA256 与下表完全一致。
+本次仅修改本报告和 `tests/test_carla_ue_compute_context_source.py`。
+UNAPPLIED/UNBUILT/NOT_IMPLEMENTED、全部 profile/runtime false 和下述剩余条件保持。
 
 ## 输入身份与范围
 
