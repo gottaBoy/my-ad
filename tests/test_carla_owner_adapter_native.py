@@ -80,6 +80,21 @@ class OwnerAdapterNativeTest(unittest.TestCase):
             with self.subTest(scenario=scenario):
                 self.assert_case(self.enabled, scenario, counts)
 
+    def test_moved_from_retirement_predicate_is_false(self):
+        self.assert_case(self.enabled, "retirement-moved-from", (0, 0, 0, 0, 1))
+
+    def test_finished_retirement_predicate_is_false(self):
+        self.assert_case(self.enabled, "retirement-finished", (0, 0, 0, 0, 1))
+
+    def test_nested_abandonment_revokes_live_leader_permission(self):
+        self.assert_case(self.enabled, "retirement-abandoned-nested", (0, 0, 0, 0, 0))
+
+    def test_wrong_thread_retirement_predicates_are_false(self):
+        self.assert_case(self.enabled, "retirement-wrong-thread", (0, 0, 0, 0, 1))
+
+    def test_live_leader_and_nested_retirement_ignore_orthogonal_poison(self):
+        self.assert_case(self.enabled, "retirement-live-nested-poison", (0, 0, 0, 0, 1))
+
     def test_default_disabled_cpu_configuration_uses_original_synchronous_branch(self):
         self.assert_case(self.disabled, "default-disabled", (1, 1, 0, 1, 0))
 

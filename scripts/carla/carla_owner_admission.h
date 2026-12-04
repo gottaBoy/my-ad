@@ -206,7 +206,9 @@ class Retirement {
   }
   RetirementKind kind() const { return kind_; }
   bool may_teardown() const {
-    return kind_ == RetirementKind::Leader || kind_ == RetirementKind::Nested;
+    if (!state_) return false;
+    std::lock_guard<std::mutex> lock(state_->mutex);
+    return may_teardown_locked();
   }
 
   // The normal Shutdown -> Destroy recursion uses the same reservation and
@@ -247,12 +249,15 @@ class Retirement {
  private:
   Retirement(std::shared_ptr<detail::State> state, RetirementKind kind)
       : state_(std::move(state)), kind_(kind) {}
-  void require_owner() const {
-    detail::require(state_ && may_teardown() && !finished_ && !state_->abandoned &&
-                    state_->lifecycle == Lifecycle::Closing &&
-                    state_->retirement_ready && state_->active == 0 &&
-                    state_->retiring_thread == std::this_thread::get_id());
+  bool may_teardown_locked() const {
+    return state_ &&
+           (kind_ == RetirementKind::Leader || kind_ == RetirementKind::Nested) &&
+           !finished_ && !state_->abandoned &&
+           state_->lifecycle == Lifecycle::Closing &&
+           state_->retirement_ready && state_->active == 0 &&
+           state_->retiring_thread == std::this_thread::get_id();
   }
+  void require_owner() const { detail::require(may_teardown_locked()); }
   std::shared_ptr<detail::State> state_;
   RetirementKind kind_ = RetirementKind::Unsafe;
   bool finished_ = false;

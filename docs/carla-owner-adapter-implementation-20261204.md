@@ -86,6 +86,13 @@ cannot finish while a nested reservation remains outstanding. Raw work, backend
 calls, fallback, publication, and teardown run after the mutex has been released;
 condition-variable waits release it as well.
 
+`Retirement::may_teardown()` now reports live authorization under the state
+mutex: a nonempty, unfinished leader/nested reservation on its owner thread,
+with a drained, ready, nonabandoned `Closing` state. Its private locked predicate
+is also used by `require_owner()` while begin/end/finish already hold that mutex,
+so those assertions do not acquire the mutex recursively. Poison remains
+orthogonal to retirement permission.
+
 There is deliberately no timeout, forced cancellation, detach, or fabricated
 result. A backend/caller that never finishes can prevent retirement indefinitely.
 The state machine does not prove callers avoid other callback-required locks.
@@ -138,8 +145,10 @@ prove this engine-specific cleanup tail. Concurrent invocation also still
 requires valid C++ RHI/Device objects while their member gate handles are read;
 admission cannot make calling a method on an already-deleted object valid.
 
-## Validation
+## Initial Validation
 
+The following results describe initial commit `eac2e25`; they did not cover the
+public retirement-predicate defect later identified in independent review.
 Commands executed in the assigned worktree:
 
 ```text
@@ -191,6 +200,61 @@ finish early, omit token propagation, split the gate, remove poison or
 manager checks, accept incomplete destruction, enable by default, or remove the
 compile stop. The checker is a limited lexical shape check, not a C++ parser,
 UE preprocessor, whole-program proof, stub compile, or engine build.
+
+## Independent Review And Correction
+
+Independent review of `eac2e25` reported P2 `msg_0ddfdf6a97b9` from reviewer
+dispatch `ctx_98fab272ecd7`: the public `may_teardown()` checked only the
+historical reservation kind. It therefore returned true for a moved-from
+reservation, a finished leader in `Closed`, and a leader invalidated by an
+unfinished nested reservation even while a fresh `retire()` returned `Unsafe`.
+Those were incorrect authorization answers. The proposal's subsequent
+`begin_owner_destruction()` assertion still rejected those states, so the
+finding did not demonstrate an engine teardown bypass.
+
+The correction changes only the canonical header, native fixture/tests, and
+this report. `may_teardown()` now locks the shared state and applies the same
+live owner predicate as the internal assertions. `require_owner()` calls that
+private predicate with its existing lock held, avoiding recursive locking.
+The begin/end/finish checks, reservation lifetime through real teardown,
+nested destruction ledger, and orthogonal poison semantics are preserved.
+The UE patch and checker are unchanged; no ORIGINAL or prepared UE input was
+modified.
+
+Five explicit deterministic native regressions cover moved-from denial,
+finished/AlreadyClosed denial, nested abandonment invalidating a live leader
+and returning `Unsafe` with zero destruction, wrong-thread denial for both
+leader and nested reservations, and live leader/nested authorization through
+poison and nested completion. The wrong-thread observer is joined before any
+reservation move/finish, so it does not race the reservation's object lifetime.
+Existing fixture destruction paths also assert live permission before teardown
+and false permission after finish. All checks remain active under `-DNDEBUG`;
+the existing C++17, no-exceptions/no-rtti, sanitized environment and CPU/AS/core/
+wall/CPU-time/file bounds above are unchanged. No sleep, queue, sanitizer, or
+resource-limit relaxation was added.
+
+Actually executed after the correction on 2026-12-04:
+
+```text
+python3 -B -m unittest -v tests.test_carla_owner_adapter_native tests.test_carla_owner_adapter_patch
+  17 tests PASS (11 native + 6 patch), 0 skipped
+  12 original enabled native cases + 5 explicit retirement regressions
+  disabled CPU branch, always-on failures and ELF dependency check PASS
+  ORIGINAL applicability + temporary selected-file hook/mutation checks PASS
+python3 -B -m unittest -v tests.test_carla_bridge_cpu_native tests.test_carla_owner_protocol
+  33 tests PASS, 0 skipped
+git diff --check
+  exit 0
+```
+
+The correction totals 50 passing unittest methods with zero skips. The focused
+patch suite reverified all six ORIGINAL source identities in the table below,
+including the intentionally dirty Pipeline file. These results supersede the
+initial CPU validation for the corrected component, while preserving the
+independent review finding and its original coverage gap. Full UE remains
+UNAPPLIED/UNBUILT, bridge remains NOT_IMPLEMENTED, the proposal remains default
+off and blocked from enabling, all profile/runtime/GPU/product boundary flags
+remain false, and ThreadSanitizer remains NOT_RUN.
 
 ## Read-Only Source Identities
 

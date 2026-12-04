@@ -73,6 +73,7 @@ struct Fixture {
     ++published;
   }
   void destroy(Retirement& retirement) {
+    check(retirement.may_teardown(), "reservation no longer permits teardown");
     check(gate.owns_drained_retirement(), "teardown lacks drained reservation");
     if (retirement.begin_owner_destruction()) {
       check(gate.snapshot().active == 0 && destroyed == 0, "early or duplicate teardown");
@@ -80,6 +81,7 @@ struct Fixture {
       retirement.end_owner_destruction();
     }
     retirement.finish();
+    check(!retirement.may_teardown(), "finished reservation still permits teardown");
   }
   void direct_destroy(const Gate& captured_gate) {
     auto retirement = captured_gate.retire();
@@ -334,6 +336,88 @@ void abandonment(Fixture& f, bool during_retirement) {
         "abandonment masqueraded as safe destruction");
   check(!f.gate.enter(f.gate.key(), f.producer), "abandoned gate accepted new work");
 }
+
+void retirement_moved_from(Fixture& f) {
+  Retirement empty;
+  check(!empty.may_teardown(), "empty reservation permits teardown");
+  auto original = f.gate.retire();
+  check(original.may_teardown(), "live leader permission refused");
+  auto moved = std::move(original);
+  check(original.kind() == RetirementKind::Leader && !original.may_teardown(),
+        "moved-from leader permits teardown");
+  check(moved.may_teardown(), "move lost the live reservation");
+  f.destroy(moved);
+  f.verify_closed();
+}
+
+void retirement_finished(Fixture& f) {
+  auto retirement = f.gate.retire();
+  check(retirement.may_teardown(), "live leader permission refused");
+  f.destroy(retirement);
+  check(retirement.kind() == RetirementKind::Leader &&
+            f.gate.snapshot().lifecycle == Lifecycle::Closed &&
+            !retirement.may_teardown(), "finished leader permits teardown");
+  auto closed = f.gate.retire();
+  check(closed.kind() == RetirementKind::AlreadyClosed && !closed.may_teardown(),
+        "already-closed reservation permits teardown");
+  f.verify_closed();
+}
+
+void retirement_abandoned_nested(Fixture& f) {
+  auto leader = f.gate.retire();
+  check(leader.may_teardown(), "live leader permission refused");
+  {
+    auto nested = f.gate.retire();
+    check(nested.kind() == RetirementKind::Nested && nested.may_teardown() &&
+              leader.may_teardown(), "live nested reservation permission refused");
+    // Unfinished nested teardown invalidates its still-live leader.
+  }
+  const auto state = f.gate.snapshot();
+  auto unsafe = f.gate.retire();
+  check(state.lifecycle == Lifecycle::Closing && state.abandoned &&
+            state.active == 0 && !state.destruction_finished &&
+            !leader.may_teardown() && unsafe.kind() == RetirementKind::Unsafe &&
+            !unsafe.may_teardown() && f.destroyed == 0,
+        "nested abandonment reports safe teardown permission");
+}
+
+void retirement_wrong_thread(Fixture& f) {
+  auto leader = f.gate.retire();
+  auto nested = f.gate.retire();
+  check(leader.may_teardown() && nested.may_teardown(),
+        "owner-thread reservation permission refused");
+  std::thread observer([&] {
+    check(!leader.may_teardown() && !nested.may_teardown(),
+          "wrong thread received teardown permission");
+  });
+  observer.join();  // No reservation move/finish can race the observer.
+  check(leader.may_teardown() && nested.may_teardown(),
+        "observation consumed the owner-thread reservation");
+  nested.finish();
+  check(!nested.may_teardown() && leader.may_teardown(),
+        "finishing nested reservation lost leader permission");
+  f.destroy(leader);
+  f.verify_closed();
+}
+
+void retirement_live_nested_poison(Fixture& f) {
+  auto leader = f.gate.retire();
+  check(leader.may_teardown(), "live leader permission refused");
+  f.gate.poison();
+  check(leader.may_teardown() && f.gate.snapshot().poisoned,
+        "poison revoked drained retirement permission");
+  auto nested = f.gate.retire();
+  check(nested.kind() == RetirementKind::Nested && nested.may_teardown(),
+        "poison revoked live nested reservation");
+  f.destroy(nested);
+  check(!nested.may_teardown() && leader.may_teardown() &&
+            f.gate.snapshot().lifecycle == Lifecycle::Closing,
+        "nested completion consumed outer retirement");
+  leader.finish();
+  check(!leader.may_teardown() && f.gate.snapshot().poisoned,
+        "finish retained permission or overwrote poison");
+  f.verify_closed();
+}
 #endif
 
 void report(const char* name, const Fixture& f) {
@@ -372,6 +456,11 @@ int main(int argc, char** argv) {
   else if (!std::strcmp(name, "direct-destroy-shutdown")) concurrent_closes(f, true);
   else if (!std::strcmp(name, "abandoned-call")) abandonment(f, false);
   else if (!std::strcmp(name, "failed-retirement")) abandonment(f, true);
+  else if (!std::strcmp(name, "retirement-moved-from")) retirement_moved_from(f);
+  else if (!std::strcmp(name, "retirement-finished")) retirement_finished(f);
+  else if (!std::strcmp(name, "retirement-abandoned-nested")) retirement_abandoned_nested(f);
+  else if (!std::strcmp(name, "retirement-wrong-thread")) retirement_wrong_thread(f);
+  else if (!std::strcmp(name, "retirement-live-nested-poison")) retirement_live_nested_poison(f);
   else fail("unknown scenario");
 #else
   if (std::strcmp(name, "default-disabled")) fail("unknown disabled scenario");
