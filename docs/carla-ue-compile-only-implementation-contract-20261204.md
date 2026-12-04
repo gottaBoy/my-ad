@@ -201,6 +201,23 @@ task_api 仅使用已有读写/hash/path/budget/environment 常量和函数：
 build_environment,tool_paths,SCOPE,ROOTS,MAX_FILE,MAX_JSON,MAX_LOG,MAX_HASH_BYTES,MAX_ENTRIES`。
 如需增加跨组 API，先给协调者发具体签名，不能私自猜测。
 
+## 实施发现：PCH 内容来源尚待补证
+
+E3 消息 `msg_20f68388d3d7` 报告：读取三份历史小型 rsp 文本约 29 KiB，
+看到 GNU quoting、嵌套 `Shared.rsp`、强制 Definitions 头和
+`-include-pch SharedPCH.Engine.Cpp20.h.gch`。未读取 PCH/对象/大清单，
+也没有执行 UE 工具。这是现有参数格式的观察，不是本次新输入的编译结果。
+
+普通 TU 的 `-E/-H` 不能证明已被 PCH 隐藏的头文件内容；
+仅保存 PCH hash、同名 wrapper 和 dependency 也不能证明实际 PCH producer 已执行。
+目前 E3 继续实现严格拒绝不完整 PCH 来源的分支，E2 保留取证失败阶段与部分输出；
+UBT exit 0 不能绕过此验收。
+
+已要求 E3 另交具体 producer 证据方案：实际 producer rsp/source/dependency 的映射、
+有界重放到 selected 输出、宏/include 取证，以及将重放 PCH 用于选定 TU 时的明确
+路径与身份替换记录。该扩展尚未批准为生产实现，需核对递归 PCH、参数保真和总预算，
+再修订契约并独立审查。现有 helper API 不变，真实准备/UE 编译仍待集成审查。
+
 ## 集成验收
 
 各组提交具体实现、聚焦测试结果、文件/接口说明和实际未解决项；不推送主分支。
