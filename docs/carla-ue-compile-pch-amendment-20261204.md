@@ -85,6 +85,26 @@ E2 在验证固定镜像与尚未启动的受控容器身份后，使用固定
 fixture 应覆盖流量/条目/路径/链接/timeout 负例。
 写入用户私有的新 `attempt/input/image-builtins/`，禁止覆盖已有文件。
 
+独立审查 `ctx_08733b040a88` 后补充固定 transport 边界：
+整个序列化 tar 流最多 160 MiB，包含物理 header、扩展元数据、普通 payload、
+padding 和 trailer；其中全部 header/扩展元数据/padding/trailer 合计最多 16 MiB。
+以上计数须在向解析器供给或分配字节前检查，不能只计最终普通文件内容。
+每个扩展元数据 record 最多 64 KiB，物理 header 与逻辑成员数均不得超过 16384。
+必须读到完整 archive 结束并有界排空 stdout，不能忽略未计数尾部。
+
+支持的 archive header 仅为普通 POSIX ustar 与受限的逐成员 POSIX PAX；
+后者只允许 `path,mtime,atime,ctime,uid,gid,uname,gname`，逐字段有界校验，
+其中 path 同样接受严格单根/无遍历规则。拒绝 global PAX、PAX size/linkpath、
+GNU longname/longlink、GNU/SCHILY sparse、xattr 和其他扩展；
+不得让通用 tar parser 在校验前自动消费隐藏扩展或申请它声明的内存。
+缺失结束块、超量 metadata、无限 padding、结束后的非零数据都必须拒绝。
+若实际固定镜像使用不支持格式，应保留具体 INCOMPLETE；不能自动放宽。
+
+路径映射只有一种：移除成员名中恰好一个 `include/` 前缀，
+将剩余规范路径直接写到 `attempt/input/image-builtins/<剩余路径>`；
+`include/` 自身只表示目录。不得保留多余的 include 子层、接受第二个 archive 根、
+归一化 `.`/`..` 或以 task 自报路径改变映射。
+
 封存 `attempt/input/image-builtin-manifest.jsonl`，file 行严格为
 `path,bytes,sha256`，path 是上述镜像根下的完整规范路径，按 path 排序；
 不含目录。将 manifest 与所有保留文件纳入 input source seals。

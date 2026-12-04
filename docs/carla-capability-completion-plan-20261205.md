@@ -15,7 +15,7 @@ callback修复已经独立审查，无正确性阻塞，已以 `c61a918`、`0da4
 | V真实类型适配 | 独立审查及最终14项依赖复验通过，以`7bab766`、`8ae3a7c`合入 | INTEGRATED_CPU_VERIFIED |
 | H真实UE协议接合 | 两路审查通过，以`1cf41a5`、`866f4c4`合入接线提案与验证整理；完整UE未构建/应用 | INTEGRATED_PROPOSED |
 | I集成与审查 | G/W/V/H已合入，主工作区完整兼容447项通过、无skip；学习记录与命令已补齐 | CHECKPOINT_COMPLETE |
-| E完整引擎接入 | E1初版`4cb94c5`、E2初版`0db625b`已合入并通过主目录55/105项聚焦测试；PCH/镜像头取证追加实现与独立审查中 | IMPLEMENTATION_PARTIALLY_INTEGRATED |
+| E完整引擎接入 | 初版已合入并通过主目录55/105/67项聚焦测试；E1独审P2修正中，PCH/镜像头取证仍在追加实现 | IMPLEMENTATION_AND_REVIEW_FIXES |
 | F运行验收 | GPU A/B/A和CARLA RPC/tick/传感器/退出 | PAUSED |
 
 本轮交付真实可复用C++组件与调用适配，不用新的独立模拟队列替代实际接合。
@@ -484,3 +484,22 @@ E2 追加实现 `ctx_16265d7acc96` 与独立审查 `ctx_08733b040a88` 已启动�
 仍须完成 E3、真实 helper 组合验证和整体独立审查。
 完整兼容测试的最近历史结果仍为 447 项；本轮尚未重跑整体测试，
 不能将聚焦 55/105 项当作整体或 UE 编译通过。
+
+## E1 独立审查返回
+
+审查作者提交 `f0b8886` 以 `0280f00` 合入：
+[E1 与 PCH 契约独立审查](carla-e1-preparation-independent-review-20261204.md)。
+审查独立匹配 20 个 catalog Git 引用和 9 个 canonical/patch 身份，
+未重复全部作者测试；窄诊断修正的两个指定测试从精确提交副本执行通过、无 skip。
+
+发现 P2：新 schema 2 的 overlay 与 effective 行使用 Python 普通字典比较，
+`true` 与 `1`、整数值浮点数与整数可被误判相等。两项微型 fixture 在更新相应
+descriptor 后均被错误接受。该证据不表明处理后源码字节可以改变，也不表明能
+取得编译或 runtime 通过；仍须修正严格格式校验。
+已交 E1 原作者任务 `ctx_265a440b3ac1` 补类型校验与两项回归，再安排复审。
+
+审查另明确了镜像 tar 流的待验条件：总序列化 160 MiB、
+header/metadata/padding/trailer 合计 16 MiB、单 metadata 64 KiB，
+只支持规定格式和字段；移除恰好一个 `include/` 后直接写入 image-builtins 根。
+E2/E3 已收到更新，不增加 payload 或构建资源预算。
+这份审查没有验收待完成的 E2/E3 代码，E4 与真实执行继续等待。
