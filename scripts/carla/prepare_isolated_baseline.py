@@ -252,6 +252,11 @@ def json_bytes(value):
             + "\n").encode("ascii")
 
 
+def json_equal(actual, expected):
+    """Compare JSON values without Python's bool/int/float equality coercions."""
+    return json_bytes(actual) == json_bytes(expected)
+
+
 def hash_fd(fd, budget, destination=None, checkpoint=None, *, sealed_bytes):
     require(type(sealed_bytes) is int and sealed_bytes >= 0, "invalid sealed file size")
     digest = hashlib.sha256()
@@ -1062,7 +1067,15 @@ def descriptor_path(run_dir, descriptor, expected):
     return run_dir / expected
 
 
-def check_descriptor(run_dir, descriptor, expected, maximum, budget, entries=False):
+def check_descriptor(run_dir, descriptor, expected, maximum, budget, entries=False, *, strict=False):
+    if strict:
+        require(type(descriptor) is dict
+                and set(descriptor) == ({"path", "bytes", "sha256", "entries"} if entries else
+                                        {"path", "bytes", "sha256"})
+                and type(descriptor.get("bytes")) is int and 0 <= descriptor["bytes"] <= maximum
+                and (not entries or (type(descriptor.get("entries")) is int
+                     and 0 <= descriptor["entries"] <= budget.limits["max_entries"])),
+                "invalid strict file receipt")
     path = descriptor_path(run_dir, descriptor, expected)
     actual = file_receipt(path, run_dir, maximum, budget,
                           descriptor.get("entries") if entries else None)
@@ -1102,16 +1115,16 @@ def validate_link_target(snapshot_root, path, target, snapshots, budget):
 def validate_compile_metadata(run_dir, report, catalog, budget):
     effective_path = check_descriptor(
         run_dir, report["compile_input_manifest"], compile_profile.EFFECTIVE_MANIFEST_PATH,
-        budget.limits["max_manifest_bytes"], budget, entries=True)
+        budget.limits["max_manifest_bytes"], budget, entries=True, strict=True)
     overlay_path = check_descriptor(
         run_dir, report["compile_overlay"], compile_profile.OVERLAY_PATH,
-        MAX_RECEIPT_BYTES, budget)
+        MAX_RECEIPT_BYTES, budget, strict=True)
     overlay = strict_json(read_small(overlay_path, MAX_RECEIPT_BYTES, budget, private=True))
-    require(overlay == overlay_document(report, catalog), "fixed overlay receipt differs")
+    require(json_equal(overlay, overlay_document(report, catalog)), "fixed overlay receipt differs")
     base = jsonl_records(run_dir / MANIFEST_PATH, report["snapshot_manifest"], budget)
     actual = jsonl_records(effective_path, report["compile_input_manifest"], budget)
     for expected in effective_records(base, catalog):
-        require(next(actual, None) == expected, "effective manifest identity/origin differs")
+        require(json_equal(next(actual, None), expected), "effective manifest identity/origin differs")
     require(next(actual, None) is None, "extra effective manifest paths")
 
 
@@ -1156,6 +1169,7 @@ def _validate_prepared_snapshot(run_dir, sources, artifact_root, limits, check_s
         require(report.get("profile") == profile, "preparation profile differs")
     require(set(report) == fields, "preparation fields differ")
     catalog = load_compile_catalog() if profile == compile_profile.PROFILE else None
+    same = json_equal if catalog is not None else lambda actual, expected: actual == expected
     changes = ({(row["root"], row["path"]): row for row in catalog["changes"]}
                if catalog is not None else {})
     fixed_base = {key: row["base"] for key, row in changes.items() if row["base"] is not None}
@@ -1165,7 +1179,7 @@ def _validate_prepared_snapshot(run_dir, sources, artifact_root, limits, check_s
     expected = base_receipt(sources, run_dir, limits, profile)
     for key in ("run_dir", "source_roots", "snapshot_roots", "image_id", "scope", "limits",
                 "cache_policy"):
-        require(report[key] == expected[key], f"preparation {key} differs")
+        require(same(report[key], expected[key]), f"preparation {key} differs")
     require(report["status"] == "ISOLATED_BASELINE_PREPARED" and report["errors"] == [],
             "preparation is not prepared")
     require(all(type(value) is bool and value is False for value in report["scope"].values()),
@@ -1185,7 +1199,8 @@ def _validate_prepared_snapshot(run_dir, sources, artifact_root, limits, check_s
     selected_cache = cache_selection(sources, budget)
     require(report["selection"].get("cache_paths") == selected_cache, "selected cache paths drift")
     manifest_path = check_descriptor(run_dir, report["snapshot_manifest"], MANIFEST_PATH,
-                                     limits["max_manifest_bytes"], budget, entries=True)
+                                     limits["max_manifest_bytes"], budget, entries=True,
+                                     strict=catalog is not None)
     streams = []
     for root, source in sources.items():
         source_identity = report["source_identity"][root]
@@ -1194,7 +1209,7 @@ def _validate_prepared_snapshot(run_dir, sources, artifact_root, limits, check_s
                 "source identity fields differ")
         check_descriptor(run_dir, source_identity["tracked_patch"],
                          f"source-identity/{root}-tracked.patch",
-                         limits["max_patch_bytes"], budget)
+                         limits["max_patch_bytes"], budget, strict=catalog is not None)
         head, patch = (None, b"") if root == "cmake_cache" else git_identity(source, budget)
         require(head == source_identity["head"]
                 and len(patch) == source_identity["tracked_patch"]["bytes"]
@@ -1206,7 +1221,8 @@ def _validate_prepared_snapshot(run_dir, sources, artifact_root, limits, check_s
             require(commits == {head}, "fixed original Git HEAD differs")
         identity_path = check_descriptor(run_dir, source_identity["bounded_identity"],
                                          f"source-identity/{root}-bounded.jsonl",
-                                         limits["max_manifest_bytes"], budget, entries=True)
+                                         limits["max_manifest_bytes"], budget, entries=True,
+                                         strict=catalog is not None)
         streams.append((root, identity_path, source_identity["bounded_identity"]))
     manifest = jsonl_records(manifest_path, report["snapshot_manifest"], budget)
     totals = Budget(limits, max(0, budget.deadline-time.monotonic()))
@@ -1216,7 +1232,8 @@ def _validate_prepared_snapshot(run_dir, sources, artifact_root, limits, check_s
         selected = jsonl_records(identity_path, descriptor, budget)
         for original in originals:
             sealed = next(selected, None)
-            require(original == sealed, f"original selected set/metadata drift: {root}/{original['path']}")
+            require(same(original, sealed),
+                    f"original selected set/metadata drift: {root}/{original['path']}")
             if original["type"] == "directory":
                 if check_snapshot:
                     destination = snapshots[root] / original["path"]
@@ -1229,7 +1246,7 @@ def _validate_prepared_snapshot(run_dir, sources, artifact_root, limits, check_s
             require(type(entry) is dict and entry.get("root") == root
                     and entry.get("path") == original["path"]
                     and entry.get("type") == original["type"]
-                    and entry.get("source_identity") == original["identity"],
+                    and same(entry.get("source_identity"), original["identity"]),
                     "manifest selected filename/identity mismatch")
             relative = relative_path(entry["path"])
             source = sources[root] / relative
@@ -1291,11 +1308,11 @@ def _validate_prepared_snapshot(run_dir, sources, artifact_root, limits, check_s
                         require({"bytes": size, "sha256": digest} == row["effective"],
                                 "pinned header identity differs")
     selection = report["selection"]
-    require(selection == {
+    require(same(selection, {
         "logical_bytes": totals.logical_bytes, "allocation_bytes": totals.allocation_bytes,
         "entries": totals.entries, "cache_paths": selected_cache,
         "omissions": expected["cache_policy"]["omitted_categories"],
-    }, "selection totals/omissions differ")
+    }), "selection totals/omissions differ")
     if check_snapshot:
         # Compare ordered names, not only counts. Cache selection adds implicit parent
         # directories, whose bounded set is derived from the fixed selected prefixes.
@@ -1346,7 +1363,7 @@ def _validate_prepared_snapshot(run_dir, sources, artifact_root, limits, check_s
         actual = walk_selected(root, sources[root], prefixes, final_budget, profile=profile)
         sealed = jsonl_records(identity_path, descriptor, budget)
         for record in actual:
-            require(record == next(sealed, None), "original drift at final metadata recheck")
+            require(same(record, next(sealed, None)), "original drift at final metadata recheck")
         require(next(sealed, None) is None, "original missing at final metadata recheck")
     return report
 

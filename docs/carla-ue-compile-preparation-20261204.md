@@ -114,7 +114,7 @@ Focused command:
 python3 -m unittest discover -s tests -p 'test_carla*preparation.py'
 ```
 
-55 tests pass: 37 unchanged old preparation tests and 18 new catalog/profile
+Initial E1 verification passed 55 tests: 37 unchanged old preparation tests and 18 catalog/profile
 tests. New negatives cover unknown schema/profile, malformed catalog structures,
 commit/blob/content changes, lost/duplicate guards, target conflicts, forged base
 or effective origins, missing/changed/symlink headers, extra overlay paths,
@@ -133,3 +133,34 @@ Full-source copy cost, actual UBT action/PCH behavior, real UE clang include/typ
 compatibility, target compile completion, thread linkage, and runtime acceptance
 remain unproved. E2/E3 integration and E4 review remain coordinator work.
 No actual UE compile PASS is claimed.
+
+## Independent review correction
+
+The independent review at `f0b8886a6860f9a88a675371365a3138209bdb85`
+demonstrated P2: ordinary Python dictionary equality accepted overlay
+`schema_version=true` as equal to `1`, and effective-row integer-valued float
+`bytes` as equal to the expected integer. Its fixtures updated the affected
+metadata descriptors, so the malformed values reached validation. This was a
+strict metadata type acceptance gap; it did not demonstrate acceptance of
+changed treatment bytes.
+
+The correction uses canonical JSON comparisons for schema-2 overlay contents,
+effective rows, fixed receipt fields, selection totals, and sealed original
+identity values. Schema-2 file descriptors additionally require exact integer
+`bytes` and, where present, exact integer `entries`, with the existing bounds.
+The schema-1 comparison and descriptor behavior remains unchanged.
+Catalog bytes/hashes, the 17 fixed paths and identities, origins, permissions,
+resource limits, and public preparation/validator interfaces did not change.
+
+Six added regression methods exercise the two review cases with updated
+descriptors, nested overlay numeric types, descriptor bool/float types, equal
+float limits/selection totals, and sealed original identity floats. Before the
+fix, the four descriptor-updating methods produced eight failing assertions
+because validation accepted those malformed fixtures. After the fix, the same
+focused command passes 61 tests: 37 existing schema-1 tests and 24 catalog/profile
+tests. `git diff --check` passes.
+
+This correction used only repository text and tiny inert fixtures. It performed
+no ORIGINAL/build003 operation, complete preparation, UE tool/compiler/
+preprocessor execution, Docker, runtime, or GPU work. Independent follow-up
+review and integration remain coordinator work.

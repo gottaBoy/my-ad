@@ -266,6 +266,89 @@ class CompilePreparationTests(unittest.TestCase):
             with self.subTest(mutation=mutation), self.assertRaises(ValueError):
                 self.validate(run, snapshot=False)
 
+    def test_overlay_boolean_schema_rejected_after_descriptor_update(self):
+        report, run = self.completed()
+        descriptor = report["compile_overlay"]
+        overlay = json.loads((run / descriptor["path"]).read_bytes())
+        overlay["schema_version"] = True
+        self.reseal(report, descriptor, prepare.json_bytes(overlay), run)
+        with self.assertRaisesRegex(ValueError, "fixed overlay receipt differs"):
+            self.validate(run)
+
+    def test_effective_float_bytes_rejected_after_both_descriptor_updates(self):
+        report, run = self.completed()
+        rows = self.rows(report, run, "compile_input_manifest")
+        row = next(row for row in rows if row.get("origin") == "FIXED_TREATMENT")
+        row["bytes"] = float(row["bytes"])
+        self.replace_rows(report, run, "compile_input_manifest", rows)
+        descriptor = report["compile_overlay"]
+        overlay = json.loads((run / descriptor["path"]).read_bytes())
+        overlay["effective_manifest"] = dict(report["compile_input_manifest"])
+        self.reseal(report, descriptor, prepare.json_bytes(overlay), run)
+        with self.assertRaisesRegex(ValueError, "effective manifest identity/origin differs"):
+            self.validate(run)
+
+    def test_overlay_nested_numeric_types_rejected_after_descriptor_update(self):
+        for path in (("schema_version",), ("catalog", "bytes"),
+                     ("base_manifest", "entries"), ("effective_manifest", "bytes"),
+                     ("changes", 0, "base", "bytes")):
+            with self.subTest(path=path):
+                report, run = self.completed()
+                descriptor = report["compile_overlay"]
+                overlay = json.loads((run / descriptor["path"]).read_bytes())
+                parent = overlay
+                for key in path[:-1]:
+                    parent = parent[key]
+                parent[path[-1]] = float(parent[path[-1]])
+                self.reseal(report, descriptor, prepare.json_bytes(overlay), run)
+                with self.assertRaisesRegex(ValueError, "fixed overlay receipt differs"):
+                    self.validate(run)
+
+    def test_schema2_descriptor_numeric_types_are_exact(self):
+        report, run = self.completed()
+        for path in (
+                ("compile_input_manifest", "bytes"), ("compile_input_manifest", "entries"),
+                ("compile_overlay", "bytes"), ("snapshot_manifest", "bytes"),
+                ("snapshot_manifest", "entries"),
+                ("source_identity", "ue", "bounded_identity", "entries"),
+                ("source_identity", "ue", "tracked_patch", "bytes")):
+            for convert in (float, bool):
+                with self.subTest(path=path, convert=convert):
+                    altered = copy.deepcopy(report)
+                    parent = altered
+                    for key in path[:-1]:
+                        parent = parent[key]
+                    parent[path[-1]] = convert(parent[path[-1]])
+                    self.write_report(altered, run)
+                    with self.assertRaisesRegex(ValueError, "invalid strict file receipt"):
+                        self.validate(run)
+
+    def test_schema2_limits_and_selection_reject_equal_float_values(self):
+        report, run = self.completed()
+        for field, key, message in (
+                ("limits", "scan_seconds", "preparation limits differs"),
+                ("limits", "max_entries", "preparation limits differs"),
+                ("selection", "entries", "selection totals/omissions differ"),
+                ("selection", "logical_bytes", "selection totals/omissions differ"),
+                ("selection", "allocation_bytes", "selection totals/omissions differ")):
+            with self.subTest(field=field, key=key):
+                altered = copy.deepcopy(report)
+                altered[field][key] = float(altered[field][key])
+                self.write_report(altered, run)
+                with self.assertRaisesRegex(ValueError, message):
+                    self.validate(run)
+
+    def test_schema2_original_identity_float_rejected_after_descriptor_update(self):
+        report, run = self.completed()
+        descriptor = report["source_identity"]["ue"]["bounded_identity"]
+        path = run / descriptor["path"]
+        rows = [json.loads(line) for line in path.read_bytes().splitlines()]
+        row = next(row for row in rows if row["type"] == "file")
+        row["identity"][3] = float(row["identity"][3])
+        self.reseal(report, descriptor, b"".join(prepare.json_bytes(row) for row in rows), run)
+        with self.assertRaisesRegex(ValueError, "original selected set/metadata drift"):
+            self.validate(run)
+
     def test_header_missing_symlink_hash_and_extra_snapshot_file_rejected(self):
         for mutation in ("missing", "symlink", "hash", "extra"):
             report, run = self.completed()
