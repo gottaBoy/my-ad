@@ -81,7 +81,6 @@ def build_environment() -> dict[str, str]:
         "DOTNET_SKIP_FIRST_TIME_EXPERIENCE": "1",
         "DOTNET_NOLOGO": "1",
         "NVIDIA_VISIBLE_DEVICES": "void", "CUDA_VISIBLE_DEVICES": "-1",
-        "UE_SDKS_ROOT": "",
     }
 
 

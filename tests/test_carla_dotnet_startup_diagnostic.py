@@ -753,6 +753,75 @@ class DiagnosticTests(unittest.TestCase):
         self.assertNotIn("DOTNET_EnableWriteXorExecute", task.build_environment())
         self.assertEqual(set(launcher.plan()["scope"].values()), {False})
 
+    def test_sdk_root_omission_matches_build_and_strips_inherited_host_value(self):
+        self.assertEqual(task.build_environment(), helpers.task.build_environment())
+        self.assertNotIn("UE_SDKS_ROOT", task.build_environment())
+        program = "import json,os; print(json.dumps(dict(os.environ), sort_keys=True))"
+        for profile in task.PROFILES:
+            with self.subTest(profile=profile):
+                output = self.root / ("sdk-environment-" + profile)
+                output.mkdir(mode=0o700)
+                planned = launcher.planned_command(profile)
+                self.assertEqual(planned[:2], ["/usr/bin/env", "-i"])
+                self.assertFalse(any(value.startswith("UE_SDKS_ROOT=") for value in planned))
+                boundary = planned.index("/usr/bin/python3")
+                with mock.patch.dict(os.environ, {"UE_SDKS_ROOT": "/host/sdk-sentinel"}), \
+                        mock.patch.object(task, "command",
+                                          return_value=[sys.executable, "-I", "-B", "-S", "-c", program]):
+                    command = task.run_command("version", output, task.time.monotonic() + 5)
+                    isolated = subprocess.run(
+                        [*planned[:boundary], sys.executable, "-I", "-B", "-S", "-c", program],
+                        check=True, capture_output=True, timeout=5,
+                    )
+                self.assertEqual(command["returncode"], 0)
+                self.assertIsNone(command["capture_error"])
+                observed = json.loads((output / "version.stdout").read_bytes())
+                self.assertEqual(observed, task.build_environment())
+                self.assertEqual(json.loads(isolated.stdout), observed)
+                self.assertNotIn("UE_SDKS_ROOT", observed)
+        self.assertNotIn("UE_SDKS_ROOT", task.gdb_script().decode())
+
+    def test_host_rejects_reintroduced_sdk_root_in_diagnostic_environment(self):
+        for profile in task.PROFILES:
+            for root in ("", "/host/sdk-sentinel"):
+                with self.subTest(profile=profile, root=root):
+                    fake = FakeTask(profile=profile)
+                    execute_task = fake.execute
+                    def forged(output):
+                        value, code = execute_task(output)
+                        value["commands"]["version"]["environment"]["UE_SDKS_ROOT"] = root
+                        (output / "task-result.json").write_text(json.dumps(value))
+                        return value, code
+                    fake.execute = forged
+                    result = self.run_fixture(fake, profile=profile)
+                    self.assertEqual(result["status"], "DOTNET_DIAGNOSTIC_FAILED")
+                    self.assertIn("command/environment/exit", result["errors"][0]["error"])
+                    self.assertTrue(result["cleaned"])
+
+    def test_old_empty_sdk_root_helper_pair_still_fails_environment_equality_guard(self):
+        fixture = self.root / "old-environment-pair"
+        fixture.mkdir(mode=0o700)
+        scripts = ROOT / "scripts/carla"
+        current = (scripts / "isolated_build_task.py").read_bytes()
+        anchor = b'        "NVIDIA_VISIBLE_DEVICES": "void", "CUDA_VISIBLE_DEVICES": "-1",\n'
+        self.assertEqual(current.count(anchor), 1)
+        old = current.replace(anchor, anchor + b'        "UE_SDKS_ROOT": "",\n')
+        self.assertEqual(hashlib.sha256(old).hexdigest(),
+                         launcher.HELPER_REVISIONS["b033190"]["isolated_build_task.py"])
+        for name in ("run_isolated_baseline.py", "dotnet_startup_diagnostic_task.py",
+                     "run_dotnet_startup_diagnostic.py"):
+            put(fixture / name, (scripts / name).read_bytes())
+        put(fixture / "isolated_build_task.py", old)
+        observed = subprocess.run(
+            [sys.executable, "-I", "-B", "-S", "-c",
+             "import runpy,sys; runpy.run_path(sys.argv[1], run_name='environment_guard_fixture')",
+             str(fixture / "run_dotnet_startup_diagnostic.py")],
+            capture_output=True, timeout=5,
+        )
+        self.assertNotEqual(observed.returncode, 0)
+        self.assertIn(b"diagnostic environment differs from fixed build_environment", observed.stderr)
+        self.assertNotIn(b"isolation helpers do not match", observed.stderr)
+
     def test_no_source_mounts_and_build_limits_unchanged(self):
         result = self.run_fixture()
         self.assertEqual(result["status"], "DOTNET_STARTUP_NOT_REPRODUCED", result["errors"])

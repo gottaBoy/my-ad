@@ -73,6 +73,18 @@ CarlaUnreal LinuxArm64 Development -architecture=arm64
 -Verbose -Log=/output/ubt.log
 ```
 
+The fixed environment omits `UE_SDKS_ROOT` in both build and startup
+diagnostic tasks. An empty value still enables AutoSDK in the selected UE
+code, then yields an empty SDK directory: UBT002 exited 6 at
+`UEBuildPlatformSDK.SetupManualSDK()` when `Directory.CreateDirectory("")`
+threw. Omission lets the existing Linux SDK discovery use its in-tree
+fallback; no SDK path, download or installer is introduced.
+The launcher's `env -i` and the task's explicit subprocess environment also
+discard an inherited host `UE_SDKS_ROOT`. Control and the explicit fsize
+profile both use this correction. Historical controls and UBT002 recorded
+the empty variable and remain immutable; the correction does not establish
+a successful new UBT attempt.
+
 The working directory is `/workspace/unreal-engine/Engine/Source`.
 No `Build.sh`, `.unrealrc`, CMake invocation, dependency rebuild, independent
 SCW invocation, target executable, shader probe, or runtime probe is launched.
@@ -359,3 +371,10 @@ entry deliberately rejects this new helper pair at its import hash check;
 its full suite must be rerun after the coordinator reviews and appends the
 pair, not bypassed here. No actual UBT/tool/container or prepared-tree
 validation/copy is part of this implementation verification.
+
+SDK-root regression fixtures run only small Python subprocesses through
+the existing build capture and `env -i` boundaries, with an inherited
+host sentinel. They require the variable to be absent in both profiles
+and reject reintroduced empty/nonempty environment claims during host
+validation. The runner source, process/evidence limits, UBT command and
+isolation/monitor APIs are unchanged by this environment correction.

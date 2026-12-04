@@ -40,6 +40,14 @@ The control's direct commands use exactly the existing `build_environment()`:
 /usr/share/dotnet/dotnet --version
 ```
 
+Both environment builders now omit `UE_SDKS_ROOT` rather than assigning an
+empty string. The empty value enabled AutoSDK in the selected UE code but
+provided no directory, causing the retained UBT002 SDK-registration
+exception. No SDK root is invented or inherited: `env -i` and the explicit
+task subprocess environment discard a host value. This correction applies
+to control and treatment; historical startup controls and receipts retain
+their original empty-variable environment and are not rewritten.
+
 Their cwd is `/output`; no source directory is available. Each command
 records argv, cwd, environment, timeout, real returncode/signal, capture
 errors, and retained stdout/stderr hashes. The executable is hashed inside
@@ -209,13 +217,16 @@ The root's named identity is compared before/after opening with its FD
 identity; ancestry or root replacement prevents attempt creation/start.
 All later attempts and writes use private-root pins. No shared directory
 is chmodded, and the build helper's private-leaf rule is unchanged.
-Only the exact pairs from `613ffac`, `d8483e0` and `b033190` are accepted,
-with `helper_revision` and both hashes recorded. The current `b033190`
-contents add an explicit UBT process profile and host disk monitor while
-keeping the reused default command, inspector, transport and cleanup APIs.
-The coordinator reviewed that default/isolation diff before adding the
-precise pair; arbitrary helper changes still fail before Docker. Earlier
-pairs remain explicit fixture/baseline compatibility, not current main.
+The allowlist retains exact historical pairs from `613ffac`, `d8483e0`
+and `b033190`, and adds the precise environment-fix pair under that fix's
+commit identity, with `helper_revision` and both hashes recorded.
+The runner hash is unchanged by SDK-root omission; only its task hash
+changes. Historical pairs use the empty-variable environment and cannot
+interoperate with the current diagnostic task: the independent environment
+equality guard still rejects that mismatch before Docker. Old identities
+are retained for historical attribution, not as an environment fallback.
+The reviewed default command, inspector, transport and cleanup APIs remain
+unchanged; arbitrary helper changes still fail the hash check.
 
 The same effective restrictions remain required: runc, Linux/arm64,
 1000:1000, read-only rootfs, network/IPC none, private cgroup namespace,
@@ -346,3 +357,12 @@ growth, verify its serialized bound and retain version success alongside
 the host resource failure. All 64 diagnostic and 49 existing runner tests pass together
 (113 tests, no skips); control behavior, task source and helper pins remain
 unchanged. No actual treatment or limit change is part of this verification.
+
+SDK-root regression fixtures run small Python subprocesses through the
+actual diagnostic capture and `env -i` boundaries. They check omission with
+a host sentinel, exact equality of both environment builders, both profile
+branches, generated fixed GDB environment and host rejection of reintroduced
+empty/nonempty values. A temporary fixture with the exact historical
+`b033190` helper bytes passes its old hash row but is rejected by the
+current diagnostic task's environment equality guard. No real .NET, GDB,
+UBT or Docker execution verifies this configuration correction.

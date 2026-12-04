@@ -480,6 +480,47 @@ class IsolatedBuildTests(unittest.TestCase):
             mock.call(task.resource.RLIMIT_FSIZE, (2199023255552, 2199023255552)),
         ])
 
+    def test_sdk_root_is_omitted_and_host_value_cannot_reach_build_child(self):
+        self.assertNotIn("UE_SDKS_ROOT", task.build_environment())
+        source = self.fixture.roots["ue"] / "Engine/Source"
+        source.mkdir()
+        program = "import json,os; print(json.dumps(dict(os.environ), sort_keys=True))"
+        for profile in task.PROFILES:
+            with self.subTest(profile=profile):
+                output = self.base / ("environment-" + profile)
+                output.mkdir(mode=0o700)
+                planned = launcher.planned_command(profile)
+                arguments = launcher.create_arguments(self.fixture.run, output, "env-fixture", profile)
+                self.assertEqual(planned[:2], ["/usr/bin/env", "-i"])
+                self.assertFalse(any(value.startswith("UE_SDKS_ROOT=") for value in planned + arguments))
+                boundary = planned.index("/usr/bin/python3")
+                with mock.patch.dict(os.environ, {"UE_SDKS_ROOT": "/host/sdk-sentinel"}), \
+                        mock.patch.object(task, "ROOTS", self.fixture.roots), \
+                        mock.patch.object(task, "fixed_command",
+                                          return_value=[sys.executable, "-I", "-B", "-S", "-c", program]):
+                    self.assertEqual(task.run_build(output), 0)
+                    isolated = subprocess.run(
+                        [*planned[:boundary], sys.executable, "-I", "-B", "-S", "-c", program],
+                        check=True, capture_output=True, timeout=5,
+                    )
+                observed = json.loads((output / "ubt.stdout").read_bytes())
+                self.assertEqual(observed, task.build_environment())
+                self.assertEqual(json.loads(isolated.stdout), observed)
+                self.assertNotIn("UE_SDKS_ROOT", observed)
+
+    def test_host_rejects_reintroduced_sdk_root_in_build_environment(self):
+        for profile in task.PROFILES:
+            for root in ("", "/host/sdk-sentinel"):
+                with self.subTest(profile=profile, root=root), self.fresh_fixture():
+                    result = self.run_fixture(
+                        profile=profile,
+                        result_mutation=lambda value, docker: value["environment"].update(UE_SDKS_ROOT=root),
+                    )
+                    self.assertEqual(result["status"], "ISOLATED_BUILD_FAILED")
+                    self.assertIn("fixed build task identity", result["errors"][0]["error"])
+                    self.assertEqual(result["source_to_binary"], "UNKNOWN")
+                    self.assertTrue(result["cleaned"])
+
     def test_default_helper_api_supports_diagnostic_specialization_without_profile_arguments(self):
         attempt = self.fixture.run / "output/diagnostic-default"
         command = ["/usr/bin/env", "-i", "/usr/bin/python3", "-I", "-B", "-S", "/task/diagnostic.py"]
