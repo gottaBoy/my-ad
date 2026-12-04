@@ -9,9 +9,17 @@ The CLI and exact per-scenario JSON are frozen in
 `scripts/carla/bridge_mock`, the fixed build is:
 
 ```text
-g++ -std=c++17 -O2 -g -DNDEBUG -Wall -Wextra -Werror -pthread bridge.cpp probe.cpp -o bridge_cpu_mock
+g++ -std=c++17 -O2 -g -DNDEBUG -Wall -Wextra -Werror -pthread -I .. bridge.cpp probe.cpp -o bridge_cpu_mock
 bridge_cpu_mock snapshot-move
 ```
+
+After the reviewed worker extraction, this working-tree build includes the
+canonical `carla_compute_worker.h` and `carla_owner_admission.h` from the parent
+directory. The evidence runner instead copies both into its flat build snapshot
+and compiles only those retained inputs. The old mock and the typed service
+share one queue/completion implementation; the mock remains a CPU fixture.
+See the [dedicated service record](carla-compute-worker-integration-20261205.md)
+and [typed Vulkan adapter record](carla-vulkan-compute-adapter-20261205.md).
 
 There is one dedicated `std::thread`, a FIFO with one queued slot, and a separate
 owner active-count admission that starts before input capture. The original

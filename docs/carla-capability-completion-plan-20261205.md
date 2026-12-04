@@ -10,11 +10,11 @@ callback修复已经独立审查，无正确性阻塞，已以 `c61a918`、`0da4
 | 项目 | 实现内容 | 状态 |
 | --- | --- | --- |
 | B收尾 | 已审查修复和格式整理已合入；补丁/收据校验通过，完整兼容396项通过、无skip | COMPLETE |
-| G外部寿命与父任务 | `5e42106`独立审查无具体正确性阻塞；补丁格式整理后可集成，覆盖仍PARTIAL | REVIEWED_CLEANUP_PENDING |
-| W专用线程服务 | `ac02d5b`审查发现旧facade的TLS退出互等及缺头文件被skip两项问题；已交回补修正/回归 | CHANGES_REQUESTED |
-| V真实类型适配 | `09a2353`独立审查无具体问题；最终已提交W上的14项复验通过，仍待W审查后合入 | REVIEWED_DEPENDENCY_PASS |
-| H真实UE协议接合 | 统一A提案与W的Token提交责任，传播caller Permit，接服务构造/关闭及真实worker线程旁路 | DEPENDS_ON_W_REVIEW_AND_V |
-| I集成与审查 | V审查与最终依赖复验通过；G整理补丁，W修正中，后续组合、学习记录和提交推送 | IN_PROGRESS |
+| G外部寿命与父任务 | 审查及同字节补丁整理通过，以`2f8c401`、`03eb001`合入；覆盖仍PARTIAL | INTEGRATED_PARTIAL |
+| W专用线程服务 | 两项审查问题修正并复审通过，以`550c64d`、`4be3528`合入，core/owner头未变 | INTEGRATED_CPU_VERIFIED |
+| V真实类型适配 | 独立审查及最终14项依赖复验通过，以`7bab766`、`8ae3a7c`合入 | INTEGRATED_CPU_VERIFIED |
+| H真实UE协议接合 | 统一A提案与W的Token提交责任，传播caller Permit，接服务构造/关闭及真实worker线程旁路 | READY_TO_DISPATCH |
+| I集成与审查 | G/W/V已合入，主工作区完整兼容432项通过、无skip；学习记录与命令已补齐 | CHECKPOINT_COMPLETE |
 | E完整引擎接入 | 默认关闭提案的共用头/include、实际有效宏和同次输入/动作/输出身份；独立新副本编译 | DEPENDS_ON_G_W_V_AND_GATES |
 | F运行验收 | GPU A/B/A和CARLA RPC/tick/传感器/退出 | PAUSED |
 
@@ -259,3 +259,70 @@ reviewer实际26项方法通过、无skip（8.846秒），含21个canonical场�
 默认规则通过空白检查，不使用排除路径或更改策略。G尚未合入，W仍修正中，
 原始runtime/profile false和全producer/返回引用/直接getter/部分初始化
 未决条件保持。
+
+## W修正交付与G表示方式核对
+
+W以 `55fb5bcc1a462f651549af1340e4d6a858b56418` 交付五文件修正：legacy
+shutdown在外层mutex之前检查真实worker身份，probe补实际TLS退出回调正常
+返回及join/资源清理顺序；必需源码缺失改为失败，并分别验证两个canonical
+头缺失不能成为SkipTest。worker记录先失败后通过的回归，最终93项方法通过、
+无skip（37.644秒），实际旧CLI保持17场景/23次backend/5次fallback。
+
+typed Service/core和owner头仍与V最终复验字节一致，无新增依赖；协调者已
+核对五文件差异与默认空白检查。原reviewer复审 `ctx_ab7b2e7c3168` 已启动，
+尚未认定问题关闭或合入，不能将作者自检替代复审。
+
+G作者回报尚未更改仓库文件：构造函数附近原始tab/行尾空白限制纯文本hunk
+的干净context。协调者以回复 `msg_214fec8838be` 允许仅在临时选定副本研究
+紧凑Git binary delta表示，必须沿用默认apply和未弱化checker、三文件应用
+结果完整字节/hash一致、默认空白检查通过。禁止完整UE源码literal payload、
+源码重排、仓库空白策略修改或无限扩大研究；若表示不满足这些条件，先回报
+具体失败项。G语义审查结论不因格式实验升级成完整引擎或运行证明。
+
+## W复审、G格式及主工作区集成
+
+W复审 `ctx_ab7b2e7c3168` 回执 `msg_e60363e6b3e4` 确认P2/P3解决、无新
+具体问题。实际5项定向方法通过、无skip：真实legacy TLS退出、两个缺头
+负测、snapshot-only旧17场景及canonical依赖回归。保留原93项作者验证，
+不将两次运行相加。core/API与owner字节未变，V最终14项依赖证明仍适用。
+
+G以 `642e7528ebf59c0068b764486887b1456c82ac7f` 只整理patch和报告，
+五份语义代码不变；默认空白检查、未更改checker及11项集中方法通过、无skip。
+9388字节artifact的PSC段2230字节，只含delta3384和delta419，无literal；
+full-index绑定精确原/新内容。协调者在两个独立临时副本再次应用新旧patch，
+三份完整源字节及下列身份全部相同，原始源码/identity无漂移：
+
+| 应用结果 | 字节 | SHA256 |
+| --- | ---: | --- |
+| DynamicRHI.h | 69443 | `7900e6cb299b09885c3e712396fb4c9f2ae2d92f542cb4c0f0be5e7a6bceab52` |
+| DynamicRHI.cpp | 36481 | `2fa2436c2d3cdf5aff6a98813ca00b1a7d7c71102e136de3d89bd8f5b6a1e609` |
+| PipelineStateCache.cpp | 153450 | `dac17977dbc1c2f8ab9b73e88cde21c7e0a8de9db729d3379119ff7b54a5d147` |
+
+G/W/V共六个worker提交已分别以表内主线commit合入。协调者新增
+`make test-carla-compute-worker`、`make test-carla-vulkan-adapter`、
+`make test-carla-parent-admission`、`make carla-parent-admission-check`，
+并纳入完整兼容入口；该入口和V集中命令清除作者worktree的include覆盖变量，
+实际使用主仓库的共用W/owner头。
+
+实际执行：
+
+```text
+make test-carla-compat          # W/V合入后
+  Ran 421 tests in 56.951s
+  OK, 0 skipped
+make carla-parent-admission-check
+  PARENT_ADMISSION_PATCH_CHECK_PASS, 3 files / 251903 B
+  coverage=PARTIAL, UNAPPLIED/UNBUILT, profile/runtime false
+make test-carla-compat          # 随后新增G
+  Ran 432 tests in 61.712s
+  OK, 0 skipped
+```
+
+432项包含此前396项、W提取/修正新增11项、V14项、G11项；不与作者93项、
+V复验14项或reviewer检查重复累加。此前421项保留为中间检查点，新增G后
+才再次运行完整入口。原生负测的预期拒绝/abandon超时包含在方法验收内，
+不是引擎运行或库恢复通过。TSAN未运行，原资源界限不变。
+
+学习与文件说明见[worker/Vulkan学习记录](carla-worker-vulkan-learning-20261205.md)。
+H具备已审查的组件依赖，接下来实现真正UE调用边界的接线；当前仍没有
+应用引擎补丁、运行UE/CARLA/Vulkan/驱动/GPU或重建已封存build003。

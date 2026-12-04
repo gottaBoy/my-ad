@@ -103,6 +103,8 @@ test-carla-tls-offline:
 .PHONY: carla-producer-lifetime-check test-carla-producer-lifetime
 .PHONY: carla-callback-wait test-carla-callback-wait
 .PHONY: carla-callback-state-check test-carla-callback-state
+.PHONY: test-carla-compute-worker test-carla-vulkan-adapter
+.PHONY: carla-parent-admission-check test-carla-parent-admission
 .PHONY: carla-isolated-prepare carla-isolated-prepare-execute test-carla-isolated-prepare
 .PHONY: carla-isolated-build carla-isolated-build-execute test-carla-isolated
 .PHONY: carla-isolated-build-dotnet carla-isolated-build-dotnet-execute
@@ -185,7 +187,8 @@ carla-dotnet-startup-treatment-execute:
 
 test-carla-compat:
 	env -u LD_LIBRARY_PATH -u LD_DEBUG -u LD_DEBUG_OUTPUT \
-		-u LD_AUDIT -u LD_PRELOAD PYTHONDONTWRITEBYTECODE=1 \
+		-u LD_AUDIT -u LD_PRELOAD -u CARLA_COMPUTE_WORKER_INCLUDE \
+		PYTHONDONTWRITEBYTECODE=1 \
 		python3 -m unittest -v tests.test_carla_tls_offline \
 			tests.test_carla_tls_historical_runtime tests.test_carla_tls_runtime_snapshot \
 			tests.test_carla_tls_historical_cpu tests.test_carla_tls_pool_native \
@@ -196,7 +199,31 @@ test-carla-compat:
 			tests.test_carla_owner_adapter_native tests.test_carla_owner_adapter_patch \
 			tests.test_carla_producer_lifetime_evidence \
 			tests.test_carla_callback_state_native tests.test_carla_callback_state_patch \
+			tests.test_carla_compute_worker_native tests.test_carla_vulkan_compute_adapter \
+			tests.test_carla_parent_admission_native tests.test_carla_parent_admission_patch \
 			tests.test_carla_worker
+
+test-carla-compute-worker:
+	env -u LD_LIBRARY_PATH -u LD_DEBUG -u LD_DEBUG_OUTPUT \
+		-u LD_AUDIT -u LD_PRELOAD PYTHONDONTWRITEBYTECODE=1 \
+		python3 -B -m unittest -v tests.test_carla_compute_worker_native
+
+test-carla-vulkan-adapter:
+	env -u LD_LIBRARY_PATH -u LD_DEBUG -u LD_DEBUG_OUTPUT \
+		-u LD_AUDIT -u LD_PRELOAD -u CARLA_COMPUTE_WORKER_INCLUDE \
+		PYTHONDONTWRITEBYTECODE=1 \
+		python3 -B -m unittest -v tests.test_carla_vulkan_compute_adapter
+
+test-carla-parent-admission:
+	env -u LD_LIBRARY_PATH -u LD_DEBUG -u LD_DEBUG_OUTPUT \
+		-u LD_AUDIT -u LD_PRELOAD PYTHONDONTWRITEBYTECODE=1 \
+		python3 -B -m unittest -v tests.test_carla_parent_admission_native \
+			tests.test_carla_parent_admission_patch
+
+carla-parent-admission-check:
+	env -u LD_LIBRARY_PATH -u LD_DEBUG -u LD_DEBUG_OUTPUT \
+		-u LD_AUDIT -u LD_PRELOAD PYTHONDONTWRITEBYTECODE=1 \
+		python3 -I -B -S scripts/carla/check_parent_admission_patch.py
 
 test-carla-callback-wait:
 	env -u LD_LIBRARY_PATH -u LD_DEBUG -u LD_DEBUG_OUTPUT \

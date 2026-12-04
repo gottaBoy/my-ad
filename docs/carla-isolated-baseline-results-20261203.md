@@ -954,3 +954,13 @@ B路callback修复随后以 `c61a918`、`0da43ec` 合入，独立审查无正确
 无skip（37.629秒），包含B22项。见[callback学习说明](carla-callback-state-learning-20261205.md)。
 G/W/V后续实现尚未交付；该结果不改变build003缓存来源PARTIAL，不更新或
 运行历史产物，也不表示真实callback传递锁序、完整UE或GPU/CARLA已验收。
+
+后续G/W/V组件经独立审查和W两项修正复审后已合入：外部父任务controller、
+一份共用专用线程队列，以及真实Vk类型快照/结果适配。详见
+[能力清单](carla-capability-completion-plan-20261205.md)及
+[学习说明](carla-worker-vulkan-learning-20261205.md)。
+主工作区W/V组合421项通过，新增G后432项通过、无skip（61.712秒）；
+G补丁身份/默认应用检查通过，三份新旧临时应用源码完整字节/hash相同。
+这里只运行有界CPU fixture及选定真实片段配合shim，没有应用引擎补丁或
+运行Vulkan/驱动/GPU/CARLA。H实际UE接线仍待实现，历史build003缓存/
+完整action绑定PARTIAL不变，已使用副本和产物未重建、重签或运行。

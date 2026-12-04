@@ -307,3 +307,23 @@ The default-off unconditional enabled compile stop is unchanged, and all
 engine/profile/runtime/GPU/product acceptance flags remain false. There was
 no engine build, loader/driver/device/GPU call, container/network/system
 change, original/prepared write, main merge or push.
+
+## Main Integration Checkpoint
+
+W's P2/P3 legacy facade and test-policy corrections passed independent
+re-review `ctx_ab7b2e7c3168`; its Service/core and owner headers remain exactly
+the dependency bytes recorded above. Main integrated W as `550c64d`/`4be3528`
+and this adapter/report as `7bab766`/`8ae3a7c`.
+
+The full main compatibility target explicitly unsets
+`CARLA_COMPUTE_WORKER_INCLUDE`, so these fourteen adapter tests compile main's
+canonical W/owner rather than a mutable author worktree. It passed 421
+methods in 56.951 s after W/V, then 432 in 61.712 s after reviewed G, with
+zero skips in both runs. The fourteen V methods are included, not added
+again to those totals.
+
+`make test-carla-vulkan-adapter` provides the focused target; its command
+wiring was inspected with `make -n`, not counted as another execution. See the
+[learning guide](carla-worker-vulkan-learning-20261205.md). Actual UE wrapper,
+context, construction and shutdown wiring remains the next H implementation;
+all engine/profile/GPU/runtime boundaries above remain unchanged.

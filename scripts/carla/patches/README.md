@@ -100,3 +100,22 @@ make test-carla-callback-state
 包括提取的真实回调函数配合简化shim，不执行真实日志/ensure/stackwalk或
 Vulkan。sink锁序和其他owner/build前提仍未证明，不能直接启用。
 用途与学习步骤见[callback说明](../../../docs/carla-callback-state-learning-20261205.md)。
+
+## 6. 默认关闭的父任务准入提案
+
+`ue-rhi-parent-admission-default-off.patch` 涉及三份RHI源码，引用共用
+`carla_parent_admission.h`；它描述读取对象前的外部保护、关闭新父任务登记、
+调度/执行scope排空和精确删除。提案仍未应用/未编译，覆盖PARTIAL，
+启用分支保留明确编译阻断。
+
+```bash
+make carla-parent-admission-check
+make test-carla-parent-admission
+```
+
+其中PipelineStateCache段用精确full-index绑定的紧凑Git delta表示，避免
+把原始tab/行尾空白复制成artifact空白错误；不包含完整源码literal。默认
+`git apply`可应用，checker在临时副本验证三份源码的实际hook与默认分支。
+格式整理前后完整应用字节相同，无需修改仓库空白策略。
+真实inner服务join、返回引用和全producer覆盖仍有条件，见
+[学习记录](../../../docs/carla-worker-vulkan-learning-20261205.md)。

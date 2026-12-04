@@ -413,3 +413,27 @@ acceptance remain unperformed; `bridge=NOT_IMPLEMENTED`, `coverage=PARTIAL`,
 `profile_enabled=false`, `engine_runtime_tested=false`,
 `gpu_runtime_tested=false`, `carla_runtime_accepted=false`,
 `fault_reproduced=false`.
+
+## Independent Review And Main Integration
+
+Review `ctx_889d5b3f5bf9`, receipt `msg_9f32f6d5453e`, found no concrete
+correctness blocker within the stated single-slot/selected-compute scope.
+Twenty-six methods passed with zero skips, including the fifteen adjacent
+owner methods. The representation cleanup above changed no semantic files.
+
+Main integrated the implementation and cleanup as `2f8c401` and `03eb001`.
+The coordinator independently applied both old and new patches to separate
+temporary selected copies and compared all three complete byte strings and
+hashes above. The five semantic files remain identical to `5e42106`, the
+9388-byte artifact has only the two inspected delta records for PSC and no
+literal source payload, and ORIGINAL bytes/metadata stayed unchanged.
+
+`make carla-parent-admission-check` passed in main: three sources / 251903 B,
+PARTIAL, UNAPPLIED/UNBUILT and all runtime/profile flags false. The two G test
+modules were added to `make test-carla-compat`, which actually passed
+432 methods in 61.712 s, zero skips, including G's eleven focused methods.
+The prior W/V-only 421-method checkpoint remains historical. Added
+`make test-carla-parent-admission`; read the
+[learning guide](carla-worker-vulkan-learning-20261205.md) for file purposes.
+Inner UE service wiring, complete producers/ref tails and runtime acceptance
+remain unproved; adopting one publication does not certify all raw callers.

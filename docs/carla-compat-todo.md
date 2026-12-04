@@ -741,6 +741,18 @@ G独立审查随后通过，26项方法无skip，声明的单槽/选定compute�
 具体正确性阻塞；作者以 `ctx_a097090826f8` 整理补丁artifact格式，要求新/
 旧应用源字节相同及默认空白检查通过后集成。W两项修正仍在进行，G/V未合入。
 
+W修正已以 `55fb5bc` 交付，93项测试和旧17场景CLI通过；core/owner头未变，
+V最终依赖范围保持。复审 `ctx_ab7b2e7c3168` 进行中。G仍仅在临时副本核对
+同字节补丁表示，主工作区未合入这些代码，运行/profile状态不变。
+
+随后W复审确认P2/P3解决、无新问题，G同字节格式整理也通过。主工作区已
+合入W `550c64d`/`4be3528`、V `7bab766`/`8ae3a7c`、G `2f8c401`/`03eb001`。
+W/V检查点421项通过；新增G后完整兼容实际432项通过、无skip（61.712秒）。
+G三源码身份/默认应用检查及旧新patch完整应用字节比较通过，原始UE未变。
+集中make入口和[学习说明](carla-worker-vulkan-learning-20261205.md)已补齐。
+实际UE协议接合H接下来实施，完整engine/runtime及全程序producer/ref寿命
+仍未验收，不能把真实CPU线程和Vk类型通过解释为驱动故障已修复。
+
 本次预检：主工作区干净；磁盘约 1.2 TiB 可用，系统内存约 85 GiB available；
 精确 cached image `6dd61c...` 仍为 Linux/arm64。UE 原树有一项已知
 `VulkanPipeline.cpp` 修改，必须保留；CARLA tracked 工作树干净。

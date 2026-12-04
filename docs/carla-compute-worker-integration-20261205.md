@@ -487,3 +487,26 @@ or prepared/build003 input was modified. TSAN is NOT_RUN; no engine
 compiler/preprocessor/generated UE/CARLA, Vulkan loader/driver/GPU,
 container, network, installation or system operation was run, and no runtime
 or profile acceptance was promoted.
+
+## Re-review And Main Integration
+
+Reviewer `ctx_ab7b2e7c3168`, receipt `msg_e60363e6b3e4`, confirmed the P2 and
+P3 resolved, with no new concrete finding. Five focused methods passed with
+zero skips, including real legacy TLS exit/return, both missing-header failure
+policies, the snapshot-only frozen runner and canonical dependencies. The
+Service/core and owner hashes above are unchanged; V's final dependency
+verification remains bound to those exact bytes.
+
+Main integrated the initial implementation and correction as `550c64d` and
+`4be3528`, and V as `7bab766`/`8ae3a7c`. `make test-carla-compat` first passed
+421 methods in 56.951 s, zero skips. After adding reviewed G, it passed
+432 methods in 61.712 s, zero skips. These totals include existing methods,
+not the author/reviewer reruns added together.
+
+The coordinator added `make test-carla-compute-worker` and
+`make test-carla-vulkan-adapter`; full compatibility uses main's canonical
+headers without the author's include override. The historical direct mock
+working-tree build now needs `-I ..`; the snapshot runner still compiles only
+its flat retained inputs. File purposes and remaining actual UE wiring are
+explained in the [Chinese learning guide](carla-worker-vulkan-learning-20261205.md).
+No UE wrapper or engine/runtime enablement is claimed by this integration.
