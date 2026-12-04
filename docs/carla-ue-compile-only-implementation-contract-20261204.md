@@ -9,10 +9,10 @@
 
 | 项目 | 本轮状态 | 负责范围 |
 | --- | --- | --- |
-| E0 共用契约 | 已记录，待实现验证 | 本文；协调者负责集成和学习记录 |
-| E1 输入准备与冻结清单 | 待派发 | `prepare_isolated_baseline.py`、新 `ue_compile_profile.py`、`config/carla/ue-compile-only-20261205.json`、准备测试 |
-| E2 host/task 构建流程 | 待派发 | `run_isolated_baseline.py`、`isolated_build_task.py`、构建测试 |
-| E3 真实选定编译证据 | 待派发 | 新 `ue_compile_evidence.py`、独立证据测试 |
+| E0 共用契约 | 已以 `09c7242` 提交，待实现验证 | 本文；协调者负责集成和学习记录 |
+| E1 输入准备与冻结清单 | Agent 已启动，实施中 | `prepare_isolated_baseline.py`、新 `ue_compile_profile.py`、`config/carla/ue-compile-only-20261205.json`、准备测试 |
+| E2 host/task 构建流程 | Agent 已启动，实施中 | `run_isolated_baseline.py`、`isolated_build_task.py`、构建测试 |
+| E3 真实选定编译证据 | Agent 已启动，实施中 | 新 `ue_compile_evidence.py`、独立证据测试 |
 | E4 集成与独立审查 | 待前三项交付 | 核对接口、固定 hash、负测和资源边界 |
 | E5 新副本准备与 CPU 编译 | 待 E4 | 固定新 profile；失败也保留真实诊断 |
 | E6 学习记录与提交推送 | 持续 | 解释结果、限制和下一步 |
@@ -21,6 +21,16 @@
 fixture 应用固定 Git blob 补丁、计算清单；E2/E3 只能用小型测试 fixture。
 E4 前不实际准备完整副本、不启动 Docker/UBT/UHT/UE 编译或 GPU/runtime。
 跨负责文件的修订先通过协调者分配，不能同时改同一文件。
+
+三组于本契约提交后从 `main` 建立隔离工作树，启动回执均为 `ready`：
+
+| 项目 | Dispatch | 工作树 |
+| --- | --- | --- |
+| E1 | `ctx_b1e744acc431` | `/home/my/orca/workspaces/my-ad/carla-e1-compile-preparation` |
+| E2 | `ctx_9f2b1226a805` | `/home/my/orca/workspaces/my-ad/carla-e2-compile-runner` |
+| E3 | `ctx_f15dd54c0f70` | `/home/my/orca/workspaces/my-ad/carla-e3-compile-evidence` |
+
+`ready` 仅证明任务已交付并启动，不代表代码、测试或引擎编译通过。
 
 ## 共用固定 Profile Helper
 

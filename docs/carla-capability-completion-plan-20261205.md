@@ -15,7 +15,7 @@ callback修复已经独立审查，无正确性阻塞，已以 `c61a918`、`0da4
 | V真实类型适配 | 独立审查及最终14项依赖复验通过，以`7bab766`、`8ae3a7c`合入 | INTEGRATED_CPU_VERIFIED |
 | H真实UE协议接合 | 两路审查通过，以`1cf41a5`、`866f4c4`合入接线提案与验证整理；完整UE未构建/应用 | INTEGRATED_PROPOSED |
 | I集成与审查 | G/W/V/H已合入，主工作区完整兼容447项通过、无skip；学习记录与命令已补齐 | CHECKPOINT_COMPLETE |
-| E完整引擎接入 | 方案已以`5433adf`合入；固定输入、执行和取证接口已记录，准备拆分实现；未真实准备/编译 | IMPLEMENTATION_CONTRACT_READY |
+| E完整引擎接入 | 方案`5433adf`与契约`09c7242`已合入；E1/E2/E3三个隔离Agent启动实现；未真实准备/编译 | IMPLEMENTATION_IN_PROGRESS |
 | F运行验收 | GPU A/B/A和CARLA RPC/tick/传感器/退出 | PAUSED |
 
 本轮交付真实可复用C++组件与调用适配，不用新的独立模拟队列替代实际接合。
@@ -446,3 +446,7 @@ Tokyo 的 2026-12-05。E 作者方案已返回并以 `5433adf` 合入：
 证据三个独立修改范围。E4 集成审查后才进行 E5 全新输入的 CPU 编译，
 不复用 build003。目标成功状态是 `COMPILE_ONLY_PASS_PARTIAL`，
 不验收最终 CARLA 链接、线程启动错误策略或 GPU/runtime。
+
+实际派发 E1 `ctx_b1e744acc431`、E2 `ctx_9f2b1226a805`、
+E3 `ctx_f15dd54c0f70`，三组均返回 `ready`，工作树和文件归属记录在上述契约。
+目前只确认启动；实现结果、聚焦测试、合并和独立审查待回报。
