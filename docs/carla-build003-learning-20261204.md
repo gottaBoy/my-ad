@@ -91,9 +91,10 @@ little-endian AArch64 和目标回执核对通过。原始输入保全、宿主�
 第 3 组，实际引用 `Engine.Cpp20` PCH，链接参数列出这四组对象文件。
 这些记录说明本轮材料如何关联，仍不足以证明全部缓存来源或程序运行行为。
 
-下一步是默认关闭的真实 owner/admission 适配与 CPU 验收：owner 管理
-对象生命期，admission 决定是否接收新任务。需要证明退出时停止接收、
-等待已有任务和 callback（回调）结束，再释放对象；失败时的结果传播
-和原线程 fallback（回退）也须验证。这些接入工作尚未完成，GPU/runtime
-另有验收项。
+后续已实现共用原生 owner/admission 组件和默认关闭的真实 hook 提案，
+见[下一阶段学习记录](carla-owner-adapter-learning-20261204.md)。owner 管理
+对象生命期，admission 决定是否接收新任务。CPU 验证覆盖停止接收、等待
+已有 token、发布结果及失效销毁凭证；真实 UE 补丁仍未应用或编译。
+实际 callback（回调）等待关系、对象寿命和失败清理仍须证明，GPU/runtime
+另有验收项，不能把组件通过当作 CARLA 已修复。
 完整证据、hash 与历史过程见[实施记录](carla-isolated-baseline-results-20261203.md)。

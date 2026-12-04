@@ -924,3 +924,18 @@ unity1、Pipeline 新增到 unity3，链接输入保留四个 unity 对象并移
 没有执行报告中的脚本或链接脚本。报告内容保持不变，保留其原始读取收据。
 本轮收尾仅更新说明和待办，不将窄关联升级为完整来源证明、真实 bridge
 接入或运行验收；GPU/runtime 继续暂停。
+
+后续 owner/admission 阶段已以 `2f0e653`、`1a52667` 合入可复用原生组件与
+未应用的六文件 UE hook 提案，见[阶段计划](carla-owner-adapter-plan-20261204.md)、
+[学习说明](carla-owner-adapter-learning-20261204.md)和
+[实施报告](carla-owner-adapter-implementation-20261204.md)。
+首次审查发现失效销毁凭证仍报告可用的 P2；修正补上5项回归，独立复审
+`ctx_28795854c2a0` 确认解决、无新增具体问题。
+
+主工作区 `make carla-owner-adapter-check` 通过，六份原始源码共357351字节
+身份一致，补丁只在临时副本应用；`make test-carla-compat` 实际349项通过、
+无skip，包含新增17项。`make -n test-carla-owner-adapter` 仅核对命令接线。
+真实补丁仍 UNAPPLIED/UNBUILT，启用分支有编译阻断；原始 UE、已使用的
+snapshot、stage 及其历史证据未修改或重建，bridge仍NOT_IMPLEMENTED。
+producer穷尽、token前对象寿命、callback锁序、失败/直接析构后清理、实际
+worker join及有效编译宏仍未证明；没有因CPU通过而启用profile或GPU/runtime。

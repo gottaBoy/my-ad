@@ -301,3 +301,40 @@ remain as described in the existing audits and build003 context. No engine
 compiler/preprocessor, generated program, UE/CARLA, Vulkan, driver, GPU,
 Docker, Craft, network/install, or system changes were executed. CPU PASS and
 patch applicability do not close those conditions or establish a GPU fix.
+
+## Coordinator Review And Integration
+
+The initial independent review `ctx_98fab272ecd7` reported the P2 above in
+`msg_0ddfdf6a97b9`. Re-review `ctx_28795854c2a0`, receipt
+`msg_6f51f1957139`, confirmed it resolved in `ea29eaf`, with no new concrete
+finding. The reviewer executed six bounded native unittest methods, comprising
+the five predicate regressions and all twelve original deterministic cases
+(17 scenario runs), all passing with zero skips. No reviewer source edits,
+engine compilation, or runtime execution occurred.
+
+The coordinator cherry-picked the implementation and correction as `2f0e653`
+and `1a52667`. The two new modules are included in `make test-carla-compat`;
+`make test-carla-owner-adapter` runs only those modules, and
+`make carla-owner-adapter-check` invokes the check-only helper.
+
+Actually executed in the main checkout on December 4, 2026:
+
+```text
+make carla-owner-adapter-check
+  OWNER_ADAPTER_PATCH_CHECK_PASS, 6 source files / 357351 B
+  patch_applied_to_original=false, full_ue_build=UNBUILT
+make test-carla-compat
+  349 unittest methods PASS in 28.742s, 0 skipped
+make -n test-carla-owner-adapter
+  Correct command expansion; dry run only, not another test execution
+```
+
+The 349 includes the 17 new methods; the author and reviewer counts are
+separate runs and are not added to this total. The new native subprocesses
+retain their existing resource bounds. All original UE inputs remain
+unmodified; neither the used build003 snapshot nor its staged executable was
+built, resealed, repaired or run in this stage. The default-off compile stop and
+all remaining conditions above are unchanged. A Chinese
+[learning guide](carla-owner-adapter-learning-20261204.md) explains the files,
+commands, token scope, review correction and the distinction from engine
+integration.

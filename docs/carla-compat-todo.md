@@ -681,6 +681,7 @@ fixture，没有对历史 manifest capture/verify、编译、启动或修改 UE/
 | 独立审查与实际准备/构建尝试 | STAGE_COMPLETE | 第三次成功及独立结果复核完成，前两次失败保留；入门见构建003学习记录 |
 | 固定 `.NET` 启动诊断与信号错误记录 | TREATMENT_VERIFIED | 启动对照及第三次真实UBT均越过fsize障碍，历史控制/失败回执不改写 |
 | 新binary的VulkanRHI编译上下文 | REVIEWED_PARTIAL | 报告已以 `e636dc4` 合入，窄关联经独立审查；主工作区复核37份小文件hash一致，完整宏/action/cache仍未证明 |
+| 原生 owner/admission 与真实 hook 提案 | CPU_VERIFIED_UNAPPLIED | `2f0e653`、`1a52667` 已合入；P2修正经复审，六文件补丁仍未应用/未编译，启用受阻断 |
 | 真实 bridge 接入与 CPU 验收 | LATER | 新基线/owner/callback/失败语义明确后推进，默认关闭 |
 | GPU A/B/A 和 CARLA runtime | PAUSED | 仍需另行授权与维护窗口 |
 
@@ -692,8 +693,12 @@ fixture，没有对历史 manifest capture/verify、编译、启动或修改 UE/
 本轮[VulkanRHI 编译上下文](carla-vulkan-build003-context-20261204.md)的独立审查
 `ctx_466cb5ce60e2` 已完成，未发现待修正问题。主工作区另核对报告身份及
 37 份小证据共 2790723 字节的大小、SHA256 和读取前后身份，一致。
-仅完成本轮保存证据的窄关联；下一项仍是默认关闭的真实 owner/admission
-适配与 CPU 验收，caller-held guard/callback 等待关系尚须证明。
+仅完成本轮保存证据的窄关联。后续已实现共用原生 owner/admission 组件，
+完成 CPU 验证与六文件真实 hook 提案，见[阶段计划](carla-owner-adapter-plan-20261204.md)
+及[学习记录](carla-owner-adapter-learning-20261204.md)。
+首次审查的 P2 失效销毁许可问题已修正并经独立复审；提案仍未应用，启用
+分支有编译阻断。caller-held guard/callback 等待关系、完整 producer、
+token 前对象寿命及真实失败清理策略尚须证明，跨线程 bridge 仍未实现。
 
 本次预检：主工作区干净；磁盘约 1.2 TiB 可用，系统内存约 85 GiB available；
 精确 cached image `6dd61c...` 仍为 Linux/arm64。UE 原树有一项已知

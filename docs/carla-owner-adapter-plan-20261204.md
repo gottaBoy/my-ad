@@ -9,11 +9,11 @@
 | 步骤 | 状态 | 交付与验收 |
 | --- | --- | --- |
 | 1. 固定接入范围 | COMPLETE | 沿用 owner 协议与源码审计，先保护外层调用，不另造队列 |
-| 2. 实现原生 owner/admission 组件 | IN_PROGRESS | 同一份 C++ 头供补丁与 CPU 测试使用，关闭/poison/generation 语义明确 |
-| 3. 生成真实 UE 默认关闭补丁 | PENDING | 覆盖外层 compute、正常 Shutdown 与直接 Destroy，默认分支保留原路径 |
-| 4. CPU 与补丁验证 | PENDING | 确定性交错、失败路径、临时源码副本应用核对；不执行 UE/Vulkan |
-| 5. 独立审查与学习记录 | PENDING | 审查实际实现，区分 CPU 结果、未应用补丁与尚未完成的 runtime |
-| 6. 提交并推送 | PENDING | 仅提交本阶段实现、测试和说明，不提交本地源码或构建产物 |
+| 2. 实现原生 owner/admission 组件 | CPU_VERIFIED | 已以 `2f0e653`、`1a52667` 合入，P2修正及5项回归经独立复审 |
+| 3. 生成真实 UE 默认关闭补丁 | DELIVERED_UNAPPLIED | 六文件提案已交付、可应用检查通过；启用分支编译阻断，真实树未修改 |
+| 4. CPU 与补丁验证 | INTEGRATION_PASS | 修正后worker的17+33项通过；主工作区完整兼容349项通过、无skip，含新增17项 |
+| 5. 独立审查与学习记录 | REVIEW_COMPLETE | `ctx_28795854c2a0` 确认P2解决、无新问题；学习说明和命令入口已补齐 |
+| 6. 提交并推送 | COMPLETE | 实现、修正、命令入口和学习记录提交并推送main；不含本地引擎或产物 |
 
 ## 为什么先做它
 
@@ -66,3 +66,48 @@ producer 关闭、stale generation、poison 后不新增 backend 决定、结果
 学习记录须解释新增文件如何产生、用途、实际执行的命令与结果；分别记录
 原生组件验证、真实 UE 补丁应用检查、完整引擎编译和运行状态。本阶段即使
 CPU 通过，也仍为 `bridge=NOT_IMPLEMENTED`、GPU/runtime 未验收。
+
+## 首轮独立审查
+
+审查回执 `msg_0ddfdf6a97b9` 指出：`Retirement::may_teardown()` 只检查历史
+角色，已移动、已结束或嵌套 reservation 被遗弃后的凭证仍可返回 true。
+后续 `begin_owner_destruction()` 的检查目前会 abort，未证明存在实际 UE
+销毁绕过，但公共 API 的授权结果不准确，合并前必须修正。
+
+修正要求是同步检查凭证仍有效、未结束、属于当前线程、已排空且未废弃；
+内部持锁调用须共用不重复加锁的谓词，避免递归锁死。补齐上述负例及
+有效 leader/nested 正例，复跑后再独立审查；首轮问题与验证历史保留。
+
+worker 后以 `ea29eaf` 交付修正，公共方法同步调用私有持锁谓词，内部
+`require_owner()` 复用同一谓词而不递归加锁。新增已移动、已结束、嵌套
+遗弃、错误线程及有效嵌套/poison 的5项回归；17项新测试及33项相邻测试
+通过、无skip。独立复审 `ctx_28795854c2a0` 已以回执 `msg_6f51f1957139`
+确认 P2 解决、没有新增具体问题；另实际执行6个定向原生测试方法，共17次
+场景运行，通过、无skip。实现及修正已分别以 `2f0e653`、`1a52667` 合入。
+补丁依然未应用/未编译，启用分支仍被阻断；复审不关闭真实接入的未决条件。
+
+入门见[学习记录](carla-owner-adapter-learning-20261204.md)，源码身份与精确
+验证历史见[实施报告](carla-owner-adapter-implementation-20261204.md)。
+新增 `make carla-owner-adapter-check`、`make test-carla-owner-adapter`，
+两个测试模块同时纳入 `make test-carla-compat`。
+
+## 主工作区集成验证
+
+2026-12-04 实际执行：
+
+```text
+make carla-owner-adapter-check
+  OWNER_ADAPTER_PATCH_CHECK_PASS
+  source_files=6, source_bytes=357351
+  patch_applied_to_original=false, full_ue_build=UNBUILT
+make test-carla-compat
+  Ran 349 tests in 28.742s
+  OK，0 skipped
+make -n test-carla-owner-adapter
+  正确展开两个新测试模块；此项仅核对命令接线
+```
+
+349项包含新增17项以及已有相邻 native/protocol/callback 测试，不与 worker
+的50项或 reviewer 的定向复核相加。完整兼容入口中的容器/Craft 等隔离负测
+使用 fixture，不是本轮启动真实服务；仅有界原生 CPU fixture 实际编译/运行。
+本轮没有应用引擎补丁、编译或启动 UE/CARLA，也未执行 Vulkan/GPU。

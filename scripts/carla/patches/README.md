@@ -66,3 +66,20 @@ git -C third_party/unreal-engine apply --check \
 `tests/test_carla_ue_shutdown_upstream_proposal.py` 会持续验证三件事：补丁对当前 fork
 **仍可干净应用**、**仍然没有被应用**、且只动 `GPUMessaging.cpp` 一个文件（改动面）。
 一旦有人把它应用了，测试会失败——这是有意的，应用与否是一个需要显式做出的决定。
+
+## 4. 默认关闭的 owner/admission 提案
+
+`ue-vulkan-owner-admission-default-off.patch` 是另一份**未应用、未编译**
+的六文件 UE 提案。它引用仓库中共用的 `scripts/carla/carla_owner_admission.h`，
+覆盖外层 compute 准入、token 传递、Shutdown 和直接 Destroy。共用头未安装
+进引擎，include path 未接入；启用分支有明确 `#error`，不能设置宏后直接启用。
+
+```bash
+make carla-owner-adapter-check
+make test-carla-owner-adapter
+```
+
+第一个命令只读核对原始六文件身份，并在临时选定源码副本应用补丁；第二个
+执行原生 CPU 和补丁负测。它们不修改原始 UE 或已封存 build003 副本，
+也不启动引擎/Vulkan/GPU。组件与提案通过不表示跨线程 bridge 已实现。
+文件用途、审查修正与未决条件见[学习记录](../../../docs/carla-owner-adapter-learning-20261204.md)。
