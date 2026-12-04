@@ -1,0 +1,199 @@
+# E 编译验证实现契约
+
+记录日期：2026-12-04，America/Los_Angeles。依赖方案沿用原文件名
+[carla-ue-compile-only-plan-20261205.md](carla-ue-compile-only-plan-20261205.md)
+中的 Tokyo 日期和固定 profile `ue-gbh-compile-only-20261205`。
+本契约固定协作接口，不表示实现、真实准备或编译已经通过。
+
+## 待办与文件归属
+
+| 项目 | 本轮状态 | 负责范围 |
+| --- | --- | --- |
+| E0 共用契约 | 已记录，待实现验证 | 本文；协调者负责集成和学习记录 |
+| E1 输入准备与冻结清单 | 待派发 | `prepare_isolated_baseline.py`、新 `ue_compile_profile.py`、`config/carla/ue-compile-only-20261205.json`、准备测试 |
+| E2 host/task 构建流程 | 待派发 | `run_isolated_baseline.py`、`isolated_build_task.py`、构建测试 |
+| E3 真实选定编译证据 | 待派发 | 新 `ue_compile_evidence.py`、独立证据测试 |
+| E4 集成与独立审查 | 待前三项交付 | 核对接口、固定 hash、负测和资源边界 |
+| E5 新副本准备与 CPU 编译 | 待 E4 | 固定新 profile；失败也保留真实诊断 |
+| E6 学习记录与提交推送 | 持续 | 解释结果、限制和下一步 |
+
+不得改动 ORIGINAL、旧 build003、副本提案或六份 canonical 头。E1 可以在小型临时
+fixture 应用固定 Git blob 补丁、计算清单；E2/E3 只能用小型测试 fixture。
+E4 前不实际准备完整副本、不启动 Docker/UBT/UHT/UE 编译或 GPU/runtime。
+跨负责文件的修订先通过协调者分配，不能同时改同一文件。
+
+## 共用固定 Profile Helper
+
+`scripts/carla/ue_compile_profile.py` 是无 CLI 的小型 helper，只用 Python 标准库；
+不得 import task、prepare、runner 或在 import 时读宿主源码/清单。
+E1 负责实现以下接口，E2/E3 据此集成：
+
+```python
+PROFILE = "ue-gbh-compile-only-20261205"
+SOURCE_COMMIT = "866f4c431ff3af6ef715850aa0c086093d5fed98"
+CATALOG_NAME = "ue-compile-only-20261205.json"
+EFFECTIVE_MANIFEST_PATH = "compile-input-manifest.jsonl"
+OVERLAY_PATH = "compile-overlay.json"
+EXPECTED_MACROS = {
+    "CARLA_UE_COMPILE_ONLY_20261205": "1",
+    "CARLA_RHI_PARENT_ADMISSION": "1",
+    "CARLA_VULKAN_DEBUG_CALLBACK_STATE": "1",
+    "CARLA_VULKAN_OWNER_ADAPTER": "1",
+    "CARLA_VULKAN_COMPUTE_SERVICE": "1",
+}
+# Immutable tuples of (root_key, root_relative_posix_path), deterministic order:
+SELECTED_TUS = (...)           # Six exact .cpp paths from the plan.
+FIXED_EVIDENCE_PATHS = (...)   # 17 overlay paths plus 11 pinned Vulkan headers.
+
+def load_catalog(path): ...
+def effective_identities(catalog): ...
+def vulkan_identities(catalog): ...
+```
+
+`load_catalog(path)` 有界读取、拒绝 symlink/重复 JSON key/未知 schema 或 profile，
+校验 helper 中冻结的整个清单 bytes/SHA256 和固定路径集合。后两个函数分别返回
+17 个处理后文件、11 个 Vulkan 声明头的
+`{(root, path): {"bytes": int, "sha256": str}}`。清单具体内部字段由 E1 定义并记录，
+必须包含方案要求的 base/proposal/effective 和 Git commit/blob 身份，不得运行时放宽。
+参数只供受控 host/task 和小型 fixture 使用，不增加任意清单/路径 CLI。
+
+各入口用明确邻接文件的 importlib loader，兼容 task 的 `python3 -I -B -S`。
+task 禁止借助环境 PYTHONPATH 或用户 site-packages。
+E2 在新 profile 下将固定 helper、evidence helper、清单复制到只读 `/task`，
+记录并复核源与复制内容身份；容器中清单位于 `/task/ue-compile-only-20261205.json`。
+旧 profile 的 helper、挂载和 CLI 行为保持不变。
+
+## 准备 Schema 2
+
+旧 preparation schema 1 原样保留。准备 API 新增末尾关键字
+`profile="control"`；CLI 只枚举 `control` 与新 profile。
+`validate_prepared_snapshot(run_dir)`、`validate_original_sources(run_dir)` 签名保持原样，
+由严格 receipt schema 选择内部校验，不自动选择执行 profile。
+runner 必须显式核对 CLI profile 与 receipt：旧两个构建 profile 对应 schema 1，
+新 profile 只能对应 schema 2。
+
+schema 2 等于 schema 1 的字段集合，加上：
+
+```text
+profile: 固定 PROFILE
+compile_input_manifest: {path, bytes, sha256, entries}
+compile_overlay: {path, bytes, sha256}
+```
+
+`schema_version` 为 2，原 `snapshot_manifest` 仍是原始复制内容。
+固定两个 LinuxArm64 目标缓存遗漏必须发生在 selected-scan 前；
+遗漏记录在原有 `selection.omissions`/cache policy，并由固定规则校验。
+原 source identity、HEAD/dirty patch 和 base manifest 不允许改成处理后身份。
+原 schema 1 选集规则不受影响。
+
+effective JSONL 不包含目录，保持 base 的确定性路径次序，加入六头后依同样根/路径顺序：
+
+- file 行严格为 `root,path,type,bytes,sha256,origin`；
+  `origin` 只允许 `ORIGINAL_COPY`、`FIXED_TREATMENT`、`PINNED_HEADER`。
+- symlink 行与 base manifest 同一 schema/内容；没有虚构的新 header source inode。
+- 所有非 overlay 文件 identity 必须等于 base；overlay 只允许固定 17 路径。
+
+`compile-overlay.json` 严格顶层字段：
+
+```text
+schema_version: 1
+profile: PROFILE
+source_commit: SOURCE_COMMIT
+catalog: {bytes, sha256}
+base_manifest: 原 snapshot_manifest descriptor
+effective_manifest: compile_input_manifest descriptor
+omissions: 固定新增遗漏 [{root,path,reason}, ...]
+changes: 17 项 [{root,path,kind,base,proposal,effective,source}, ...]
+```
+
+`changes` 依 root/path 排序；kind 只允许 `SOURCE_TREATMENT`（十文件）、
+`TARGET_DEFINITIONS`（Target.cs）、`PINNED_HEADER`（六头）。
+base/proposal/effective 为 bytes/SHA256 identity；新头 base/proposal 为 null；
+Target.cs 的 proposal 等于 base。`source` 对新头为固定 `{commit,path,blob}`，
+其余为 null；三补丁 Git 身份由 catalog 提供。
+E1 可另外提供内部生成/校验函数，但不得更改上述跨组件字段。
+
+准备阶段先完成真实 base-copy 校验，再处理并校验 effective manifest。
+构建后只复核 ORIGINAL 和所有封存元数据，不将已构建副本误作 pristine 输入。
+新增处理、头文件和元数据也计入准备预算及空间检查。
+
+## Task 与 Host
+
+E2 保持现有 helper 的无参数行为，为下列函数增加默认 `profile="control"`：
+`fixed_command`、`selected_evidence`、`evidence_paths`、`inventory`。
+`classify` 新增末尾关键字 `profile="control", compile_evidence=None`；
+新 profile 的成功由经 E3 验证的证据决定，不能由日志标签或旧 binary 决定。
+新 profile 的 fixed_command 只在原 UBT argv 尾追加 `-NoLink`。
+`prepared_inventory` 新增可选 profile 参数，新 profile 从封存 effective manifest 选取；
+新 28 个 fixed evidence 文件必须在前后 inventory 内，并由 host 按固定 identity 复核。
+
+新 profile 明确继承 dotnet 2 TiB process fsize 与 host disk monitor，
+保持原全部 CPU/内存/进程/磁盘/日志/无网络/无 GPU 约束。
+总 4h deadline 从新 profile 的 task 开始计算，传给 UBT 与所有派生编译动作；
+不能为每次重放重新计时。`run_build` 可增加 profile/deadline 关键字，默认行为保持。
+host 的总 wall bound 继续包含 inventory 与取证。
+
+真实 UBT/container exit 0、有效 effective 输入、E3 证据齐全才可：
+
+```text
+status: COMPILE_ONLY_PASS_PARTIAL
+task_exit: 0
+source_to_binary: UNKNOWN
+full_action_binding: false
+thread_start_linkage: UNPROVEN
+compile_evidence: {path: selected/compile-evidence.json, bytes, sha256}
+```
+
+不创建 stage，不复制/晋升旧 binary/target receipt。
+失败保留原始 UBT exit、日志、部分证据和真实失败阶段，不能改报编译通过。
+所有 runtime/scope 布尔值仍 false，bridge 沿用 NOT_IMPLEMENTED。
+
+## E3 证据 Helper
+
+`scripts/carla/ue_compile_evidence.py` 无 CLI、无 import-time 宿主读取，
+无 task/prepare/runner 循环 import。只供固定新 profile 使用：
+
+```python
+def collect_selected_evidence(
+    roots, output, before, after, *,
+    deadline, initial_free, task_api, catalog,
+): ...
+
+def validate_selected_evidence(
+    output, roots, descriptor, before, after, *,
+    task_api, catalog,
+): ...
+```
+
+collect 只从本次 after inventory 和固定六 TU 查找实际 rsp/unity/PCH/Definitions，
+严格解析固定 UE clang GNU response 结构，拒绝未知命令、逃逸路径、插件/config 和
+任意 extra execution。使用实际 ABI、PCH、include 顺序及源文件，
+只将对象/dependency 输出改至 `/output/selected/`，unity 去重最多六次编译重放。
+同输入的 `-E -dM`、`-H` 诊断也共享 deadline 和磁盘/日志/累计输出上限。
+不能用手工 namespace、fake Vulkan、手动先 include V 或系统 Vulkan 代替真实闭包。
+
+collect 成功保存 `selected/compile-evidence.json` 并返回其 descriptor。
+失败抛出 ValueError/OSError，留下部分有界日志/输出；不能返回成功 descriptor。
+validate 对成功 descriptor 和保留文件重新 hash/解析，按固定路径核对 host roots，
+返回验过的证据 dict；证据不完整或修改则拒绝。host roots 与 container roots 的
+路径转换只允许固定三根，不能执行宿主重放命令。
+
+证据 JSON 至少包含这些固定顶层字段，其余详细 child schema 由 E3 在代码和测试冻结：
+`schema_version=1,profile,status=SELECTED_COMPILE_PASS_PARTIAL,tus,actions,macro_scan,files,
+source_to_binary=UNKNOWN,full_action_binding=false,thread_start_linkage=UNPROVEN`。
+六 TU 映射、重放 exit/工具/argv/cwd/输入输出身份、实际五宏=1、全部目标 compile/PCH
+宏冲突扫描、六 canonical 头和 11 Vulkan 声明来源、PCH context、C++ standard/
+exceptions/RTTI/libc++ ABI 都必须有真实证据。无动作、macro=0、旧 PCH、仅日志标签、
+缺失 include 闭包、重复/未知 rsp 或被篡改输出均不能验收。
+
+task_api 仅使用已有读写/hash/path/budget/environment 常量和函数：
+`regular_file,directory_fd,file_identity,read_bytes,write_new,write_json,check_disk_budget,
+build_environment,tool_paths,SCOPE,ROOTS,MAX_FILE,MAX_JSON,MAX_LOG,MAX_HASH_BYTES,MAX_ENTRIES`。
+如需增加跨组 API，先给协调者发具体签名，不能私自猜测。
+
+## 集成验收
+
+各组提交具体实现、聚焦测试结果、文件/接口说明和实际未解决项；不推送主分支。
+协调者合并后进行接口检查和独立审查，再冻结最终清单才进入 E5。
+不因编译成功将 producer 寿命、callback 锁序、部分初始化、线程启动失败与最终线程库
+链接等运行门槛改成已满足。

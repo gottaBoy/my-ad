@@ -15,7 +15,7 @@ callback修复已经独立审查，无正确性阻塞，已以 `c61a918`、`0da4
 | V真实类型适配 | 独立审查及最终14项依赖复验通过，以`7bab766`、`8ae3a7c`合入 | INTEGRATED_CPU_VERIFIED |
 | H真实UE协议接合 | 两路审查通过，以`1cf41a5`、`866f4c4`合入接线提案与验证整理；完整UE未构建/应用 | INTEGRATED_PROPOSED |
 | I集成与审查 | G/W/V/H已合入，主工作区完整兼容447项通过、无skip；学习记录与命令已补齐 | CHECKPOINT_COMPLETE |
-| E完整引擎接入 | `ctx_a8506973d4aa`只读核对既有隔离工具的下一步编译方案；未复制、编译或执行引擎 | PLAN_IN_PROGRESS |
+| E完整引擎接入 | 方案已以`5433adf`合入；固定输入、执行和取证接口已记录，准备拆分实现；未真实准备/编译 | IMPLEMENTATION_CONTRACT_READY |
 | F运行验收 | GPU A/B/A和CARLA RPC/tick/传感器/退出 | PAUSED |
 
 本轮交付真实可复用C++组件与调用适配，不用新的独立模拟队列替代实际接合。
@@ -433,3 +433,16 @@ G/B/H默认apply组合、真实选定wrapper/manager片段配shim以及guard负�
 入门与文件用途见[H接线学习记录](carla-ue-compute-wiring-learning-20261205.md)，
 完整源码身份和审查见[实施报告](carla-ue-compute-wiring-20261205.md)。
 E下一步仍只读制定隔离编译方案，真实引擎/GPU/CARLA尚未运行。
+
+## E 编译验证实现起点
+
+本次更新日期为 2026-12-04，America/Los_Angeles；前文与固定 profile 名称沿用
+Tokyo 的 2026-12-05。E 作者方案已返回并以 `5433adf` 合入：
+[真实 UE 编译方案](carla-ue-compile-only-plan-20261205.md)。
+当前工作区无真实副本准备、Docker 或引擎编译的新执行结果。
+
+[实现接口与待办](carla-ue-compile-only-implementation-contract-20261204.md)
+将工作拆为 E1 输入准备/固定清单、E2 host/task 的 NoLink 流程、E3 选定真实编译
+证据三个独立修改范围。E4 集成审查后才进行 E5 全新输入的 CPU 编译，
+不复用 build003。目标成功状态是 `COMPILE_ONLY_PASS_PARTIAL`，
+不验收最终 CARLA 链接、线程启动错误策略或 GPU/runtime。
