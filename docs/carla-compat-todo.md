@@ -753,6 +753,10 @@ G三源码身份/默认应用检查及旧新patch完整应用字节比较通过�
 实际UE协议接合H接下来实施，完整engine/runtime及全程序producer/ref寿命
 仍未验收，不能把真实CPU线程和Vk类型通过解释为驱动故障已修复。
 
+G/W/V集成检查点 `3209de9` 已推送，H真实UE接线任务
+`ctx_0f96ff31c897` 已在独立子工作树启动。该任务统一Token/Permit提交边界、
+服务构造与关闭，不提前移除启用阻断；实际源码未应用，GPU/CARLA仍暂停。
+
 本次预检：主工作区干净；磁盘约 1.2 TiB 可用，系统内存约 85 GiB available；
 精确 cached image `6dd61c...` 仍为 Linux/arm64。UE 原树有一项已知
 `VulkanPipeline.cpp` 修改，必须保留；CARLA tracked 工作树干净。

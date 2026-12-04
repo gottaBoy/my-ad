@@ -13,9 +13,9 @@ callback修复已经独立审查，无正确性阻塞，已以 `c61a918`、`0da4
 | G外部寿命与父任务 | 审查及同字节补丁整理通过，以`2f8c401`、`03eb001`合入；覆盖仍PARTIAL | INTEGRATED_PARTIAL |
 | W专用线程服务 | 两项审查问题修正并复审通过，以`550c64d`、`4be3528`合入，core/owner头未变 | INTEGRATED_CPU_VERIFIED |
 | V真实类型适配 | 独立审查及最终14项依赖复验通过，以`7bab766`、`8ae3a7c`合入 | INTEGRATED_CPU_VERIFIED |
-| H真实UE协议接合 | 统一A提案与W的Token提交责任，传播caller Permit，接服务构造/关闭及真实worker线程旁路 | READY_TO_DISPATCH |
+| H真实UE协议接合 | `ctx_0f96ff31c897`已启动：统一Token提交责任、Permit传播、服务构造/关闭及真实线程旁路 | IN_PROGRESS |
 | I集成与审查 | G/W/V已合入，主工作区完整兼容432项通过、无skip；学习记录与命令已补齐 | CHECKPOINT_COMPLETE |
-| E完整引擎接入 | 默认关闭提案的共用头/include、实际有效宏和同次输入/动作/输出身份；独立新副本编译 | DEPENDS_ON_G_W_V_AND_GATES |
+| E完整引擎接入 | 默认关闭提案的共用头/include、实际有效宏和同次输入/动作/输出身份；独立新副本编译 | DEPENDS_ON_H_AND_REMAINING_GATES |
 | F运行验收 | GPU A/B/A和CARLA RPC/tick/传感器/退出 | PAUSED |
 
 本轮交付真实可复用C++组件与调用适配，不用新的独立模拟队列替代实际接合。
@@ -326,3 +326,20 @@ V复验14项或reviewer检查重复累加。此前421项保留为中间检查点
 学习与文件说明见[worker/Vulkan学习记录](carla-worker-vulkan-learning-20261205.md)。
 H具备已审查的组件依赖，接下来实现真正UE调用边界的接线；当前仍没有
 应用引擎补丁、运行UE/CARLA/Vulkan/驱动/GPU或重建已封存build003。
+
+## H实际派发
+
+检查点及学习记录以 `3209de9` 提交并推送后，H在明确的 `main` 基础上建立
+独立子工作树，派发返回ready：
+
+```text
+dispatch: ctx_0f96ff31c897
+task: task_96192d59aae0
+workspace: /home/my/orca/workspaces/my-ad/carla-ue-worker-wiring
+```
+
+H负责真实六文件提案中的Permit显式传递、原wrapper body的单次执行、
+每owner服务构造/关闭、join先于三阶段清理；继续默认关闭并保留启用#error。
+不另造队列或修改G/B语义。若确需增加W只读线程身份访问器，必须单独说明、
+测试并在主工作区重跑依赖，不能沿用变更前的字节证明。交付后再独立审查。
+这次派发不表示H实现或完整引擎编译已经完成。
