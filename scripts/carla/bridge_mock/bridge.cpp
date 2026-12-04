@@ -154,7 +154,8 @@ void Ticket::notify_spurious() { ticket_.notify_spurious(); }
 void Ticket::wait_for_predicate_checks(std::size_t count) { ticket_.wait_for_predicate_checks(count); }
 void Ticket::wait_for_terminal() { ticket_.wait_for_terminal(); }
 void Bridge::shutdown() {
-  if (carla_compute::detail::in_backend()) return;
+  // Native thread-exit callbacks run after the backend guard has cleared.
+  if (carla_compute::detail::in_backend() || core_.on_worker_thread()) return;
   std::lock_guard<std::mutex> shutdown_lock(shutdown_mutex_);
   {
     std::lock_guard<std::mutex> lock(owner_mutex_);

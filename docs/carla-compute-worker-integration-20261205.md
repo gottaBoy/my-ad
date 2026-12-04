@@ -354,3 +354,136 @@ afterward, while W's permit owns that pair. Real integration must reconcile
 those ownership points and never execute both pairs on the same token.
 Actual wrapper/context/construction/shutdown changes remain deferred and
 NOT_RUN; no UE proposal or engine source was edited here.
+
+## Review Follow-up: Legacy Shutdown And Required Sources
+
+Follow-up task `task_1d2f8fc42327`, dispatch `ctx_05813910159e`, addresses
+independent review `ctx_476e4c094cd9`, receipt `msg_3964af307686`. The original
+W commit is `ac02d5b10a2026e81a59102a92be8a36b8f53fe9`; it remained unmerged
+when this follow-up began. The earlier ninety-method runs, artifact paths and
+source identities above are preserved as history, not relabelled as these
+new source bytes.
+
+P2 concerns the legacy facade's additional shutdown mutex. Its backend guard
+is already cleared when native thread-local destructors run. A legitimate
+backend can register TLS cleanup that calls `Bridge::shutdown()` on the same
+still-live object. The controller holds `Bridge::shutdown_mutex_` while the
+shared core joins that worker, so entering the facade mutex from TLS cleanup
+deadlocks before the core can reject self-join. This is legacy facade
+hardening for an edge that also existed before extraction, not a demonstrated
+regression in the new typed Service.
+
+`Bridge::shutdown()` now also checks `core_.on_worker_thread()` before taking
+its outer mutex. Normal caller shutdown, joining, owner-active accounting and
+the core protocol are unchanged. No lock, detach, forced return from accepted
+work or simulated completion was added.
+
+The real compiled legacy regression lives in the existing `probe.cpp` and
+uses the isolated `BRIDGE_MOCK_THREAD_EXIT_TEST` entry. An accepted backend on
+the actual legacy worker registers a thread-local destructor, then blocks on
+the existing CV Gate. The controller's shutdown-close hook proves it holds
+the facade shutdown mutex before the backend is released. TLS entry and
+successful return from the same object's shutdown each signal an Event.
+The test waits for those Events and the actual native join, verifies the
+admission still retains resources, then drops it on the original caller and
+checks one resource destruction and one exact handle cleanup. It must exit
+normally with status zero and empty stdout/stderr; a timeout is an error,
+never a passing result. There are no sleeps or scheduling assumptions.
+The ordinary seventeen-case CLI and its JSON/count contract are unchanged.
+
+P3 concerns `NativeIntegrationTest` treating missing required implementation
+sources as an unavailable environment. Source absence now calls `self.fail`
+with the missing required names before checking host/compiler availability.
+Only the existing host GCC or Linux `/proc` checks may skip. Two policy
+regressions each build an inert temporary source-path fixture omitting one
+canonical header, run the actual integration test into a separate
+`unittest.TestResult`, and require exactly one failure, no errors and no
+skips. They verify the missing name, absence of a fake PASS, and zero compiler
+lookup/probe calls. They never remove, rename or write a real header or engine
+input; no compile can escape a copied snapshot because no build is attempted
+on this failure path. Existing runner missing/symlink/drift negatives remain.
+
+| Follow-up file | Purpose |
+| --- | --- |
+| `scripts/carla/bridge_mock/bridge.cpp` | Reject worker/TLS shutdown before the legacy facade mutex |
+| `scripts/carla/bridge_mock/probe.cpp` | Deterministic actual legacy TLS cleanup, join and resource regression |
+| `tests/test_carla_bridge_cpu_native.py` | Compile/run that isolated entry under existing limits and NDEBUG |
+| `tests/test_carla_bridge_cpu_runner.py` | Required-source failure policy and separate negatives for each canonical header |
+| This document | Review findings, actual red/green evidence, final identities and unchanged integration gates |
+
+Before the two fixes, the new tests were run against the original behavior:
+
+```text
+python3 -B -m unittest -v \
+  tests.test_carla_bridge_cpu_native.BridgeCpuNativeTest.test_legacy_thread_exit_shutdown_returns_before_controller_join_and_owner_cleanup \
+  tests.test_carla_bridge_cpu_runner.RequiredSourcePolicyTest
+  3 tests, 16.997s: 2 failures, 1 error, 0 skipped
+  TLS regression: TimeoutExpired at the existing 10-second wall bound
+  Each missing-header regression: inner SkipTest correctly rejected
+```
+
+After the minimal fixes, the same command completed normally:
+
+```text
+3 tests PASS, 0 skipped, 6.990s
+```
+
+The failed baseline is retained as red-test evidence and is not counted as a
+passing timeout. The final broader run was:
+
+```text
+python3 -B -m unittest -q tests.test_carla_compute_worker_native \
+  tests.test_carla_bridge_cpu_native tests.test_carla_bridge_cpu_runner \
+  tests.test_carla_owner_adapter_native tests.test_carla_owner_protocol
+  93 unittest methods PASS, 0 skipped, 37.644s
+  7 typed service + 10 legacy native + 37 runner + 15 owner adapter
+  + 24 owner protocol methods
+```
+
+This is the original ninety methods plus the three new regressions. Focused
+and repeated runs are not added to that count. Ordinary caller shutdown, the
+existing typed Service thread-exit case, A/P2 owner cases and original runner
+source/symlink/drift checks all passed.
+
+The actual `python3 -B scripts/carla/run_bridge_cpu_mock.py` CLI was rerun
+once after these code changes. It returned `BRIDGE_CPU_MOCK_PASS`, native
+integration PASS, all 17 frozen cases, 23 backend calls and five fallbacks.
+Its raw compiler/process/maps/exit evidence, exact five-source snapshot,
+unchanged controller and final `result.json` are retained at:
+
+```text
+artifacts/carla-bridge-cpu/bridge-cpu-20261204T174315Z-y8jm8knw/
+```
+
+That is the runner's actual UTC directory stamp. All engine/GPU/product flags
+remain false and TSAN remains NOT_RUN. Earlier artifact directories above
+were not overwritten or resealed.
+
+The typed Service/core/public API and canonical owner bytes are unchanged.
+The coordinator reported V commits `09a2353` and `741ec46` with fourteen
+dependent tests already bound to this same 19206-byte W header. This
+follow-up does not invalidate that header identity and does not rerun V's
+full suite. No new included dependency was introduced.
+
+Follow-up source identities:
+
+| Source | Bytes | SHA256 |
+| --- | ---: | --- |
+| `bridge.h` (unchanged) | 4630 | `7319615a1103acea0b0cc26a50613e310f4142c01d42bc7f21ae33eee43c0daa` |
+| `bridge.cpp` | 7400 | `a7f359a1727e94438e16a642b0077b09391c37f1d5dc1865148fba9df584fd78` |
+| `probe.cpp` | 38215 | `35e3ad50aeefa5eb946c5ff33d7c639f25d95fafc3f792bc16e674c09992adba` |
+| `carla_compute_worker.h` (unchanged) | 19206 | `827dac549912173a75e100d88393bbe8eaa6834bd81d64a80b61d316ec0a065b` |
+| `carla_owner_admission.h` (unchanged) | 19128 | `f4be7561c08f8a911852e7900f2bcb8f5cee8e24a70eb9f1c13cfa7b644bad72` |
+| `run_bridge_cpu_mock.py` (unchanged) | 25369 | `cdf391eb26b870801a503f47d902107a90b41702d711063fd55b1d7d4c3cae97` |
+| `test_carla_bridge_cpu_native.py` | 12048 | `b2cf80c8ae1636bc84e1c26ac75bb28c3c4fe4d9bf562826558bd99e2a48ff74` |
+| `test_carla_bridge_cpu_runner.py` | 43014 | `a9862cae61506b1da5d4ddb409379a0a43868e5b4ccc7e180e8c75da1642081e` |
+
+All prior CPU/AS/core/wall/CPU/file ceilings and tighter inherited limits
+remain unchanged. The remaining external producer/object/returned-reference
+lifetime, real wrapper commit/return reconciliation, callback, platform
+thread-start, engine build and runtime gates remain open. No Makefile,
+coordinator plan, old receipt, UE proposal, other agent file, original source
+or prepared/build003 input was modified. TSAN is NOT_RUN; no engine
+compiler/preprocessor/generated UE/CARLA, Vulkan loader/driver/GPU,
+container, network, installation or system operation was run, and no runtime
+or profile acceptance was promoted.

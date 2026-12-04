@@ -263,6 +263,13 @@ class BridgeCpuNativeTest(unittest.TestCase):
         self.assertEqual("", result.stdout)
         self.assertEqual("", result.stderr)
 
+    def test_legacy_thread_exit_shutdown_returns_before_controller_join_and_owner_cleanup(self):
+        binary = self.build("legacy_thread_exit", ["-DBRIDGE_MOCK_THREAD_EXIT_TEST"])
+        result = native_command([str(binary)])
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertEqual("", result.stdout)
+        self.assertEqual("", result.stderr)
+
     def test_no_runtime_gpu_dependencies_in_elf(self):
         readelf = shutil.which("readelf")
         if readelf is None:

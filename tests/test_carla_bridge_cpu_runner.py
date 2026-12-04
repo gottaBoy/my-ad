@@ -763,11 +763,41 @@ class ResourceAndProcessTest(unittest.TestCase):
                 runner.validate_process(record)
 
 
+class RequiredSourcePolicyTest(unittest.TestCase):
+    def assert_missing_header_fails_before_any_build(self, missing):
+        with tempfile.TemporaryDirectory(prefix="carla-required-source-") as temporary:
+            source = Path(temporary)
+            for name in runner.SOURCE_NAMES:
+                if name != missing:
+                    (source / name).write_text("inert source policy fixture\n")
+            result = unittest.TestResult()
+            case = NativeIntegrationTest(
+                "test_real_reviewed_native_sources_build_and_run_all_seventeen")
+            with mock.patch.object(runner, "source_path", side_effect=lambda name: source / name), \
+                    mock.patch.object(runner, "run_probe") as probe, \
+                    mock.patch.object(shutil, "which") as compiler:
+                case.run(result)
+            self.assertEqual(1, result.testsRun)
+            self.assertEqual([], result.skipped, "missing implementation must fail, not skip")
+            self.assertEqual([], result.errors)
+            self.assertEqual(1, len(result.failures))
+            self.assertIn("missing required native sources: " + missing, result.failures[0][1])
+            self.assertNotIn("BRIDGE_CPU_MOCK_PASS", result.failures[0][1])
+            probe.assert_not_called()
+            compiler.assert_not_called()
+
+    def test_missing_canonical_compute_header_fails_instead_of_skipping(self):
+        self.assert_missing_header_fails_before_any_build("carla_compute_worker.h")
+
+    def test_missing_canonical_owner_header_fails_instead_of_skipping(self):
+        self.assert_missing_header_fails_before_any_build("carla_owner_admission.h")
+
+
 class NativeIntegrationTest(unittest.TestCase):
     def test_real_reviewed_native_sources_build_and_run_all_seventeen(self):
         absent = [name for name in runner.SOURCE_NAMES if not runner.source_path(name).is_file()]
         if absent:
-            self.skipTest("NOT_RUN: reviewed native sources absent: " + ", ".join(absent))
+            self.fail("missing required native sources: " + ", ".join(absent))
         if not shutil.which("g++", path="/usr/bin:/bin"):
             self.skipTest("NOT_RUN: existing g++ unavailable; no install or substitute")
         if not Path("/proc/self/maps").is_file():

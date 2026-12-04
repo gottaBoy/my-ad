@@ -684,6 +684,62 @@ Counts joined_shutdown() {
 }
 
 // Supplementary compiled-unit entry: does not expand the frozen scenario CLI.
+[[maybe_unused]] void legacy_thread_exit_shutdown_unit() {
+  Event closed;
+  Event tls_entered;
+  Event tls_returned;
+  Event joined;
+  Gate backend;
+  Hooks hooks;
+  hooks.on_shutdown_closed = [&] { closed.set(); };
+  hooks.on_workers_joined = [&] { joined.set(); };
+  Fixture f(hooks);
+  struct ExitCleanup {
+    Bridge* bridge;
+    Event* entered;
+    Event* returned;
+    ~ExitCleanup() noexcept {
+      entered->set();
+      bridge->shutdown();
+      returned->set();
+    }
+  };
+  f.fake.before = [&](std::size_t, const Input&) {
+    check(std::this_thread::get_id() == f.bridge.worker_id(),
+          "legacy TLS cleanup registered outside actual worker");
+    static thread_local ExitCleanup cleanup{&f.bridge, &tls_entered, &tls_returned};
+    static_cast<void>(cleanup);
+    backend.enter();
+  };
+  auto admission = f.admit();
+  Ticket ticket = f.submit(admission);
+  backend.wait();
+  std::atomic<bool> shutdown_done{false};
+  Thread closer([&] {
+    f.bridge.shutdown();
+    shutdown_done = true;
+  });
+  // The close hook runs with the facade's shutdown mutex held, before join.
+  closed.wait();
+  f.resources.reset();
+  check(!f.bridge.joined() && f.destroyed == 0 && !shutdown_done,
+        "legacy controller skipped running backend or retained owners");
+  backend.open();
+  f.take_default(ticket);
+  tls_entered.wait();
+  tls_returned.wait();
+  joined.wait();
+  check(f.bridge.joined() && f.workers_joined && !shutdown_done &&
+            f.destroyed == 0 && !f.fake.resources.expired(),
+        "legacy join/TLS return did not precede owner cleanup");
+  admission = {};
+  closer.join();
+  Counts counts = f.finish();
+  check(shutdown_done && counts.driver == 1 && counts.fallback == 0 &&
+            f.fake.cleanups == 1 && f.destroyed == 1 && !f.early_destroy,
+        "legacy thread-exit regression did not join and clean exactly once");
+}
+
 [[maybe_unused]] void unsupported_fallback_shutdown_unit() {
   Event closed;
   Gate backend;
@@ -996,7 +1052,12 @@ int main(int argc, char** argv) {
 #ifdef BRIDGE_MOCK_FORCE_FAILURE
     check(false, "forced always-on assertion failure");
 #endif
-#ifdef BRIDGE_MOCK_UNIT_TESTS
+#if defined(BRIDGE_MOCK_THREAD_EXIT_TEST)
+    static_cast<void>(argc);
+    static_cast<void>(argv);
+    legacy_thread_exit_shutdown_unit();
+    return 0;
+#elif defined(BRIDGE_MOCK_UNIT_TESTS)
     static_cast<void>(argc);
     static_cast<void>(argv);
     unsupported_fallback_shutdown_unit();
