@@ -100,6 +100,7 @@ test-carla-tls-offline:
 .PHONY: carla-bridge-cpu test-carla-bridge-cpu carla-bridge-source-audit test-carla-bridge-source-audit
 .PHONY: carla-owner-protocol test-carla-owner-protocol
 .PHONY: carla-owner-adapter-check test-carla-owner-adapter
+.PHONY: carla-producer-lifetime-check test-carla-producer-lifetime
 .PHONY: carla-callback-wait test-carla-callback-wait
 .PHONY: carla-isolated-prepare carla-isolated-prepare-execute test-carla-isolated-prepare
 .PHONY: carla-isolated-build carla-isolated-build-execute test-carla-isolated
@@ -192,6 +193,7 @@ test-carla-compat:
 			tests.test_carla_bridge_cpu_runner tests.test_carla_bridge_source_audit \
 			tests.test_carla_owner_protocol tests.test_carla_callback_wait \
 			tests.test_carla_owner_adapter_native tests.test_carla_owner_adapter_patch \
+			tests.test_carla_producer_lifetime_evidence \
 			tests.test_carla_worker
 
 test-carla-callback-wait:
@@ -224,6 +226,16 @@ carla-owner-adapter-check:
 	env -u LD_LIBRARY_PATH -u LD_DEBUG -u LD_DEBUG_OUTPUT \
 		-u LD_AUDIT -u LD_PRELOAD PYTHONDONTWRITEBYTECODE=1 \
 		python3 -I -B -S scripts/carla/check_owner_adapter_patch.py
+
+test-carla-producer-lifetime:
+	env -u LD_LIBRARY_PATH -u LD_DEBUG -u LD_DEBUG_OUTPUT \
+		-u LD_AUDIT -u LD_PRELOAD PYTHONDONTWRITEBYTECODE=1 \
+		python3 -B -m unittest -v tests.test_carla_producer_lifetime_evidence
+
+carla-producer-lifetime-check:
+	env -u LD_LIBRARY_PATH -u LD_DEBUG -u LD_DEBUG_OUTPUT \
+		-u LD_AUDIT -u LD_PRELOAD PYTHONDONTWRITEBYTECODE=1 \
+		python3 -I -B -S scripts/carla/check_producer_lifetime_evidence.py
 
 test-carla-bridge-cpu:
 	env -u LD_LIBRARY_PATH -u LD_DEBUG -u LD_DEBUG_OUTPUT \

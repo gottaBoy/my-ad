@@ -1,6 +1,6 @@
 # CARLA Producer Lifetime Integration Evidence
 
-Date: 2026-12-04, America/Los_Angeles. Placement: this machine (local), the
+Date: 2026-12-04, America/New_York. Placement: this machine (local), the
 user's DGX Spark workspace. Work item C, worker base `091b90d`; coordinator
 plan read from main commit `91c73d9`.
 
@@ -251,3 +251,32 @@ resealed too-short sources, traversal/symlink/special-file inputs, oversized
 inputs and final identity drift. Existing helper fixture tests also exercise
 read-time replacement and mutation. They establish receipt-checker behavior
 with synthetic text, not engine lifetime or concurrency correctness.
+
+## Independent Review And Main Integration
+
+Reviewer `ctx_7775ea27b22c`, receipt `msg_af9d74238410`, found no concrete
+implementation or semantic blocker. It independently corroborated the key
+registered result/event, graph/pool completion and Launch/render/shader/RHI
+exit ordering, and the pre-member-Gate lifetime limitation. It ran the twenty
+focused fixture tests with zero skips and one real-root verifier; all passed.
+Its bounded semantic source reads totaled 3285351 B across the selected
+twenty-two unique files, including repeats. The minor timezone label was
+corrected to the coordinator workspace's America/New_York.
+
+The coordinator integrated the four-file delivery as `1a86e26`, added
+`make carla-producer-lifetime-check` and `make test-carla-producer-lifetime`,
+and included the test module in `make test-carla-compat`. Main actually ran:
+
+```text
+make carla-producer-lifetime-check
+  PRODUCER_LIFETIME_EVIDENCE_VERIFIED, PARTIAL
+  22 files / 1710614 B / 83 ranges / 15 paths / 10 links
+make test-carla-producer-lifetime
+  20 unittest methods PASS in 0.289s, 0 skipped
+```
+
+The previous 349-test full compatibility run is historical; it was not rerun
+as part of this C-only integration. All runtime/profile flags remain false,
+and no engine sources or used build003 artifacts were changed. The
+[Chinese learning record](carla-producer-lifetime-learning-20261204.md)
+explains why retaining Gate state is not retaining the containing C++ owner.

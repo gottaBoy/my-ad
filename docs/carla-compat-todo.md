@@ -702,7 +702,9 @@ token 前对象寿命及真实失败清理策略尚须证明，跨线程 bridge 
 
 下一轮已按[多agent实现清单](carla-bridge-next-implementation-plan-20261204.md)
 并行派发生命周期清理、callback共享状态修复、真实producer/token前寿命证据
-三项任务。当前仅为IN_PROGRESS；交付经独立审查后再合并，不启用GPU/runtime。
+三项任务。C的producer证据已独立审查并以 `1a86e26` 合入，主工作区校验与
+20项定向测试通过，覆盖仍PARTIAL；A已交付并进入独立审查，B继续实现。
+全程序寿命、外部父任务准入及真实bridge仍未证明/实现，不启用GPU/runtime。
 
 本次预检：主工作区干净；磁盘约 1.2 TiB 可用，系统内存约 85 GiB available；
 精确 cached image `6dd61c...` 仍为 Linux/arm64。UE 原树有一项已知

@@ -8,9 +8,9 @@
 
 | 编号 | 实现项 | 本轮分工/状态 | 验收条件 |
 | --- | --- | --- | --- |
-| A | 正常 Shutdown、直接 Destroy、重复/并发关闭的清理协议 | 生命周期 agent，IN_PROGRESS | 区分 device 销毁与 RHI/instance 后续清理；真实源码补丁、共用原生代码和确定性负测一致 |
+| A | 正常 Shutdown、直接 Destroy、重复/并发关闭的清理协议 | IMPLEMENTED_REVIEW_PENDING | `94a80a2`已交付三阶段/粘滞失败及直接Destroy先到的明确拒绝；55项测试通过，待审查 |
 | B | debug callback 共享状态的并发修复与传递路径 | callback agent，IN_PROGRESS | 处理 SeenCodes 和诊断初始化，不持新锁进入日志/ensure/stack trace；保留真实未决 sink，不静默关闭回调 |
-| C | 真实 producer、父任务完成和 token 前对象寿命 | producer agent，IN_PROGRESS | 有界核对实际调用/退出链，逐项给出已覆盖/未覆盖及文件身份；不以一个producer变量冒充穷尽 |
+| C | 真实 producer、父任务完成和 token 前对象寿命 | INTEGRATED_PARTIAL | 独立审查通过，以`1a86e26`合入；主工作区校验与20项测试通过，仍不证明全程序寿命 |
 | D | 真实同步 worker 服务与原生准入组件接合 | DEPENDS_ON_A_B_C | 复用既有队列/快照/完成协议，不另造队列框架；真实结果与handle、消费、fallback及join完整 |
 | E | 默认关闭的真实 UE 接入及独立副本编译 | DEPENDS_ON_D_AND_BUILD_EVIDENCE | 明确有效宏、共用头/include路径、同次源码/动作/产物身份，原始引擎不被写入 |
 | F | GPU A/B/A 与 CARLA RPC/tick/传感器/正常退出 | PAUSED | 另行授权和维护窗口，实际无device loss/host故障，不能以CPU结果替代 |
@@ -67,3 +67,41 @@ CPU/wall/file限制并保留更紧继承限额。TSAN无结果记NOT_RUN，不�
 | C | `ctx_bbe784bdd8c3` | `/home/my/orca/workspaces/my-ad/carla-producer-lifetime` |
 
 Run 为 `run_078db6d5540a`。派发成功仅表示任务已送达，不是实现或验收通过。
+
+## C 路首轮交付
+
+producer agent 以 `71ea33f` 交付四个新文件，主工作区尚未合入。其回报
+固定证据校验通过：22份源码、1710614唯一字节、83个区间、15条路径、
+10个完成/退出关系；20项新测试及40项既有helper测试通过、无skip。
+实际累计源码读取含复读为9396114字节，没有编译或运行引擎。
+
+这份交付定位到具体前提：全局RHI包装器先读取 `GDynamicRHI` 和虚表，
+之后才能访问对象成员Gate；仅保留Gate共享状态不能延长包含它的C++对象
+寿命。普通已登记PSO父任务的完成/排空顺序有源码依据，但直接RHI/manager
+调用、部分初始化、返回引用和最终析构仍缺全程序删除排他。
+
+还必须区分“关闭新父任务登记”和“退休内部owner Gate”：已接受但尚未执行
+的父任务仍须排空，不能在 `RHIExit` 开头直接退休内层Gate，使它们在进入
+Vulkan时被拒绝。具体发现已通过 `msg_df9d85689f1d` 同步给生命周期agent。
+独立审查 `ctx_7775ea27b22c` 随后以 `msg_af9d74238410` 确认没有具体阻塞问题，
+关键语义链与固定校验器经复核；20项定向测试与一次真实根校验均通过。
+其定点源码读取含复读共3285351字节；报告时区标签已按主工作区修正。
+
+C已以 `1a86e26` 合入。协调者新增两个make入口并实际运行，证据核对22份
+源码/1710614字节/83区间/15路径/10关系通过，20项定向测试通过、无skip。
+完整兼容入口已加入C测试模块；本次C单独集成没有重跑上一轮349项。
+入门见[producer寿命学习记录](carla-producer-lifetime-learning-20261204.md)，
+完整证据见[报告](carla-producer-lifetime-integration-20261204.md)。
+当前证据不升级为全程序准入/物理对象寿命或真实接入通过。
+
+## A 路首轮交付
+
+生命周期agent以 `94a80a2` 交付七文件修改，将正常退出分为活设备资源清理、
+Device本体销毁、RHI/instance尾部；未完成阶段或失败不能成为Closed。
+直接Destroy先到时，在本体修改前保留不可恢复原因并明确拒绝，不能将
+Device先销毁后跳过资源清理当作正常退出。
+
+worker实际运行22项集中测试和33项相邻测试通过、无skip；包含29个启用
+原生场景与36种补丁mutation。主工作区尚未合入A，独立审查
+`ctx_9e93036d04c3` 已启动。原始引擎/产物仍未修改，补丁启用编译阻断保留；
+直接Destroy恢复、部分初始化、外部父任务准入和物理对象寿命仍未实现。
