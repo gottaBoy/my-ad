@@ -102,6 +102,7 @@ test-carla-tls-offline:
 .PHONY: carla-owner-adapter-check test-carla-owner-adapter
 .PHONY: carla-producer-lifetime-check test-carla-producer-lifetime
 .PHONY: carla-callback-wait test-carla-callback-wait
+.PHONY: carla-callback-state-check test-carla-callback-state
 .PHONY: carla-isolated-prepare carla-isolated-prepare-execute test-carla-isolated-prepare
 .PHONY: carla-isolated-build carla-isolated-build-execute test-carla-isolated
 .PHONY: carla-isolated-build-dotnet carla-isolated-build-dotnet-execute
@@ -194,6 +195,7 @@ test-carla-compat:
 			tests.test_carla_owner_protocol tests.test_carla_callback_wait \
 			tests.test_carla_owner_adapter_native tests.test_carla_owner_adapter_patch \
 			tests.test_carla_producer_lifetime_evidence \
+			tests.test_carla_callback_state_native tests.test_carla_callback_state_patch \
 			tests.test_carla_worker
 
 test-carla-callback-wait:
@@ -205,6 +207,17 @@ carla-callback-wait:
 	env -u LD_LIBRARY_PATH -u LD_DEBUG -u LD_DEBUG_OUTPUT \
 		-u LD_AUDIT -u LD_PRELOAD PYTHONDONTWRITEBYTECODE=1 \
 		python3 -I -B -S scripts/carla/callback_wait_model.py --all
+
+test-carla-callback-state:
+	env -u LD_LIBRARY_PATH -u LD_DEBUG -u LD_DEBUG_OUTPUT \
+		-u LD_AUDIT -u LD_PRELOAD PYTHONDONTWRITEBYTECODE=1 \
+		python3 -B -m unittest -v tests.test_carla_callback_state_native \
+			tests.test_carla_callback_state_patch
+
+carla-callback-state-check:
+	env -u LD_LIBRARY_PATH -u LD_DEBUG -u LD_DEBUG_OUTPUT \
+		-u LD_AUDIT -u LD_PRELOAD PYTHONDONTWRITEBYTECODE=1 \
+		python3 -I -B -S scripts/carla/check_callback_state_patch.py
 
 test-carla-owner-protocol:
 	env -u LD_LIBRARY_PATH -u LD_DEBUG -u LD_DEBUG_OUTPUT \

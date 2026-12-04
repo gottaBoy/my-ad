@@ -83,3 +83,20 @@ make test-carla-owner-adapter
 执行原生 CPU 和补丁负测。它们不修改原始 UE 或已封存 build003 副本，
 也不启动引擎/Vulkan/GPU。组件与提案通过不表示跨线程 bridge 已实现。
 文件用途、审查修正与未决条件见[学习记录](../../../docs/carla-owner-adapter-learning-20261204.md)。
+
+## 5. 默认关闭的 debug callback 状态提案
+
+`ue-vulkan-debug-callback-state.patch` 是对真实 `VulkanDebug.cpp` 的一文件
+未应用提案，引用共用 `scripts/carla/carla_vulkan_debug_callback_state.h`。
+它修正去重状态并发、未知bucket与诊断参数发布，默认宏0，启用分支仍有
+明确编译阻断，include路径尚未接入完整引擎构建。
+
+```bash
+make carla-callback-state-check
+make test-carla-callback-state
+```
+
+校验只读原始源码，实际应用限于临时选定副本；测试仅运行有界CPU程序，
+包括提取的真实回调函数配合简化shim，不执行真实日志/ensure/stackwalk或
+Vulkan。sink锁序和其他owner/build前提仍未证明，不能直接启用。
+用途与学习步骤见[callback说明](../../../docs/carla-callback-state-learning-20261205.md)。

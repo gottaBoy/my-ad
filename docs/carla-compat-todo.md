@@ -683,6 +683,7 @@ fixture，没有对历史 manifest capture/verify、编译、启动或修改 UE/
 | 新binary的VulkanRHI编译上下文 | REVIEWED_PARTIAL | 报告已以 `e636dc4` 合入，窄关联经独立审查；主工作区复核37份小文件hash一致，完整宏/action/cache仍未证明 |
 | 原生 owner/admission 与真实 hook 提案 | CPU_VERIFIED_UNAPPLIED | `2f0e653`、`1a52667` 已合入；P2修正经复审，六文件补丁仍未应用/未编译，启用受阻断 |
 | 三阶段RHI清理与失败状态 | REVIEWED_UNAPPLIED | `8337eae`已合入并经独立审查；本体不冒充整体完成，直接Destroy先到仍拒绝，真实引擎未接入 |
+| debug callback共享状态修正 | REVIEWED_UNAPPLIED | `c61a918`、`0da43ec`已合入，补丁/24源码收据复核和完整兼容396项通过；实际sink锁序/构建仍未证明 |
 | 真实 bridge 接入与 CPU 验收 | LATER | 新基线/owner/callback/失败语义明确后推进，默认关闭 |
 | GPU A/B/A 和 CARLA runtime | PAUSED | 仍需另行授权与维护窗口 |
 
@@ -709,6 +710,13 @@ token 前对象寿命及真实失败清理策略尚须证明，跨线程 bridge 
 协调者在A/C合入后实际运行完整兼容374项通过、无skip，包含当前22项
 owner-adapter和20项producer证据；尚未合入的B不计入。
 全程序寿命、外部父任务准入及真实bridge仍未证明/实现，不启用GPU/runtime。
+
+B随后独立审查通过并完成格式整理，以 `c61a918`、`0da43ec` 合入，实际应用
+后的源字节保持相同。主工作区补丁检查通过，学习说明与make入口已补齐。
+新[能力补齐计划](carla-capability-completion-plan-20261205.md)继续推进外部父任务
+准入G、共用专用线程W和真实Vulkan类型适配V；三项尚未交付，不提前认定通过。
+本次B集成完整兼容实际396项通过、无skip，包含B的22项及已有374项；
+两种patch应用后源字节一致，24份sink源码/59个区间位置复核通过。
 
 本次预检：主工作区干净；磁盘约 1.2 TiB 可用，系统内存约 85 GiB available；
 精确 cached image `6dd61c...` 仍为 Linux/arm64。UE 原树有一项已知

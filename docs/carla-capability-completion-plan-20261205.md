@@ -2,17 +2,17 @@
 
 记录日期：2026-12-05。
 起点 `b27147c`：三阶段清理与producer证据已合入，完整兼容374项通过；
-callback修复 `8e45a21` 已经独立审查，无正确性阻塞，待格式整理和集成。
+callback修复已经独立审查，无正确性阻塞，已以 `c61a918`、`0da43ec` 合入。
 真实跨线程引擎bridge仍未接入，GPU/CARLA验收暂停。
 
 ## 可交付能力
 
 | 项目 | 实现内容 | 状态 |
 | --- | --- | --- |
-| B收尾 | 整理已审查callback补丁格式和时区，保持相同源token与可应用性；集成检查命令/学习记录 | IN_PROGRESS |
+| B收尾 | 已审查修复和格式整理已合入；补丁/收据校验通过，完整兼容396项通过、无skip | COMPLETE |
 | G外部寿命与父任务 | 稳定外部发布/删除保护；先登记父任务再调度；关闭新登记但允许已接受父任务排空 | IN_PROGRESS |
 | W专用线程服务 | 从已有bridge队列复用/提取共用执行核心，接合canonical owner；真实线程、结果消费、fallback、poison、drain/join | IN_PROGRESS |
-| V真实类型适配 | 使用已有本地Vulkan声明，保留真实参数/handle类型，复制受支持指针图并重绑，禁止任意loader/driver调用 | AFTER_B_SLOT_AVAILABLE |
+| V真实类型适配 | 使用已有本地Vulkan声明，保留真实参数/handle类型，复制受支持指针图并重绑，禁止任意loader/driver调用 | IN_PROGRESS |
 | I集成与审查 | 分阶段独立review、CPU回归、提案组合检查、文件说明和学习记录、提交推送 | PENDING |
 | E完整引擎接入 | 默认关闭提案的共用头/include、实际有效宏和同次输入/动作/输出身份；独立新副本编译 | DEPENDS_ON_G_W_V_AND_GATES |
 | F运行验收 | GPU A/B/A和CARLA RPC/tick/传感器/退出 | PAUSED |
@@ -92,6 +92,52 @@ Snapshot与ExactResult保留其实际C++类型；service不包含Vulkan。V可�
 mock数字或增加另一条队列。Permit必须在输入捕获之前绑定，owner token
 保留到结果消费/发布和调用方清理结束。
 
-V的具体实现规格已准备，状态仍等待并发槽，未启动；最终编译必须使用W
-实际交付的canonical接口，不能用测试替身冒充两层已接合。callback收尾、
-G和W仍在执行，尚无本轮新增运行验收。
+V的具体实现规格已准备；随后W以 `msg_1e8d873279ed` 确认实际头文件可读：
+`/home/my/orca/workspaces/my-ad/carla-compute-worker/scripts/carla/carla_compute_worker.h`。
+`Service::Permit(service, token)` 在first_access后、capture前构造；结果
+发布/清理后调用 `permit.finish()`，Permit先于原Token析构。取消任务必须
+先consume Cancelled再fallback，不在handoff期间修改/移动Token。
+关闭API为 `shutdown_and_retire(gate)`，先join/排空permit再退休Gate；
+外部父任务关闭/排空仍是它的先决条件。该头文件仍是worker未提交代码，
+不是独立审查通过的API。
+
+## B收尾完成与V实际启动
+
+B收尾 `7819213` 确认原/新patch实际生成的源文件完全相同：172268字节，
+SHA256 `2f88db81da10bcee141be23183de4ddccc0dc4d4bb038b6daf24f98001ff233f`；
+五份语义代码不变。22项集中测试通过、无skip，默认规则的工作/暂存/提交
+空白检查均通过，没有排除patch或更改仓库策略。原始执行和格式失败历史保留。
+协调者将原实现/整理分别以 `c61a918`、`0da43ec` 合入。
+
+V以 `ctx_218dc7949294` 实际启动，工作树为
+`/home/my/orca/workspaces/my-ad/carla-vulkan-compute-adapter`，已通过
+`msg_5c35e8612793` 收到W实际接口说明，W也收到V启动消息 `msg_7ae1a2eb6222`。
+最终集成编译使用实际canonical服务，不写另一份队列。G、W、V均在进行，
+其未交付代码不提前计入测试或真实能力验收。
+
+主工作区 `make carla-callback-state-check` 已实际通过，仍为
+UNAPPLIED/UNBUILT/bridge NOT_IMPLEMENTED；集中套件已接入Makefile。
+文件说明与边界见[callback学习记录](carla-callback-state-learning-20261205.md)。
+
+## B 主工作区验收
+
+实际执行：
+
+```text
+make carla-callback-state-check
+  CALLBACK_STATE_PATCH_CHECK_PASS, 1 source / 169810 B
+make test-carla-compat
+  Ran 396 tests in 37.629s
+  OK, 0 skipped
+make -n test-carla-callback-state
+  命令接线正确；dry run，不算另一次测试执行
+```
+
+协调者另外独立比较旧/新patch临时应用结果，172268字节及hash完全一致，
+五份语义代码与原已审查提交字节一致；24份sink源码/592656字节hash及59个
+区间位置匹配，no-follow/final drift核对通过，原始源码不变。
+收据区间是位置而非区间hash证书；该核对不升级成完整callback安全证明。
+53个本地文档链接、默认规则空白检查通过。
+
+396项包含B的22项和已有374项，不与worker/reviewer重复运行累加。G/W/V
+未交付代码不计入该结果，仍未应用引擎补丁、编译UE或启动GPU/CARLA。

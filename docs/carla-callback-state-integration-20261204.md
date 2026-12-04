@@ -312,3 +312,33 @@ The proposal remains UNAPPLIED / UNBUILT / non-enablable, bridge
 NOT_IMPLEMENTED, all runtime/profile flags false, and TSAN NOT_RUN. This
 cleanup adds no engine integration, runtime, GPU or CARLA claim, and did not
 run the A/C full suite or modify other workers' files.
+
+## Coordinator Integration
+
+The coordinator inspected the exact three-file formatting/metadata delta and
+confirmed the five semantic implementation/test files unchanged. The combined
+B delta passes the default whitespace check; implementation/cleanup were
+integrated as `c61a918` and `0da43ec`. The original implementation had already
+passed independent review `ctx_b530c9b4f3be` / `msg_e6828c8511eb`.
+
+`make carla-callback-state-check` actually passed in main, verifying the
+169810-byte ORIGINAL and temporary patch applicability with the default-off
+and compile-stop checks intact. Added `make test-carla-callback-state` and both
+test modules to `make test-carla-compat`; `make -n test-carla-callback-state`
+verified command wiring only, not another test execution. The
+[Chinese learning guide](carla-callback-state-learning-20261205.md)
+explains each file, bounded behavior, shim limits and unresolved sink paths.
+The common-worker and parent-admission implementations remain separate active
+tasks; this callback checkpoint does not claim they are integrated.
+
+Main's expanded `make test-carla-compat` actually passed 396 unittest methods
+in 37.629 s, zero skips, including all 22 B methods. The coordinator also
+independently compared both patch representations in separate temporary
+selected-file copies: identical 172268 B / SHA256
+`2f88db81da10bcee141be23183de4ddccc0dc4d4bb038b6daf24f98001ff233f`,
+five semantic files unchanged from `8e45a21`, and unchanged ORIGINAL identity.
+No-follow receipt reads and final drift checks matched all 24 sink source
+identities (592656 B) and the bounds of 59 range locations. Those are location
+receipts, not per-range hash certificates or a whole callback safety proof.
+Default whitespace checks and 53 local links across the six updated documents
+passed. No G/W/V implementation or engine/runtime result is included.

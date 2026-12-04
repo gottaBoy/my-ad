@@ -947,3 +947,10 @@ token前对象寿命缺口见[producer证据](carla-producer-lifetime-integratio
 主工作区完整兼容374项通过、无skip（31.244秒），六文件owner补丁身份/
 应用检查通过。B路callback已交付并待独立审查，未计入本检查点；未应用引擎补丁、未重新编译
 或运行已封存产物，全部runtime/profile标志保持false。
+
+B路callback修复随后以 `c61a918`、`0da43ec` 合入，独立审查无正确性阻塞，
+格式整理前后实际应用源码172268字节/hash相同。协调者补丁只读检查通过，
+24份sink源码/592656字节身份和59个区间位置匹配；完整兼容396项通过、
+无skip（37.629秒），包含B22项。见[callback学习说明](carla-callback-state-learning-20261205.md)。
+G/W/V后续实现尚未交付；该结果不改变build003缓存来源PARTIAL，不更新或
+运行历史产物，也不表示真实callback传递锁序、完整UE或GPU/CARLA已验收。

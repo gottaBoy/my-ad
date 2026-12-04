@@ -3,14 +3,14 @@
 日期：2026-12-04，America/New_York。起点为 `091b90d`：ARM64 基线已生成，
 原生 owner/admission 组件已验证，六文件 UE 提案未应用、未编译；
 起始时最近一次完整兼容测试为349项通过。真实跨线程 bridge 仍未实现。
-当前A/C合入后完整兼容检查为374项通过、无skip；B路已交付、待独立审查。
+当前A/B/C合入后完整兼容检查为396项通过、无skip；后续G/W/V继续实现。
 
 ## 需要实现的事项
 
 | 编号 | 实现项 | 本轮分工/状态 | 验收条件 |
 | --- | --- | --- | --- |
 | A | 正常 Shutdown、直接 Destroy、重复/并发关闭的清理协议 | REVIEWED_INTEGRATED | 独立审查通过，以`8337eae`合入；三阶段/粘滞失败已实现，直接Destroy先到仍明确拒绝 |
-| B | debug callback 共享状态的并发修复与传递路径 | REVIEWED_CLEANUP_PENDING | `8e45a21`已独立审查，无正确性阻塞；补丁文本/时区整理后合入，sink未知保持 |
+| B | debug callback 共享状态的并发修复与传递路径 | REVIEWED_INTEGRATED | `c61a918`、`0da43ec`已合入；格式修正后源字节不变，主工作区补丁检查通过，sink未知保持 |
 | C | 真实 producer、父任务完成和 token 前对象寿命 | INTEGRATED_PARTIAL | 独立审查通过，以`1a86e26`合入；主工作区校验与20项测试通过，仍不证明全程序寿命 |
 | D | 真实同步 worker 服务与原生准入组件接合 | DEPENDS_ON_A_B_C | 复用既有队列/快照/完成协议，不另造队列框架；真实结果与handle、消费、fallback及join完整 |
 | E | 默认关闭的真实 UE 接入及独立副本编译 | DEPENDS_ON_D_AND_BUILD_EVIDENCE | 明确有效宏、共用头/include路径、同次源码/动作/产物身份，原始引擎不被写入 |
@@ -147,3 +147,12 @@ callback agent以 `8e45a21` 交付8个新文件，包含共用有界原子状态
 剩余补丁格式/时区整理已派 `ctx_9141dc38c323`。用户继续要求能力补齐，
 新[能力清单](carla-capability-completion-plan-20261205.md)启动外部父任务寿命、
 共用worker接合，并计划真实Vulkan类型适配；旧未决前提未自动关闭。
+
+B收尾后已以 `c61a918`、`0da43ec` 合入，新旧patch应用后源字节/hash相同，
+完整默认空白检查通过。`make carla-callback-state-check` 在主工作区通过，
+两个测试模块已纳入完整兼容。见[callback学习说明](carla-callback-state-learning-20261205.md)。
+后续G/W继续实现，V已启动，不再处于仅准备规格状态；详见新能力清单。
+
+B合入后协调者实际完整兼容396项通过、无skip（37.629秒），原始callback
+补丁检查通过，旧/新patch应用结果字节一致，24份sink源码身份/59个位置
+复核通过。396项包含B22项，不将未交付G/W/V或任何UE/GPU运行计入。
