@@ -680,7 +680,7 @@ fixture，没有对历史 manifest capture/verify、编译、启动或修改 UE/
 | 本轮 compile/link/output 关联记录 | PARTIAL | 新产物/前后清单/链接及stage已核对；缓存来源和完整action绑定未证明 |
 | 独立审查与实际准备/构建尝试 | STAGE_COMPLETE | 第三次成功及独立结果复核完成，前两次失败保留；入门见构建003学习记录 |
 | 固定 `.NET` 启动诊断与信号错误记录 | TREATMENT_VERIFIED | 启动对照及第三次真实UBT均越过fsize障碍，历史控制/失败回执不改写 |
-| 新binary的VulkanRHI编译上下文 | NEXT | 用本轮response/PCH/unity/link证据补具体关联，不追认旧binary |
+| 新binary的VulkanRHI编译上下文 | IN_PROGRESS | 已派只读任务 `ctx_80b6893e952e`，核对本轮response/PCH/unity/link；不运行target、不追认旧binary |
 | 真实 bridge 接入与 CPU 验收 | LATER | 新基线/owner/callback/失败语义明确后推进，默认关闭 |
 | GPU A/B/A 和 CARLA runtime | PAUSED | 仍需另行授权与维护窗口 |
 
