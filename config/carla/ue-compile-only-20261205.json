@@ -1,0 +1,535 @@
+{
+  "schema_version": 1,
+  "profile": "ue-gbh-compile-only-20261205",
+  "source_commit": "866f4c431ff3af6ef715850aa0c086093d5fed98",
+  "changes": [
+    {
+      "root": "carla",
+      "path": "Unreal/CarlaUnreal/Source/CarlaUnreal.Target.cs",
+      "kind": "TARGET_DEFINITIONS",
+      "base": {
+        "bytes": 962,
+        "sha256": "e6850e8bd5f2ace488e92c115862c17e07a47ffba6c52d6c6f0c7546d1d96486"
+      },
+      "proposal": {
+        "bytes": 962,
+        "sha256": "e6850e8bd5f2ace488e92c115862c17e07a47ffba6c52d6c6f0c7546d1d96486"
+      },
+      "effective": {
+        "bytes": 1314,
+        "sha256": "15205d539ddb53fb4161a8cb3cb4d309c39fd930e7a4d19503df917366e487d5"
+      },
+      "source": {
+        "commit": "f6cbc59bc678e441ee5e48c549ac210d2707d969",
+        "path": "Unreal/CarlaUnreal/Source/CarlaUnreal.Target.cs",
+        "blob": "8e5b1aa3789a8a9056b768b5bb173de9dfa0cf4b",
+        "working_blob": "8e5b1aa3789a8a9056b768b5bb173de9dfa0cf4b"
+      }
+    },
+    {
+      "root": "ue",
+      "path": "Engine/Source/Runtime/RHI/Private/DynamicRHI.cpp",
+      "kind": "SOURCE_TREATMENT",
+      "base": {
+        "bytes": 34272,
+        "sha256": "bbae01d79f0474b1eac43b7164b94b8c062e19b9492c1305263b59d1850a5b5f"
+      },
+      "proposal": {
+        "bytes": 36481,
+        "sha256": "2fa2436c2d3cdf5aff6a98813ca00b1a7d7c71102e136de3d89bd8f5b6a1e609"
+      },
+      "effective": {
+        "bytes": 36481,
+        "sha256": "2fa2436c2d3cdf5aff6a98813ca00b1a7d7c71102e136de3d89bd8f5b6a1e609"
+      },
+      "source": {
+        "commit": "5502950e1644fc3863fbd7274150d36c7ff3523c",
+        "path": "Engine/Source/Runtime/RHI/Private/DynamicRHI.cpp",
+        "blob": "408c3d8b7f60b79aa9e435f48dff3181920ab3b5",
+        "working_blob": "408c3d8b7f60b79aa9e435f48dff3181920ab3b5"
+      }
+    },
+    {
+      "root": "ue",
+      "path": "Engine/Source/Runtime/RHI/Private/PipelineStateCache.cpp",
+      "kind": "SOURCE_TREATMENT",
+      "base": {
+        "bytes": 149906,
+        "sha256": "c79572ec0223dfb780426217bb879a02783deec8b7b4578c16a8997e19a8e5a3"
+      },
+      "proposal": {
+        "bytes": 153450,
+        "sha256": "dac17977dbc1c2f8ab9b73e88cde21c7e0a8de9db729d3379119ff7b54a5d147"
+      },
+      "effective": {
+        "bytes": 153450,
+        "sha256": "dac17977dbc1c2f8ab9b73e88cde21c7e0a8de9db729d3379119ff7b54a5d147"
+      },
+      "source": {
+        "commit": "5502950e1644fc3863fbd7274150d36c7ff3523c",
+        "path": "Engine/Source/Runtime/RHI/Private/PipelineStateCache.cpp",
+        "blob": "229afea1812a47370ed5b97615f7f9690b175493",
+        "working_blob": "229afea1812a47370ed5b97615f7f9690b175493"
+      }
+    },
+    {
+      "root": "ue",
+      "path": "Engine/Source/Runtime/RHI/Public/DynamicRHI.h",
+      "kind": "SOURCE_TREATMENT",
+      "base": {
+        "bytes": 67725,
+        "sha256": "9e47fb56ce09392c6de43059439f90396bd912f994fb7af342c0d95f7bf1d2a9"
+      },
+      "proposal": {
+        "bytes": 69443,
+        "sha256": "7900e6cb299b09885c3e712396fb4c9f2ae2d92f542cb4c0f0be5e7a6bceab52"
+      },
+      "effective": {
+        "bytes": 69534,
+        "sha256": "de0f60b831576dfcbb6dae79290ba080ca6342be85daf1558347517da5125017"
+      },
+      "source": {
+        "commit": "5502950e1644fc3863fbd7274150d36c7ff3523c",
+        "path": "Engine/Source/Runtime/RHI/Public/DynamicRHI.h",
+        "blob": "d299d959af427e096dc79c8e02ba417ab6e31671",
+        "working_blob": "d299d959af427e096dc79c8e02ba417ab6e31671"
+      }
+    },
+    {
+      "root": "ue",
+      "path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanDebug.cpp",
+      "kind": "SOURCE_TREATMENT",
+      "base": {
+        "bytes": 169810,
+        "sha256": "e3f74ff5c5d132e396b7ec822bea0482fe0bf00b8b657e9373c2fe0a378fd254"
+      },
+      "proposal": {
+        "bytes": 172268,
+        "sha256": "2f88db81da10bcee141be23183de4ddccc0dc4d4bb038b6daf24f98001ff233f"
+      },
+      "effective": {
+        "bytes": 172359,
+        "sha256": "36ad076a50dfdcbe2cc9fe87c5ad8a531a1d788f23f7866c72b097389cc9a1b9"
+      },
+      "source": {
+        "commit": "5502950e1644fc3863fbd7274150d36c7ff3523c",
+        "path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanDebug.cpp",
+        "blob": "315e36f2598ccc0f4bc4149a71d2ec79c56eb7a4",
+        "working_blob": "315e36f2598ccc0f4bc4149a71d2ec79c56eb7a4"
+      }
+    },
+    {
+      "root": "ue",
+      "path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanDevice.cpp",
+      "kind": "SOURCE_TREATMENT",
+      "base": {
+        "bytes": 64358,
+        "sha256": "1e5fd5522e7ba12eeeac6ad5ea7a13bbe25859756701927a0102e2e0a2eaf3b7"
+      },
+      "proposal": {
+        "bytes": 65484,
+        "sha256": "18ef694d41200594f29e8f60e79cba6055582983597cc77fbc66bc820c0b49f1"
+      },
+      "effective": {
+        "bytes": 65484,
+        "sha256": "18ef694d41200594f29e8f60e79cba6055582983597cc77fbc66bc820c0b49f1"
+      },
+      "source": {
+        "commit": "5502950e1644fc3863fbd7274150d36c7ff3523c",
+        "path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanDevice.cpp",
+        "blob": "3f669dfe8fed221187084ee71ac758fb79237425",
+        "working_blob": "3f669dfe8fed221187084ee71ac758fb79237425"
+      }
+    },
+    {
+      "root": "ue",
+      "path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanDevice.h",
+      "kind": "SOURCE_TREATMENT",
+      "base": {
+        "bytes": 17895,
+        "sha256": "5583d145d9d677d98b3b244f88cc03d019afd81dccb9f1594dd0c9ed5eff7bc1"
+      },
+      "proposal": {
+        "bytes": 18243,
+        "sha256": "af1803551f025a8e78c24d8a4d7e93ab5f6bded339bbcfc47d554c1e15b8ed8f"
+      },
+      "effective": {
+        "bytes": 18243,
+        "sha256": "af1803551f025a8e78c24d8a4d7e93ab5f6bded339bbcfc47d554c1e15b8ed8f"
+      },
+      "source": {
+        "commit": "5502950e1644fc3863fbd7274150d36c7ff3523c",
+        "path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanDevice.h",
+        "blob": "a5c390198ba91e0d99cd1c362682ffad1f3ce109",
+        "working_blob": "a5c390198ba91e0d99cd1c362682ffad1f3ce109"
+      }
+    },
+    {
+      "root": "ue",
+      "path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanPipeline.cpp",
+      "kind": "SOURCE_TREATMENT",
+      "base": {
+        "bytes": 139283,
+        "sha256": "63500c0b2c096ba808cce1de0ca527cb4510b5e81b962b87762bcc58b0570952"
+      },
+      "proposal": {
+        "bytes": 144363,
+        "sha256": "119385ab91dea5427379390bb04da603473151222c6a4ad837aefc608c69c952"
+      },
+      "effective": {
+        "bytes": 144363,
+        "sha256": "119385ab91dea5427379390bb04da603473151222c6a4ad837aefc608c69c952"
+      },
+      "source": {
+        "commit": "5502950e1644fc3863fbd7274150d36c7ff3523c",
+        "path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanPipeline.cpp",
+        "blob": "a9eeb7d980fecc2651cc2cc1bcc1bdbbfeea934d",
+        "working_blob": "73604505858d5dd326291e62a851225b75c7f836"
+      }
+    },
+    {
+      "root": "ue",
+      "path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanPipeline.h",
+      "kind": "SOURCE_TREATMENT",
+      "base": {
+        "bytes": 22959,
+        "sha256": "b522f53f92ac8d858958f34f9a3fb3a52c4900a6a2a1a7629c072a83f184d593"
+      },
+      "proposal": {
+        "bytes": 24147,
+        "sha256": "ad94b238194453765a1f1b9646ee904a6d8fce7d42a11c99265c34fbf74418fe"
+      },
+      "effective": {
+        "bytes": 24147,
+        "sha256": "ad94b238194453765a1f1b9646ee904a6d8fce7d42a11c99265c34fbf74418fe"
+      },
+      "source": {
+        "commit": "5502950e1644fc3863fbd7274150d36c7ff3523c",
+        "path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanPipeline.h",
+        "blob": "2a0431317b923e05bd0044e985e5516382199c6e",
+        "working_blob": "2a0431317b923e05bd0044e985e5516382199c6e"
+      }
+    },
+    {
+      "root": "ue",
+      "path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanRHI.cpp",
+      "kind": "SOURCE_TREATMENT",
+      "base": {
+        "bytes": 88265,
+        "sha256": "4f8725d209b81d479d8d8e60e2655710f3e6afb6f7ca840c414bac8f9a5474fd"
+      },
+      "proposal": {
+        "bytes": 89772,
+        "sha256": "a62458f203fb365c5436afcfce1622bd69d654f5153b0e6cc38f1a99e14276ab"
+      },
+      "effective": {
+        "bytes": 89772,
+        "sha256": "a62458f203fb365c5436afcfce1622bd69d654f5153b0e6cc38f1a99e14276ab"
+      },
+      "source": {
+        "commit": "5502950e1644fc3863fbd7274150d36c7ff3523c",
+        "path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanRHI.cpp",
+        "blob": "7b336040dc9cace40b4202294b3803eaa263871e",
+        "working_blob": "7b336040dc9cace40b4202294b3803eaa263871e"
+      }
+    },
+    {
+      "root": "ue",
+      "path": "Engine/Source/Runtime/VulkanRHI/Public/VulkanDynamicRHI.h",
+      "kind": "SOURCE_TREATMENT",
+      "base": {
+        "bytes": 24591,
+        "sha256": "05628e683a745a39cd6910dd797ed87cb5c1f0a4687f8d73de114d01ec4bfde1"
+      },
+      "proposal": {
+        "bytes": 25928,
+        "sha256": "1c77c5412856be714fd405fc0df8a8dd1818286bd5a408b6dc2fb0e8c8c38bcd"
+      },
+      "effective": {
+        "bytes": 26110,
+        "sha256": "3e6fe017a82fb943ae6431239611ba6b81098c03f9cade5341da8299f60f482e"
+      },
+      "source": {
+        "commit": "5502950e1644fc3863fbd7274150d36c7ff3523c",
+        "path": "Engine/Source/Runtime/VulkanRHI/Public/VulkanDynamicRHI.h",
+        "blob": "3f980fbf9ea8325ce49f5a7d403a4d4e1f9c9713",
+        "working_blob": "3f980fbf9ea8325ce49f5a7d403a4d4e1f9c9713"
+      }
+    },
+    {
+      "root": "ue",
+      "path": "Engine/Source/carla_compute_worker.h",
+      "kind": "PINNED_HEADER",
+      "base": null,
+      "proposal": null,
+      "effective": {
+        "bytes": 19284,
+        "sha256": "e3f95ac8f2bb29206548935af32382171ed0835009104233be2ff4c324e5a619"
+      },
+      "source": {
+        "commit": "866f4c431ff3af6ef715850aa0c086093d5fed98",
+        "path": "scripts/carla/carla_compute_worker.h",
+        "blob": "ddd1aac20a4fcf43c5936c4b066f09537943ae9d"
+      }
+    },
+    {
+      "root": "ue",
+      "path": "Engine/Source/carla_owner_admission.h",
+      "kind": "PINNED_HEADER",
+      "base": null,
+      "proposal": null,
+      "effective": {
+        "bytes": 19128,
+        "sha256": "f4be7561c08f8a911852e7900f2bcb8f5cee8e24a70eb9f1c13cfa7b644bad72"
+      },
+      "source": {
+        "commit": "866f4c431ff3af6ef715850aa0c086093d5fed98",
+        "path": "scripts/carla/carla_owner_admission.h",
+        "blob": "96bc782ebdf086f7b660802d8bdb30ce79226664"
+      }
+    },
+    {
+      "root": "ue",
+      "path": "Engine/Source/carla_parent_admission.h",
+      "kind": "PINNED_HEADER",
+      "base": null,
+      "proposal": null,
+      "effective": {
+        "bytes": 15761,
+        "sha256": "6cb15d6aaa0066abf51d787f547de0c1119f558fcbcccba8ff0b6f647b1f40a5"
+      },
+      "source": {
+        "commit": "866f4c431ff3af6ef715850aa0c086093d5fed98",
+        "path": "scripts/carla/carla_parent_admission.h",
+        "blob": "de08b9f6da03f37959ae13a0165e164e7100a2f2"
+      }
+    },
+    {
+      "root": "ue",
+      "path": "Engine/Source/carla_ue_compute_context.h",
+      "kind": "PINNED_HEADER",
+      "base": null,
+      "proposal": null,
+      "effective": {
+        "bytes": 6210,
+        "sha256": "296f67af924f03f1da275fa21482b0ae47d4a2c921f052bb03ba8944c18cd90b"
+      },
+      "source": {
+        "commit": "866f4c431ff3af6ef715850aa0c086093d5fed98",
+        "path": "scripts/carla/carla_ue_compute_context.h",
+        "blob": "7ede1d67010c56e9e3e09317aa00ac5ffb7ebc94"
+      }
+    },
+    {
+      "root": "ue",
+      "path": "Engine/Source/carla_vulkan_compute_adapter.h",
+      "kind": "PINNED_HEADER",
+      "base": null,
+      "proposal": null,
+      "effective": {
+        "bytes": 5541,
+        "sha256": "24380f1ffec5f7dbe0227ed06ea5f5f75ecd6c15e3b2324b0616587b961e0354"
+      },
+      "source": {
+        "commit": "866f4c431ff3af6ef715850aa0c086093d5fed98",
+        "path": "scripts/carla/carla_vulkan_compute_adapter.h",
+        "blob": "c7c56963fe3055f1cecfc7d142ea63d68162e4d7"
+      }
+    },
+    {
+      "root": "ue",
+      "path": "Engine/Source/carla_vulkan_debug_callback_state.h",
+      "kind": "PINNED_HEADER",
+      "base": null,
+      "proposal": null,
+      "effective": {
+        "bytes": 4020,
+        "sha256": "072dc17f9a7d72d3206b6ddbea11fd75d4541367959cd77d92633ce55f5104dc"
+      },
+      "source": {
+        "commit": "866f4c431ff3af6ef715850aa0c086093d5fed98",
+        "path": "scripts/carla/carla_vulkan_debug_callback_state.h",
+        "blob": "a46ab684a75ad4f1cdc9b911592509379aa8482a"
+      }
+    }
+  ],
+  "patches": [
+    {
+      "source": {
+        "commit": "866f4c431ff3af6ef715850aa0c086093d5fed98",
+        "path": "scripts/carla/patches/ue-rhi-parent-admission-default-off.patch",
+        "blob": "8d8993c41a23ef9f76e87ae8a2017058358e0dd3"
+      },
+      "identity": {
+        "bytes": 9388,
+        "sha256": "9948d02b6cb9a077604807145bc2f1e761758d2de0f718b6b55010530cd09c96"
+      }
+    },
+    {
+      "source": {
+        "commit": "866f4c431ff3af6ef715850aa0c086093d5fed98",
+        "path": "scripts/carla/patches/ue-vulkan-debug-callback-state.patch",
+        "blob": "c57565c400a94065703cbb0c4d8ff9566d8cf8ba"
+      },
+      "identity": {
+        "bytes": 7058,
+        "sha256": "b0363e10c067414eb6bccfd64b204434ff20b4e9ec97e1bdb77c4cc14e425d8d"
+      }
+    },
+    {
+      "source": {
+        "commit": "866f4c431ff3af6ef715850aa0c086093d5fed98",
+        "path": "scripts/carla/patches/ue-vulkan-owner-admission-default-off.patch",
+        "blob": "5ce607c6bf78af45fc7d0cda3198a964665d7ba8"
+      },
+      "identity": {
+        "bytes": 10083,
+        "sha256": "0e39bfba999d09dad7bd10285fc85ef76c3eded23d0d83615e7f8d70e573c53f"
+      }
+    }
+  ],
+  "vulkan_headers": [
+    {
+      "root": "ue",
+      "path": "Engine/Source/ThirdParty/Vulkan/Include/vk_video/vulkan_video_codec_av1std.h",
+      "identity": {
+        "bytes": 16507,
+        "sha256": "f3ab53dbfdeb36a349f674656d50bd507f2e4b3c883343da74aace0df4f02a02"
+      }
+    },
+    {
+      "root": "ue",
+      "path": "Engine/Source/ThirdParty/Vulkan/Include/vk_video/vulkan_video_codec_av1std_decode.h",
+      "identity": {
+        "bytes": 4250,
+        "sha256": "96f923dc01cd3e266c081d88fa020525a20d63ffe4ce09a4c807a04ef3aaf97e"
+      }
+    },
+    {
+      "root": "ue",
+      "path": "Engine/Source/ThirdParty/Vulkan/Include/vk_video/vulkan_video_codec_h264std.h",
+      "identity": {
+        "bytes": 13853,
+        "sha256": "072ee6eac80e73d93bb4bfe0059f99e581fc8b55b1437236185bb4ff377914b1"
+      }
+    },
+    {
+      "root": "ue",
+      "path": "Engine/Source/ThirdParty/Vulkan/Include/vk_video/vulkan_video_codec_h264std_decode.h",
+      "identity": {
+        "bytes": 2722,
+        "sha256": "e1708b3996a740eeedb79f51d0f0e379f9bcae13566538375acaf73301023b58"
+      }
+    },
+    {
+      "root": "ue",
+      "path": "Engine/Source/ThirdParty/Vulkan/Include/vk_video/vulkan_video_codec_h264std_encode.h",
+      "identity": {
+        "bytes": 6878,
+        "sha256": "052a6e357be8d88bf4be0db1b3da5a9cc1a6011cf4b3533759ff588e1e26f9f1"
+      }
+    },
+    {
+      "root": "ue",
+      "path": "Engine/Source/ThirdParty/Vulkan/Include/vk_video/vulkan_video_codec_h265std.h",
+      "identity": {
+        "bytes": 23416,
+        "sha256": "0cbdfd6c45ee8ca902e9c961cd7e49a4d601d443ea0ef2a60a8496b127ed397c"
+      }
+    },
+    {
+      "root": "ue",
+      "path": "Engine/Source/ThirdParty/Vulkan/Include/vk_video/vulkan_video_codec_h265std_decode.h",
+      "identity": {
+        "bytes": 2428,
+        "sha256": "800946aa19d83d305d504e2e4141bc938f989e0cf8872cef97480238eefef1ea"
+      }
+    },
+    {
+      "root": "ue",
+      "path": "Engine/Source/ThirdParty/Vulkan/Include/vk_video/vulkan_video_codec_h265std_encode.h",
+      "identity": {
+        "bytes": 7462,
+        "sha256": "7239f9f4e811546639111e562a8be1ec73ad5bef1c23d5fad80889f35e125e9c"
+      }
+    },
+    {
+      "root": "ue",
+      "path": "Engine/Source/ThirdParty/Vulkan/Include/vk_video/vulkan_video_codecs_common.h",
+      "identity": {
+        "bytes": 660,
+        "sha256": "78cf3c99d3d57afa7ab1782ec6018b4bcdbe273f2843d76e3375282db875b71e"
+      }
+    },
+    {
+      "root": "ue",
+      "path": "Engine/Source/ThirdParty/Vulkan/Include/vulkan/vk_platform.h",
+      "identity": {
+        "bytes": 2828,
+        "sha256": "c4cabbcf699c90cde344095ae54da9435d117951aad114ba3a540c5997d7906f"
+      }
+    },
+    {
+      "root": "ue",
+      "path": "Engine/Source/ThirdParty/Vulkan/Include/vulkan/vulkan_core.h",
+      "identity": {
+        "bytes": 1007428,
+        "sha256": "24b258dbfc5f177206fbffcf35f3a87cf756ee6f883167b92ecaeab16a5aa005"
+      }
+    }
+  ],
+  "omissions": [
+    {
+      "root": "carla",
+      "path": "Unreal/CarlaUnreal/Intermediate/Build/LinuxArm64",
+      "reason": "fixed compile-only target C++ object/PCH/action cache omission"
+    },
+    {
+      "root": "ue",
+      "path": "Engine/Intermediate/Build/LinuxArm64",
+      "reason": "fixed compile-only target C++ object/PCH/action cache omission"
+    }
+  ],
+  "guards": [
+    {
+      "root": "ue",
+      "path": "Engine/Source/Runtime/RHI/Public/DynamicRHI.h",
+      "line": "#error CARLA parent admission cannot be enabled: producer coverage, partial init, owner cleanup, actual worker join, callback and build gates remain unproved\n",
+      "replacement": {
+        "bytes": 249,
+        "sha256": "1fdb0fd8e92a5b29eb68d8b432719831d9f45e28d03c9842da87ef54e11076a6"
+      }
+    },
+    {
+      "root": "ue",
+      "path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanDebug.cpp",
+      "line": "#error CARLA callback state cannot be enabled: callback sinks, build/include and owner prerequisites are unproven\n",
+      "replacement": {
+        "bytes": 205,
+        "sha256": "0762d5bfb6ef49ca32b246233d21f206a93240fa1172a726032b9ddd20516670"
+      }
+    },
+    {
+      "root": "ue",
+      "path": "Engine/Source/Runtime/VulkanRHI/Public/VulkanDynamicRHI.h",
+      "line": "#error CARLA owner adapter cannot be enabled: producer/RHI lifetime, callbacks, failure policy and build profile are unproven\n",
+      "replacement": {
+        "bytes": 217,
+        "sha256": "03d0c60a7e74f674148dfe00320e216ddf0abafa9b7c2469775be666b4c2b742"
+      }
+    },
+    {
+      "root": "ue",
+      "path": "Engine/Source/Runtime/VulkanRHI/Public/VulkanDynamicRHI.h",
+      "line": "#error CARLA compute service cannot be enabled: includes, macros, callbacks, build and runtime gates unaccepted\n",
+      "replacement": {
+        "bytes": 203,
+        "sha256": "1c54da855585de539cf467e148b8b43c0b10f34d00caa0f689ba0a5166836821"
+      }
+    }
+  ],
+  "target_insertion": {
+    "bytes": 352,
+    "sha256": "8c2d1580ca11452e5b93bf5c1798d6b205cd9d7b27e5c6dcf79bece2c32a2b7b"
+  }
+}

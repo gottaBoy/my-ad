@@ -7,6 +7,7 @@ from contextvars import ContextVar
 from datetime import datetime, timezone
 import errno
 import hashlib
+import importlib.util
 import json
 import os
 from pathlib import Path
@@ -89,6 +90,12 @@ OMISSIONS = {
 IDENTITY_FIELDS = ("st_dev", "st_ino", "st_mode", "st_size", "st_mtime_ns", "st_ctime_ns")
 EMPTY_SHA256 = hashlib.sha256(b"").hexdigest()
 DIRECTORY_PINS = ContextVar("isolated_preparation_directory_pins", default=None)
+
+# Explicit adjacent loading also works in isolated Python (-I -B -S).
+_PROFILE_SPEC = importlib.util.spec_from_file_location(
+    "carla_preparation_compile_profile", Path(__file__).with_name("ue_compile_profile.py"))
+compile_profile = importlib.util.module_from_spec(_PROFILE_SPEC)
+_PROFILE_SPEC.loader.exec_module(compile_profile)
 
 
 class PreparationError(ValueError):
@@ -433,7 +440,7 @@ def link_mapping(root, relative, original_target, roots, snapshots):
     return os.path.relpath(target, (snapshots[root] / relative).parent), "snapshot"
 
 
-def walk_selected(root, source, prefixes, budget, apply_omissions=True):
+def walk_selected(root, source, prefixes, budget, apply_omissions=True, profile="control"):
     """Stream deterministic metadata using bounded directory listings and depth."""
     def visit(relative, depth=0, descend=True):
         budget.check()
@@ -462,7 +469,11 @@ def walk_selected(root, source, prefixes, budget, apply_omissions=True):
                 for name in sorted(names):
                     child = name if not relative else relative + "/" + name
                     relative_path(child)
-                    if not apply_omissions or child not in OMISSIONS[root]:
+                    omitted = child in OMISSIONS[root] or (
+                        profile == compile_profile.PROFILE and any(
+                            item["root"] == root and item["path"] == child
+                            for item in compile_profile.OMISSIONS))
+                    if not apply_omissions or not omitted:
                         yield from visit(child, depth + 1)
                 require(identity(os.fstat(fd)) == record["identity"]
                         and identity(lstat_safe(path)) == record["identity"],
@@ -481,14 +492,15 @@ def git_bytes(root, args, maximum, budget, allowed_returncodes=(0,)):
     env = {"PATH": "/usr/bin:/bin", "LANG": "C", "LC_ALL": "C",
            "GIT_OPTIONAL_LOCKS": "0", "GIT_NO_LAZY_FETCH": "1",
            "GIT_TERMINAL_PROMPT": "0", "GIT_CONFIG_NOSYSTEM": "1",
-           "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_ALLOW_PROTOCOL": ""}
+           "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_ALLOW_PROTOCOL": "",
+           "GIT_CEILING_DIRECTORIES": str(root.parent)}
     command = ["/usr/bin/git", "--no-pager", "--no-optional-locks",
                "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null",
                "-c", "protocol.allow=never", "-C", str(root), *args]
     result = bytearray()
     errors = bytearray()
     with subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                          env=env, start_new_session=True) as process:
+                          env=env, start_new_session=True, umask=0o077) as process:
         try:
             with selectors.DefaultSelector() as selector:
                 selector.register(process.stdout, selectors.EVENT_READ, result)
@@ -599,9 +611,10 @@ def copy_record(record, sources, snapshots, budget, checkpoint=None):
     return manifest
 
 
-def base_receipt(sources, run_dir, limits):
+def base_receipt(sources, run_dir, limits, profile="control"):
+    require(profile in ("control", compile_profile.PROFILE), "unknown preparation profile")
     snapshots = {key: run_dir / "snapshot" / name for key, name in SNAPSHOT_NAMES.items()}
-    return {
+    report = {
         "schema_version": 1, "status": "PLAN_ONLY", "run_dir": str(run_dir),
         "source_roots": {key: str(path) for key, path in sources.items()},
         "snapshot_roots": {key: str(path) for key, path in snapshots.items()},
@@ -634,6 +647,221 @@ def base_receipt(sources, run_dir, limits):
                          "full_snapshot_hashes": False, "atomic_source_snapshot": False},
         "errors": [],
     }
+    if profile == compile_profile.PROFILE:
+        report.update(
+            schema_version=2, profile=profile,
+            compile_input_manifest={"path": compile_profile.EFFECTIVE_MANIFEST_PATH,
+                                    "bytes": 0, "sha256": EMPTY_SHA256, "entries": 0},
+            compile_overlay={"path": compile_profile.OVERLAY_PATH,
+                             "bytes": 0, "sha256": EMPTY_SHA256})
+        report["cache_policy"]["omitted_categories"].extend(
+            dict(item) for item in compile_profile.OMISSIONS)
+        report["cache_policy"]["copied_categories"][0] = (
+            "selected local source and build inputs, excluding fixed target LinuxArm64 C++ caches")
+    return report
+
+
+def load_compile_catalog():
+    return compile_profile.load_catalog(
+        Path(__file__).absolute().parents[2] / "config/carla" / compile_profile.CATALOG_NAME)
+
+
+def compile_cost(catalog, limits):
+    """Bound all extra writes, two selected patch fixtures, and sealed metadata."""
+    changes = catalog["changes"]
+    # Include rewrites by git apply and the two fixture base copies, conservatively.
+    treatment = sum(row["effective"]["bytes"] for row in changes)
+    selected = sum(row["base"]["bytes"] for row in changes if row["base"] is not None)
+    patches = sum(row["identity"]["bytes"] for row in catalog["patches"])
+    metadata = limits["max_manifest_bytes"] + 2 * MAX_RECEIPT_BYTES
+    logical = 8 * (selected + treatment) + 2 * patches + metadata
+    entries = 8 * len(changes) + 2 * len(catalog["patches"]) + 20
+    return {"logical_bytes": logical, "entries": entries,
+            "allocation_bytes": logical + entries * 4096}
+
+
+def check_compile_budget(budget, cost):
+    budget.check()
+    require(budget.logical_bytes + cost["logical_bytes"] <= budget.limits["max_logical_bytes"],
+            "added compile inputs/metadata logical bytes exceeded")
+    require(budget.entries + cost["entries"] <= budget.limits["max_entries"],
+            "added compile inputs/metadata entry count exceeded")
+
+
+def pinned_compile_inputs(catalog, budget):
+    """Read only the fixed canonical Git objects, never author working-tree files."""
+    result = {}
+    rows = [*catalog["patches"],
+            *({"source": row["source"], "identity": row["effective"]}
+              for row in catalog["changes"] if row["kind"] == "PINNED_HEADER")]
+    for row in rows:
+        source = row["source"]
+        require(source["commit"] == compile_profile.SOURCE_COMMIT, "pinned commit differs")
+        name = source["commit"] + ":" + source["path"]
+        blob = git_bytes(PROJECT_ROOT, ["rev-parse", "--verify", name], 128, budget).decode().strip()
+        require(blob == source["blob"], "pinned Git blob differs")
+        data = git_bytes(PROJECT_ROOT, ["show", name], row["identity"]["bytes"], budget)
+        require(compile_profile.identity(data) == row["identity"], "pinned Git bytes differ")
+        result[source["path"]] = data
+    return result
+
+
+@contextmanager
+def compile_fixture(parent):
+    name = "compile-fixture-" + uuid.uuid4().hex
+    path = parent / name
+    ensure_directory(path)
+    try:
+        yield path
+    finally:
+        with directory_fd(parent) as fd:
+            shutil.rmtree(name, dir_fd=fd)
+
+
+def fixed_proposals(base, pinned, catalog, budget, fixture_parent):
+    """Run only fixed default-whitespace git apply in two disposable selected fixtures."""
+    require(set(base) == set(compile_profile.SOURCE_PATHS), "selected base paths differ")
+    outputs = []
+    with compile_fixture(fixture_parent) as temporary:
+        for label, order in (("gbh", (0, 1, 2)), ("hbg", (2, 1, 0))):
+            check_space(fixture_parent, compile_cost(catalog, budget.limits)["allocation_bytes"],
+                        budget.limits)
+            root = temporary / label
+            ensure_directory(root)
+            # git apply is intentionally used without --index or any whitespace exemptions.
+            ensure_directory(root / ".git")
+            for (key, path), data in base.items():
+                destination = root / path if key == "ue" else root / "carla" / path
+                snapshot_parent(destination, root)
+                budget.consume_copy(len(data))
+                write_new(destination, data)
+            for index in order:
+                budget.check()
+                check_space(fixture_parent, compile_cost(catalog, budget.limits)["allocation_bytes"],
+                            budget.limits)
+                row = catalog["patches"][index]
+                patch = root / ("fixed-" + str(index) + ".patch")
+                data = pinned[row["source"]["path"]]
+                budget.consume_copy(len(data))
+                write_new(patch, data)
+                git_bytes(root, ["apply", "--check", str(patch)], 65536, budget)
+                git_bytes(root, ["apply", str(patch)], 65536, budget)
+                budget.consume_copy(sum(row["effective"]["bytes"]
+                                        for row in catalog["changes"]
+                                        if row["kind"] == "SOURCE_TREATMENT"))
+            outputs.append({
+                key: read_small(root / path if key[0] == "ue" else root / "carla" / path,
+                                2 * 1024**2, budget, private=True)
+                for key in base for path in (key[1],)})
+    require(outputs[0] == outputs[1], "fixed patch orders disagree")
+    for row in catalog["changes"]:
+        if row["proposal"] is not None:
+            require(compile_profile.identity(outputs[0][(row["root"], row["path"])])
+                    == row["proposal"], "fixed proposal identity differs")
+    return outputs[0]
+
+
+def effective_records(base_records, catalog):
+    """Merge the six headers into the existing deterministic depth-first manifest order."""
+    changes = {(row["root"], row["path"]): row for row in catalog["changes"]}
+    pending = sorted((key for key, row in changes.items() if row["kind"] == "PINNED_HEADER"),
+                     key=lambda key: tuple(key[1].split("/")))
+
+    def header(key):
+        return {"root": key[0], "path": key[1], "type": "file",
+                **changes[key]["effective"], "origin": "PINNED_HEADER"}
+
+    last_root = None
+    for row in base_records:
+        key = (row["root"], row["path"])
+        if last_root is not None and key[0] != last_root:
+            while pending and pending[0][0] == last_root:
+                yield header(pending.pop(0))
+        last_root = key[0]
+        while pending and key[0] == pending[0][0] and (
+                tuple(pending[0][1].split("/")) < tuple(key[1].split("/"))):
+            yield header(pending.pop(0))
+        require(key not in pending, "pinned header already exists in base")
+        if row["type"] == "symlink":
+            require(key not in changes, "overlay selected symlink")
+            yield row
+        else:
+            change = changes.get(key)
+            if change is not None:
+                require(change["base"] == {"bytes": row["bytes"], "sha256": row["sha256"]},
+                        "catalog base manifest mismatch")
+            yield {"root": row["root"], "path": row["path"], "type": "file",
+                   **(change["effective"] if change is not None else
+                      {"bytes": row["bytes"], "sha256": row["sha256"]}),
+                   "origin": "FIXED_TREATMENT" if change else "ORIGINAL_COPY"}
+    for key in pending:
+        yield header(key)
+
+
+def overlay_document(report, catalog):
+    return {
+        "schema_version": 1, "profile": compile_profile.PROFILE,
+        "source_commit": compile_profile.SOURCE_COMMIT,
+        "catalog": {"bytes": compile_profile.CATALOG_BYTES,
+                    "sha256": compile_profile.CATALOG_SHA256},
+        "base_manifest": report["snapshot_manifest"],
+        "effective_manifest": report["compile_input_manifest"],
+        "omissions": [dict(item) for item in compile_profile.OMISSIONS],
+        "changes": [
+            {**{key: row[key] for key in (
+                "root", "path", "kind", "base", "proposal", "effective")},
+             "source": row["source"] if row["kind"] == "PINNED_HEADER" else None}
+            for row in catalog["changes"]],
+    }
+
+
+def apply_compile_overlay(run_dir, snapshots, report, catalog, budget):
+    base = {}
+    for row in catalog["changes"]:
+        if row["base"] is not None:
+            key = (row["root"], row["path"])
+            data = read_small(snapshots[key[0]] / key[1], row["base"]["bytes"],
+                              budget, private=True)
+            require(compile_profile.identity(data) == row["base"], "fixed base input differs")
+            base[key] = data
+    pinned = pinned_compile_inputs(catalog, budget)
+    proposals = fixed_proposals(base, pinned, catalog, budget, run_dir)
+    effective = compile_profile.treat_proposals(proposals)
+    for row in catalog["changes"]:
+        key = (row["root"], row["path"])
+        data = (pinned[row["source"]["path"]] if row["kind"] == "PINNED_HEADER"
+                else effective[key])
+        require(compile_profile.identity(data) == row["effective"], "fixed treatment bytes differ")
+        destination = snapshots[key[0]] / key[1]
+        check_space(run_dir, compile_cost(catalog, budget.limits)["allocation_bytes"], budget.limits)
+        budget.consume_copy(len(data))
+        if row["kind"] == "PINNED_HEADER":
+            snapshot_parent(destination, snapshots[key[0]])
+            write_new(destination, data)
+        else:
+            with regular_fd(destination, private=True) as (_, metadata):
+                previous = identity(metadata)
+            temporary = destination.with_name(destination.name + "-compile-" + uuid.uuid4().hex)
+            write_new(temporary, data)
+            with directory_fd(destination.parent) as parent:
+                require(identity(os.stat(destination.name, dir_fd=parent, follow_symlinks=False))
+                        == previous, "snapshot drift before fixed replacement")
+                os.replace(temporary.name, destination.name, src_dir_fd=parent, dst_dir_fd=parent)
+    writer = JsonlWriter(run_dir / compile_profile.EFFECTIVE_MANIFEST_PATH,
+                         budget.limits["max_manifest_bytes"])
+    try:
+        records = jsonl_records(run_dir / MANIFEST_PATH, report["snapshot_manifest"], budget)
+        for row in effective_records(records, catalog):
+            writer.append(row)
+    finally:
+        writer.close()
+    report["compile_input_manifest"] = file_receipt(
+        writer.path, run_dir, budget.limits["max_manifest_bytes"], budget, writer.entries)
+    data = json_bytes(overlay_document(report, catalog))
+    require(len(data) <= MAX_RECEIPT_BYTES, "overlay receipt too large")
+    write_new(run_dir / compile_profile.OVERLAY_PATH, data)
+    report["compile_overlay"] = file_receipt(
+        run_dir / compile_profile.OVERLAY_PATH, run_dir, MAX_RECEIPT_BYTES, budget)
 
 
 def write_report(run_dir, report):
@@ -645,7 +873,7 @@ def write_report(run_dir, report):
         os.replace(temp.name, "preparation.json", src_dir_fd=parent, dst_dir_fd=parent)
 
 
-def prepare_baseline(sources, artifact_root, execute=False, limits=None):
+def prepare_baseline(sources, artifact_root, execute=False, limits=None, *, profile="control"):
     """Parameterized local fixture API; CLI always supplies the fixed roots/limits."""
     limits = dict(LIMITS if limits is None else limits)
     sources = {key: absolute_path(value) for key, value in sources.items()}
@@ -658,17 +886,23 @@ def prepare_baseline(sources, artifact_root, execute=False, limits=None):
                 "artifact and source roots overlap")
     run_name = "baseline-" + datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ-") + uuid.uuid4().hex
     run_dir = artifact_root / run_name
-    report = base_receipt(sources, run_dir, limits)
+    report = base_receipt(sources, run_dir, limits, profile)
     snapshots = {key: Path(path) for key, path in report["snapshot_roots"].items()}
     stage = "initialization"
     writers = []
     log = None
     created_run = False
     scan_budget = None
+    catalog = None
+    compile_reserve = {"logical_bytes": 0, "allocation_bytes": 0, "entries": 0}
     metadata_budget = (4 * limits["max_manifest_bytes"] + 2 * limits["max_patch_bytes"]
                        + 2 * MAX_RECEIPT_BYTES)
     pin_token = pin_directories([run_dir, *sources.values()])
     try:
+        if profile == compile_profile.PROFILE:
+            catalog = load_compile_catalog()
+            compile_reserve = compile_cost(catalog, limits)
+            metadata_budget += compile_reserve["allocation_bytes"]
         if execute:
             try:
                 ensure_directory(artifact_root)
@@ -717,7 +951,7 @@ def prepare_baseline(sources, artifact_root, execute=False, limits=None):
                                          "bytes": 0, "sha256": EMPTY_SHA256, "entries": 0},
                 }
             prefixes = cache_paths if root == "cmake_cache" else [""]
-            for record in walk_selected(root, source, prefixes, budget):
+            for record in walk_selected(root, source, prefixes, budget, profile=profile):
                 if record["type"] == "symlink":
                     link_mapping(root, record["path"], record["original_target"], sources, snapshots)
                 if execute:
@@ -734,6 +968,8 @@ def prepare_baseline(sources, artifact_root, execute=False, limits=None):
         report["selection"]["omissions"] = [
             entry for entry in report["cache_policy"]["omitted_categories"]
         ]
+        if catalog is not None:
+            check_compile_budget(budget, compile_reserve)
         stage = "space-preflight"
         # Plan mode finds an existing ancestor and does not create any directory.
         space_root = artifact_root
@@ -747,10 +983,10 @@ def prepare_baseline(sources, artifact_root, execute=False, limits=None):
         log.append({"stage": stage, "selection": report["selection"]})
         stage = "copy"
         copy_budget = Budget(limits, limits["prepare_seconds"])
-        copy_budget.copy_limit = budget.logical_bytes
+        copy_budget.copy_limit = budget.logical_bytes + compile_reserve["logical_bytes"]
         manifest = JsonlWriter(run_dir / MANIFEST_PATH, limits["max_manifest_bytes"])
         writers.append(manifest)
-        remaining = budget.allocation_bytes
+        remaining = budget.allocation_bytes + metadata_budget
         for root in sources:
             descriptor = report["source_identity"][root]["bounded_identity"]
             for record in jsonl_records(run_dir / descriptor["path"], descriptor, copy_budget):
@@ -772,7 +1008,15 @@ def prepare_baseline(sources, artifact_root, execute=False, limits=None):
                                       full_snapshot_hashes=True)
         stage = "full-verification"
         _validate_prepared_snapshot(run_dir, sources, artifact_root, limits,
-                                    check_snapshot=True, candidate_report=report)
+                                    check_snapshot=True, candidate_report=report,
+                                    base_only=catalog is not None)
+        if catalog is not None:
+            stage = "fixed-compile-overlay"
+            check_space(run_dir, compile_reserve["allocation_bytes"], limits)
+            apply_compile_overlay(run_dir, snapshots, report, catalog, copy_budget)
+            stage = "effective-verification"
+            _validate_prepared_snapshot(run_dir, sources, artifact_root, limits,
+                                        check_snapshot=True, candidate_report=report)
         log.append({"stage": stage, "status": report["status"]})
         write_report(run_dir, report)
         return report
@@ -855,8 +1099,36 @@ def validate_link_target(snapshot_root, path, target, snapshots, budget):
                     "invalid symlink target type")
 
 
+def validate_compile_metadata(run_dir, report, catalog, budget):
+    effective_path = check_descriptor(
+        run_dir, report["compile_input_manifest"], compile_profile.EFFECTIVE_MANIFEST_PATH,
+        budget.limits["max_manifest_bytes"], budget, entries=True)
+    overlay_path = check_descriptor(
+        run_dir, report["compile_overlay"], compile_profile.OVERLAY_PATH,
+        MAX_RECEIPT_BYTES, budget)
+    overlay = strict_json(read_small(overlay_path, MAX_RECEIPT_BYTES, budget, private=True))
+    require(overlay == overlay_document(report, catalog), "fixed overlay receipt differs")
+    base = jsonl_records(run_dir / MANIFEST_PATH, report["snapshot_manifest"], budget)
+    actual = jsonl_records(effective_path, report["compile_input_manifest"], budget)
+    for expected in effective_records(base, catalog):
+        require(next(actual, None) == expected, "effective manifest identity/origin differs")
+    require(next(actual, None) is None, "extra effective manifest paths")
+
+
+def with_header_names(records):
+    """Merge six fixed new names with the original directory/name stream."""
+    pending = sorted((path for _, path in compile_profile.HEADER_PATHS),
+                     key=lambda path: tuple(path.split("/")))
+    for row in records:
+        while pending and tuple(pending[0].split("/")) < tuple(row["path"].split("/")):
+            yield {"path": pending.pop(0), "type": "file"}
+        yield row
+    for path in pending:
+        yield {"path": path, "type": "file"}
+
+
 def _validate_prepared_snapshot(run_dir, sources, artifact_root, limits, check_snapshot,
-                               candidate_report=None):
+                               candidate_report=None, *, base_only=False):
     """Internal fixture API. The two public wrappers always use the fixed roots."""
     run_dir = absolute_path(run_dir)
     require(run_dir.parent == artifact_root and re.fullmatch(
@@ -871,17 +1143,30 @@ def _validate_prepared_snapshot(run_dir, sources, artifact_root, limits, check_s
     receipt_path = run_dir / "preparation.json"
     receipt_data = read_small(receipt_path, MAX_RECEIPT_BYTES, budget, private=True)
     report = strict_json(receipt_data) if candidate_report is None else candidate_report
-    require(type(report) is dict and set(report) == {
+    require(type(report) is dict and type(report.get("schema_version")) is int
+            and report["schema_version"] in (1, 2), "unknown preparation schema")
+    profile = "control" if report["schema_version"] == 1 else compile_profile.PROFILE
+    fields = {
         "schema_version", "status", "run_dir", "source_roots", "snapshot_roots", "image_id",
         "scope", "snapshot_manifest", "source_identity", "cache_policy", "limits",
         "selection", "verification", "errors",
-    }, "preparation fields differ")
-    expected = base_receipt(sources, run_dir, limits)
+    }
+    if report["schema_version"] == 2:
+        fields.update(("profile", "compile_input_manifest", "compile_overlay"))
+        require(report.get("profile") == profile, "preparation profile differs")
+    require(set(report) == fields, "preparation fields differ")
+    catalog = load_compile_catalog() if profile == compile_profile.PROFILE else None
+    changes = ({(row["root"], row["path"]): row for row in catalog["changes"]}
+               if catalog is not None else {})
+    fixed_base = {key: row["base"] for key, row in changes.items() if row["base"] is not None}
+    if catalog is not None:
+        fixed_base.update(compile_profile.vulkan_identities(catalog))
+    fixed_seen = set()
+    expected = base_receipt(sources, run_dir, limits, profile)
     for key in ("run_dir", "source_roots", "snapshot_roots", "image_id", "scope", "limits",
                 "cache_policy"):
         require(report[key] == expected[key], f"preparation {key} differs")
-    require(type(report["schema_version"]) is int and report["schema_version"] == 1
-            and report["status"] == "ISOLATED_BASELINE_PREPARED" and report["errors"] == [],
+    require(report["status"] == "ISOLATED_BASELINE_PREPARED" and report["errors"] == [],
             "preparation is not prepared")
     require(all(type(value) is bool and value is False for value in report["scope"].values()),
             "runtime scope must remain false")
@@ -915,6 +1200,10 @@ def _validate_prepared_snapshot(run_dir, sources, artifact_root, limits, check_s
                 and len(patch) == source_identity["tracked_patch"]["bytes"]
                 and hashlib.sha256(patch).hexdigest() == source_identity["tracked_patch"]["sha256"],
                 "git HEAD/tracked patch drift")
+        if catalog is not None and root != "cmake_cache":
+            commits = {row["source"]["commit"] for row in catalog["changes"]
+                       if row["root"] == root and row["base"] is not None}
+            require(commits == {head}, "fixed original Git HEAD differs")
         identity_path = check_descriptor(run_dir, source_identity["bounded_identity"],
                                          f"source-identity/{root}-bounded.jsonl",
                                          limits["max_manifest_bytes"], budget, entries=True)
@@ -923,7 +1212,7 @@ def _validate_prepared_snapshot(run_dir, sources, artifact_root, limits, check_s
     totals = Budget(limits, max(0, budget.deadline-time.monotonic()))
     for root, identity_path, descriptor in streams:
         prefixes = selected_cache if root == "cmake_cache" else [""]
-        originals = walk_selected(root, sources[root], prefixes, totals)
+        originals = walk_selected(root, sources[root], prefixes, totals, profile=profile)
         selected = jsonl_records(identity_path, descriptor, budget)
         for original in originals:
             sealed = next(selected, None)
@@ -952,15 +1241,25 @@ def _validate_prepared_snapshot(run_dir, sources, artifact_root, limits, check_s
                     size, digest = hash_fd(fd, budget, sealed_bytes=original["identity"][3])
                     require(type(entry["bytes"]) is int and size == entry["bytes"]
                             and digest == entry["sha256"], "original data hash mismatch")
+                    key = (root, relative)
+                    if key in fixed_base:
+                        require(fixed_base[key] == {"bytes": size, "sha256": digest},
+                                "catalog original/base identity differs")
+                        fixed_seen.add(key)
                     if check_snapshot:
+                        treated = changes.get(key) if not base_only else None
+                        expected_data = (treated["effective"] if treated is not None else
+                                         {"bytes": size, "sha256": digest})
                         with regular_fd(destination, private=True) as (copied, metadata):
-                            require(metadata.st_size == size, "snapshot data size differs")
+                            require(metadata.st_size == expected_data["bytes"], "snapshot data size differs")
                             require((before.st_dev, before.st_ino) != (metadata.st_dev, metadata.st_ino),
                                     "snapshot aliases original inode")
                             require(bool(before.st_mode & 0o111) == bool(metadata.st_mode & 0o111),
                                     "snapshot executability differs")
-                            copy_size, copy_hash = hash_fd(copied, budget, sealed_bytes=size)
-                            require(copy_size == size and copy_hash == digest, "snapshot data hash mismatch")
+                            copy_size, copy_hash = hash_fd(
+                                copied, budget, sealed_bytes=expected_data["bytes"])
+                            require({"bytes": copy_size, "sha256": copy_hash} == expected_data,
+                                    "snapshot data hash mismatch")
             else:
                 require(set(entry) == {"root", "path", "type", "source_identity", "original_target",
                                        "target", "target_scope"}, "symlink manifest fields differ")
@@ -978,6 +1277,19 @@ def _validate_prepared_snapshot(run_dir, sources, artifact_root, limits, check_s
                         validate_link_target(snapshots[root], destination, target, snapshots, budget)
         require(next(selected, None) is None, "extra sealed original entries")
     require(next(manifest, None) is None, "extra manifest filenames")
+    require(fixed_seen == set(fixed_base), "missing fixed original/base paths")
+    if catalog is not None:
+        check_compile_budget(totals, compile_cost(catalog, limits))
+        if not base_only:
+            validate_compile_metadata(run_dir, report, catalog, budget)
+            if check_snapshot:
+                for row in catalog["changes"]:
+                    if row["kind"] != "PINNED_HEADER":
+                        continue
+                    with regular_fd(snapshots[row["root"]] / row["path"], private=True) as (fd, metadata):
+                        size, digest = hash_fd(fd, budget, sealed_bytes=metadata.st_size)
+                        require({"bytes": size, "sha256": digest} == row["effective"],
+                                "pinned header identity differs")
     selection = report["selection"]
     require(selection == {
         "logical_bytes": totals.logical_bytes, "allocation_bytes": totals.allocation_bytes,
@@ -993,6 +1305,8 @@ def _validate_prepared_snapshot(run_dir, sources, artifact_root, limits, check_s
             if root != "cmake_cache":
                 descriptor = report["source_identity"][root]["bounded_identity"]
                 sealed = jsonl_records(run_dir / descriptor["path"], descriptor, budget)
+                if root == "ue" and catalog is not None and not base_only:
+                    sealed = with_header_names(sealed)
                 for item in actual:
                     if item["type"] == "directory":
                         private_directory(snapshots[root] / item["path"])
@@ -1029,7 +1343,7 @@ def _validate_prepared_snapshot(run_dir, sources, artifact_root, limits, check_s
     for root, identity_path, descriptor in streams:
         final_budget = Budget(limits, max(0, budget.deadline-time.monotonic()))
         prefixes = selected_cache if root == "cmake_cache" else [""]
-        actual = walk_selected(root, sources[root], prefixes, final_budget)
+        actual = walk_selected(root, sources[root], prefixes, final_budget, profile=profile)
         sealed = jsonl_records(identity_path, descriptor, budget)
         for record in actual:
             require(record == next(sealed, None), "original drift at final metadata recheck")
@@ -1064,8 +1378,10 @@ def validate_original_sources(run_dir):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--execute", action="store_true", help="create a fresh independent local snapshot")
+    parser.add_argument("--profile", choices=("control", compile_profile.PROFILE), default="control")
     args = parser.parse_args(argv)
-    report = prepare_baseline(SOURCE_ROOTS, ARTIFACT_ROOT, execute=args.execute)
+    kwargs = {} if args.profile == "control" else {"profile": args.profile}
+    report = prepare_baseline(SOURCE_ROOTS, ARTIFACT_ROOT, execute=args.execute, **kwargs)
     print(json.dumps(report, sort_keys=True, indent=2))
     return 1 if report["status"] == "ISOLATED_BASELINE_PREPARE_FAILED" else 0
 
