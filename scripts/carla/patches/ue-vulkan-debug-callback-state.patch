@@ -1,10 +1,10 @@
 diff --git a/Engine/Source/Runtime/VulkanRHI/Private/VulkanDebug.cpp b/Engine/Source/Runtime/VulkanRHI/Private/VulkanDebug.cpp
 --- a/Engine/Source/Runtime/VulkanRHI/Private/VulkanDebug.cpp
 +++ b/Engine/Source/Runtime/VulkanRHI/Private/VulkanDebug.cpp
-@@ -6,6 +6,17 @@
- 
+@@ -7,3 +7,14 @@
  #include "VulkanRHIPrivate.h"
- 
+-
++
 +#ifndef CARLA_VULKAN_DEBUG_CALLBACK_STATE
 +#define CARLA_VULKAN_DEBUG_CALLBACK_STATE 0
 +#endif
@@ -17,12 +17,13 @@ diff --git a/Engine/Source/Runtime/VulkanRHI/Private/VulkanDebug.cpp b/Engine/So
 +#endif
 +
  static FAutoConsoleVariable GCVarUniqueValidationMessages(
- 	TEXT("r.Vulkan.UniqueValidationMessages"),
- 	1,
-@@ -155,6 +166,16 @@
- 		return VK_FALSE;
- 	}
- 
+@@ -155,24 +166,35 @@
+-		return VK_FALSE;
++		return VK_FALSE;
+-	}
++	}
+-
++
 +#if CARLA_VULKAN_DEBUG_CALLBACK_STATE
 +	static_assert((int32)EMsgBucket::Count == carla_callback::State::bucket_count, "bucket mismatch");
 +	const bool bUniqueMessages = GCVarUniqueValidationMessages->GetInt() != 0;
@@ -33,15 +34,45 @@ diff --git a/Engine/Source/Runtime/VulkanRHI/Private/VulkanDebug.cpp b/Engine/So
 +		VULKAN_REPORT_LOG(TEXT("*** [%s:%s(%s)] %s"), Severity, Type, ANSI_TO_TCHAR(CallbackData->pMessageIdName), ANSI_TO_TCHAR(CallbackData->pMessage));
 +	}
 +#else
- 	static TStaticArray<TSet<uint32>, (int32)EMsgBucket::Count> SeenCodes;
- 	bool bUniqueMessages = GCVarUniqueValidationMessages->GetInt() != 0;
- 	bool bPrintMessage = true;
-@@ -173,6 +194,7 @@
- 			SeenCodes[(int32)MsgBucket].Add(CRC);
- 		}
- 	}
+-	static TStaticArray<TSet<uint32>, (int32)EMsgBucket::Count> SeenCodes;
++	static TStaticArray<TSet<uint32>, (int32)EMsgBucket::Count> SeenCodes;
+-	bool bUniqueMessages = GCVarUniqueValidationMessages->GetInt() != 0;
++	bool bUniqueMessages = GCVarUniqueValidationMessages->GetInt() != 0;
+-	bool bPrintMessage = true;
++	bool bPrintMessage = true;
+-	uint32 CRC = 0;
++	uint32 CRC = 0;
+-	if (bUniqueMessages)
++	if (bUniqueMessages)
+-	{
++	{
+-		CRC = FCrc::StrCrc32(CallbackData->pMessageIdName);
++		CRC = FCrc::StrCrc32(CallbackData->pMessageIdName);
+-		bPrintMessage = !SeenCodes[(int32)MsgBucket].Contains(CRC);
++		bPrintMessage = !SeenCodes[(int32)MsgBucket].Contains(CRC);
+-	}
++	}
+-
++
+-	if (bPrintMessage)
++	if (bPrintMessage)
+-	{
++	{
+-		VULKAN_REPORT_LOG(TEXT("*** [%s:%s(%s)] %s"), Severity, Type, ANSI_TO_TCHAR(CallbackData->pMessageIdName), ANSI_TO_TCHAR(CallbackData->pMessage));
++		VULKAN_REPORT_LOG(TEXT("*** [%s:%s(%s)] %s"), Severity, Type, ANSI_TO_TCHAR(CallbackData->pMessageIdName), ANSI_TO_TCHAR(CallbackData->pMessage));
+-		if (bUniqueMessages)
++		if (bUniqueMessages)
+-		{
++		{
+-			SeenCodes[(int32)MsgBucket].Add(CRC);
++			SeenCodes[(int32)MsgBucket].Add(CRC);
+-		}
++		}
+-	}
++	}
 +#endif
- 
+-
++
  #if !UE_BUILD_SHIPPING
          // CARLA diagnostic: a VUID that only names an object cannot be traced back
 @@ -181,6 +203,16 @@
@@ -61,18 +92,25 @@ diff --git a/Engine/Source/Runtime/VulkanRHI/Private/VulkanDebug.cpp b/Engine/So
                  static FString CarlaStackTracePattern;
                  static bool bCarlaStackTraceResolved = false;
                  if (!bCarlaStackTraceResolved)
-@@ -195,6 +227,7 @@
+@@ -195,8 +227,9 @@
                                  ANSI_TO_TCHAR(CallbackData->pMessageIdName));
                          FDebug::DumpStackTraceToLog(ELogVerbosity::Warning);
                  }
 +#endif
          }
  #endif
- 
-@@ -208,6 +241,19 @@
- 		PFN_vkCreateDebugUtilsMessengerEXT CreateDebugUtilsMessengerEXT = (PFN_vkCreateDebugUtilsMessengerEXT)(void*)VulkanRHI::vkGetInstanceProcAddr(Instance, "vkCreateDebugUtilsMessengerEXT");
- 		if (CreateDebugUtilsMessengerEXT)
- 		{
+-
++
+-	return VK_FALSE;
++	return VK_FALSE;
+ }
+@@ -208,17 +241,30 @@
+-		PFN_vkCreateDebugUtilsMessengerEXT CreateDebugUtilsMessengerEXT = (PFN_vkCreateDebugUtilsMessengerEXT)(void*)VulkanRHI::vkGetInstanceProcAddr(Instance, "vkCreateDebugUtilsMessengerEXT");
++		PFN_vkCreateDebugUtilsMessengerEXT CreateDebugUtilsMessengerEXT = (PFN_vkCreateDebugUtilsMessengerEXT)(void*)VulkanRHI::vkGetInstanceProcAddr(Instance, "vkCreateDebugUtilsMessengerEXT");
+-		if (CreateDebugUtilsMessengerEXT)
++		if (CreateDebugUtilsMessengerEXT)
+-		{
++		{
 +#if CARLA_VULKAN_DEBUG_CALLBACK_STATE
 +#if !UE_BUILD_SHIPPING
 +			// Parsing/conversion may allocate or reenter: hold no state reservation.
@@ -86,6 +124,30 @@ diff --git a/Engine/Source/Runtime/VulkanRHI/Private/VulkanDebug.cpp b/Engine/So
 +			}
 +#endif
 +#endif
- 			VkDebugUtilsMessengerCreateInfoEXT CreateInfo;
- 			ZeroVulkanStruct(CreateInfo, VK_STRUCTURE_TYPE_DEBUG_UTILS_MESSENGER_CREATE_INFO_EXT);
- 
+-			VkDebugUtilsMessengerCreateInfoEXT CreateInfo;
++			VkDebugUtilsMessengerCreateInfoEXT CreateInfo;
+-			ZeroVulkanStruct(CreateInfo, VK_STRUCTURE_TYPE_DEBUG_UTILS_MESSENGER_CREATE_INFO_EXT);
++			ZeroVulkanStruct(CreateInfo, VK_STRUCTURE_TYPE_DEBUG_UTILS_MESSENGER_CREATE_INFO_EXT);
+-
++
+-			const int32 CVar = GValidationCvar.GetValueOnRenderThread();
++			const int32 CVar = GValidationCvar.GetValueOnRenderThread();
+-			CreateInfo.messageSeverity = (CVar >= 1 ? VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT : 0) |
++			CreateInfo.messageSeverity = (CVar >= 1 ? VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT : 0) |
+-				(CVar >= 2 ? VK_DEBUG_UTILS_MESSAGE_SEVERITY_WARNING_BIT_EXT : 0) | (CVar >= 3 ? VK_DEBUG_UTILS_MESSAGE_SEVERITY_INFO_BIT_EXT : 0);
++				(CVar >= 2 ? VK_DEBUG_UTILS_MESSAGE_SEVERITY_WARNING_BIT_EXT : 0) | (CVar >= 3 ? VK_DEBUG_UTILS_MESSAGE_SEVERITY_INFO_BIT_EXT : 0);
+-			CreateInfo.messageType = (CVar >= 1 ? (VK_DEBUG_UTILS_MESSAGE_TYPE_GENERAL_BIT_EXT | VK_DEBUG_UTILS_MESSAGE_TYPE_VALIDATION_BIT_EXT) : 0) |
++			CreateInfo.messageType = (CVar >= 1 ? (VK_DEBUG_UTILS_MESSAGE_TYPE_GENERAL_BIT_EXT | VK_DEBUG_UTILS_MESSAGE_TYPE_VALIDATION_BIT_EXT) : 0) |
+-				(CVar >= 3 ? VK_DEBUG_UTILS_MESSAGE_TYPE_PERFORMANCE_BIT_EXT : 0);
++				(CVar >= 3 ? VK_DEBUG_UTILS_MESSAGE_TYPE_PERFORMANCE_BIT_EXT : 0);
+-			CreateInfo.pfnUserCallback = DebugUtilsCallback;
++			CreateInfo.pfnUserCallback = DebugUtilsCallback;
+-			VkResult Result = (*CreateDebugUtilsMessengerEXT)(Instance, &CreateInfo, nullptr, &Messenger);
++			VkResult Result = (*CreateDebugUtilsMessengerEXT)(Instance, &CreateInfo, nullptr, &Messenger);
+-			ensure(Result == VK_SUCCESS);
++			ensure(Result == VK_SUCCESS);
+-		}
++		}
+-	}
++	}
+ }

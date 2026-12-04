@@ -1,6 +1,10 @@
 # Debug Callback Shared State Correction
 
-Date: 2026-12-04, America/Los_Angeles. Placement: this machine (local), the
+Original execution: 2026-12-04, America/New_York (workspace record context).
+The original report and sink receipt incorrectly named America/Los_Angeles;
+that metadata is corrected without changing the original execution date.
+Cleanup record: 2026-12-05, Asia/Tokyo (coordinator's current user context).
+Placement: this machine (local), the
 user-named local DGX Spark workspace. Work item B only; worker base `091b90d`,
 with the coordinator's subsequently committed plan `91c73d9` read from the main
 checkout. No owner/lifecycle, six-file owner proposal, Makefile, old receipts,
@@ -163,7 +167,7 @@ was not read. Full byte identities and all 59 range bounds were rechecked for
 the receipt (one initial small-file end-line typo was corrected); no original
 source was written.
 
-Executed:
+Executed during the original 2026-12-04 America/New_York work:
 
 ```sh
 python3 -I -B -S scripts/carla/check_callback_state_patch.py
@@ -177,11 +181,14 @@ disabled token equivalence, compile stop and canonical include checks, stable
 ORIGINAL inode/size/time/full SHA/HEAD before and after. This is a bounded
 shape check, **not** a UE preprocessor, semantic analyzer or build.
 
-`git diff --cached --check` flags the new `.patch` artifact's literal unified
-context prefixes (space before original UE tabs, and space-only blank context
-lines). Those bytes are required patch context; applicability passes. The
-same whitespace check excluding `*.patch` passes, without changing repository
-whitespace policy or original source.
+Historical failure at `8e45a21`: `git diff --cached --check` flagged the new
+`.patch` artifact's literal unified context prefixes (space before original
+UE tabs, space-only blank context lines and the final blank context line).
+The original work checked whitespace with `*.patch` excluded. Its assertion
+that this offending representation was required was incorrect: identical
+delete/add pairs can preserve the patched source bytes while avoiding those
+context prefixes. The cleanup and full default-policy revalidation are
+recorded separately below; no whitespace-policy exception remains necessary.
 
 Final focused suite: **22 tests passed, 0 failures, 0 skips**. Seven bounded
 standalone GCC builds; 24 fixture processes total: 15 passing scenarios,
@@ -240,3 +247,68 @@ code is the bounded standalone fixture and selected callback text with shims.
 Unresolved sink/stackwalk constraints, effective target macros/configuration,
 header/build provenance, owner prerequisites and actual integration remain;
 keep the enabled proposal's compile stop and the real bridge disabled.
+
+## Representation And Metadata Cleanup
+
+Cleanup record: 2026-12-05, Asia/Tokyo, following independent review
+`ctx_b530c9b4f3be` / `msg_e6828c8511eb` and cleanup dispatch
+`ctx_9141dc38c323`. The original execution and sink receipt remain dated
+2026-12-04, now correctly identified as America/New_York workspace context;
+the earlier America/Los_Angeles label was metadata error. The original runs
+above have not been relabeled as December 5 runs.
+
+Only the patch representation, this report and the receipt's timezone field
+changed. Offending tab/blank context lines became identical source-byte
+delete/add pairs; hunk boundaries retain clean context anchors. Neither UE
+tabs nor actual patched source bytes were reformatted. The first direct
+context conversion passed `git diff --check` but failed default
+`git apply --check`; the corresponding preliminary suite completed eight
+tests and stopped two classes at applicability setup errors. Correcting the
+hunk boundaries resolved that representation failure.
+
+A fixed-input one-off comparison loaded the old patch from
+`8e45a2109c0bb01d637705e22f742b98995e1dd4`, checked both old and new patches
+read-only against ORIGINAL, independently applied each to a temporary
+selected-file copy, and compared the resulting full byte strings. It also
+checked both enabled/disabled token sequences, disabled equivalence to
+ORIGINAL, unchanged ORIGINAL identity/HEAD, and exact base-commit bytes for
+the canonical helper, checker, fixture and both test files. Result:
+`PATCH_REPRESENTATION_BYTES_IDENTICAL`, five semantic files unchanged.
+
+| Compared source | Bytes | SHA256 |
+| --- | ---: | --- |
+| ORIGINAL, unchanged | 169810 | `e3f74ff5c5d132e396b7ec822bea0482fe0bf00b8b657e9373c2fe0a378fd254` |
+| Applied old patch | 172268 | `2f88db81da10bcee141be23183de4ddccc0dc4d4bb038b6daf24f98001ff233f` |
+| Applied rewritten patch | 172268 | `2f88db81da10bcee141be23183de4ddccc0dc4d4bb038b6daf24f98001ff233f` |
+
+Cleanup revalidation commands:
+
+```sh
+python3 -I -B -S /tmp/carla-callback-format-verification-ctx9141.py
+python3 -I -B -S scripts/carla/check_callback_state_patch.py
+git -C /home/my/workspace/autodrive/my-ad/third_party/unreal-engine apply --check /home/my/orca/workspaces/my-ad/carla-callback-state/scripts/carla/patches/ue-vulkan-debug-callback-state.patch
+python3 -B -m unittest tests.test_carla_callback_state_native tests.test_carla_callback_state_patch -v
+git diff --check
+git diff --check 091b90d
+git diff --cached --check
+git show --check HEAD
+```
+
+Final cleanup run: **22 tests passed, 0 failures, 0 skips**, under the same
+existing native runner limits stated above. Seven bounded standalone GCC
+builds and 24 fixture processes covered the same 15 passing scenarios,
+negative mutations, invalid CLI inputs and forced assertion failure.
+`CALLBACK_STATE_PATCH_CHECK_PASS`, read-only ORIGINAL applicability,
+temporary application, both branch token comparisons and disabled equivalence
+all passed. Working/staged/commit whitespace checks, including the full
+combined B change against `091b90d`, pass with repository default rules and
+no path exclusions or policy changes; historical `8e45a21` still records its
+original whitespace failure.
+
+Semantics and constraints are unchanged: default macro zero, enabled
+unconditional `#error`, original callback/setup output/return behavior,
+canonical atomic state, sink/owner prerequisites and build/include unknowns.
+The proposal remains UNAPPLIED / UNBUILT / non-enablable, bridge
+NOT_IMPLEMENTED, all runtime/profile flags false, and TSAN NOT_RUN. This
+cleanup adds no engine integration, runtime, GPU or CARLA claim, and did not
+run the A/C full suite or modify other workers' files.

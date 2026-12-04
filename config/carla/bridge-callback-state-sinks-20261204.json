@@ -2,7 +2,7 @@
   "schema_version": 1,
   "kind": "callback-state-selected-source-receipt",
   "date": "2026-12-04",
-  "timezone": "America/Los_Angeles",
+  "timezone": "America/New_York",
   "placement": "this machine (local), user-named DGX Spark workspace",
   "source_root": "/home/my/workspace/autodrive/my-ad/third_party/unreal-engine",
   "ue_head": "5502950e1644fc3863fbd7274150d36c7ff3523c",
