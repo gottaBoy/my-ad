@@ -13,7 +13,7 @@ callback修复已经独立审查，无正确性阻塞，已以 `c61a918`、`0da4
 | G外部寿命与父任务 | 审查及同字节补丁整理通过，以`2f8c401`、`03eb001`合入；覆盖仍PARTIAL | INTEGRATED_PARTIAL |
 | W专用线程服务 | 两项审查问题修正并复审通过，以`550c64d`、`4be3528`合入，core/owner头未变 | INTEGRATED_CPU_VERIFIED |
 | V真实类型适配 | 独立审查及最终14项依赖复验通过，以`7bab766`、`8ae3a7c`合入 | INTEGRATED_CPU_VERIFIED |
-| H真实UE协议接合 | `ctx_0f96ff31c897`已启动：统一Token提交责任、Permit传播、服务构造/关闭及真实线程旁路 | IN_PROGRESS |
+| H真实UE协议接合 | `64a2893`已交付，93项定向方法通过；核心接线审查无具体问题，真实UE源码审查仍进行 | REVIEW_PENDING |
 | I集成与审查 | G/W/V已合入，主工作区完整兼容432项通过、无skip；学习记录与命令已补齐 | CHECKPOINT_COMPLETE |
 | E完整引擎接入 | 默认关闭提案的共用头/include、实际有效宏和同次输入/动作/输出身份；独立新副本编译 | DEPENDS_ON_H_AND_REMAINING_GATES |
 | F运行验收 | GPU A/B/A和CARLA RPC/tick/传感器/退出 | PAUSED |
@@ -343,3 +343,35 @@ H负责真实六文件提案中的Permit显式传递、原wrapper body的单次�
 不另造队列或修改G/B语义。若确需增加W只读线程身份访问器，必须单独说明、
 测试并在主工作区重跑依赖，不能沿用变更前的字节证明。交付后再独立审查。
 这次派发不表示H实现或完整引擎编译已经完成。
+
+## H交付与两路独立审查
+
+H以 `64a28936b34e4d6f1f46d3b55c071f956357dfe1` 交付九文件：真实六文件
+提案构造每owner Context、显式传递包含W Permit的Call、在wrapper任何锁
+之前捕获和交接；仅W负责commit/returned，原输入fallback仍在caller执行。
+私有Execution验证确切Body/context及真实服务线程身份，body保持原完整
+分支/诊断/dispatch，Call析构在返回构造和后续局部清理后完成Permit。
+关闭先join/排空，再进入既有owner三阶段清理。补丁仍未应用/未编译，默认
+关闭和启用#error保留，不把该提案写成已运行的engine bridge。
+
+唯一W API变化是只读 `Service::on_worker_thread() const noexcept` 委托已有
+core typed TLS。新W头19284字节，SHA256
+`e3f95ac8f2bb29206548935af32382171ed0835009104233be2ff4c324e5a619`；
+H共用头6210字节、`296f67af924f03f1da275fa21482b0ae47d4a2c921f052bb03ba8944c18cd90b`，
+owner头未变。作者实际93项H/owner/W/V/G定向方法通过、无skip（48.143秒），
+包含全部V14项对新头的重跑，不能沿用旧19206字节的验证替代它。
+测试含实际临时补丁的完整wrapper和选定manager函数配合小型shim执行；
+实际CreateFromShader只提取调用/Record/containment，整个Shutdown TU、
+UE类型/头、完整宏和真实callback sink没有编译或运行。
+
+两路review分别启动：
+
+| 范围 | Dispatch | 当前结果 |
+| --- | --- | --- |
+| canonical接线、Permit/Execution/线程/寿命 | `ctx_d106e3a2b53b` | 回执`msg_663550374b63`无具体正确性问题；9项定向方法通过、无skip |
+| 真实UE源码构造/析构、提案与G/B/H组合 | `ctx_4cea950dafc1` | 进行中 |
+
+第一路核对精确H/W及V/G/owner字节前后一致、一次执行和结果/原输入回退、
+真实父任务/发布scope、join先于清理及可执行负测；不代替第二路真实源码
+审查。H尚未合入，主线432项是此前G/W/V检查点。实际完整UE/宏/构建、
+callback锁序、全producer/ref/directgetter/部分初始化和GPU/CARLA仍未验收。

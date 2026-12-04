@@ -757,6 +757,11 @@ G/W/V集成检查点 `3209de9` 已推送，H真实UE接线任务
 `ctx_0f96ff31c897` 已在独立子工作树启动。该任务统一Token/Permit提交边界、
 服务构造与关闭，不提前移除启用阻断；实际源码未应用，GPU/CARLA仍暂停。
 
+H后以 `64a2893` 交付，93项定向方法通过、无skip，包含新W只读accessor后
+V全部14项复验。核心接线review `ctx_d106e3a2b53b` 未发现具体问题，9项
+定向方法通过；真实UE源码构造/析构与组合review `ctx_4cea950dafc1` 仍在
+进行。H未合入主线，432项检查点不提前计入H，运行/profile继续false。
+
 本次预检：主工作区干净；磁盘约 1.2 TiB 可用，系统内存约 85 GiB available；
 精确 cached image `6dd61c...` 仍为 Linux/arm64。UE 原树有一项已知
 `VulkanPipeline.cpp` 修改，必须保留；CARLA tracked 工作树干净。
