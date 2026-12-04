@@ -3,6 +3,10 @@
 日期：2026-12-03。当前阶段是准备输入与编译入口，不是 CARLA runtime 验收。
 GPU、生成的 UE/CARLA executable 均未运行。
 
+最新进展（2026-12-04）：第三次隔离 UBT 编译、链接和新产物保存已通过，
+独立复核完成，状态 `BUILD_OUTPUT_PARTIAL`。入门先看
+[第三次构建学习说明](carla-build003-learning-20261204.md)，下文保留实施历史。
+
 ## 已交付与学习入口
 
 准备实现 `89daca8` 已以 `d3b06a2` 合入主分支。实现 agent 报告 28 项
@@ -834,3 +838,72 @@ SDK 安装或权限变化。环境修复 `9238b6b` 与精确 pin `7905b0d` 已�
 已派发第三次实际任务 `ctx_edabe4d3c9e5`，只使用已审查 SDK 环境修复，
 stdout 新建 `artifacts/carla-isolated-baseline-20261203/build-execute-003.json`。
 先按原规定做输入验证，不提前声明 SDK 注册或编译已通过。
+
+## 2026-12-04 第三次 UBT 成功，保留部分来源限制
+
+任务 `ctx_edabe4d3c9e5` 沿用原执行会话完成，CLI/task/container/UBT 均退出 0，
+无信号、无错误。最终 `BUILD_OUTPUT_PARTIAL`、`source_to_binary=PARTIAL`，
+`full_action_binding=false`；不是全量 clean rebuild 或 runtime 验收。
+模型 API 重连没有造成任务重复执行。
+
+实际 attempt：
+
+```text
+run/output/carla-isolated-20261204T011409Z-0c0a5b31772c484e905c6afc7b4a0138/
+```
+
+`run` 仍为已有准备目录。容器实际开始于 2026-12-04 02:09:25 UTC，
+结束于 02:40:51 UTC。UBT 自报总执行 1799.86 秒，日志末尾有
+`Link (lld) CarlaUnreal`、`WriteMetadata CarlaUnreal.target` 和耗时。
+LinuxArm64 SDK 已注册 buildable，使用树内 `v23_clang-18.1.0-rockylinux8`
+及原生 clang 18.1.8；`UE_SDKS_ROOT` 在实际固定环境中缺席。
+
+日志标签重数为 compile 477、link 1、other 34；各 41811 个选定 before/after
+文件中有 18 项内容变化。相同 hash 不证明未重新执行，日志标签也不是
+完整执行动作图。binary 和 receipt 均有新内容，stage 与隔离输出完全一致：
+
+| 本次产物 | 字节 | 完整 SHA256 |
+| --- | --- | --- |
+| `CarlaUnreal` | 196052224 | `fffbd77ad2d71bb1cd0f9d992435ee8791b227b7c8a4a323018a380e8ca2ac2b` |
+| `CarlaUnreal.target` | 75607 | `7c1e8dd096a729093161a732017fdb3b9f9ad1e7b5e09d43602d75ec9560a831` |
+
+构建前 binary 的 hash 为 `c9defcb3...d99a3e8`，前 receipt 为
+`486ef4d9aa96006f996756b057c20bde53862e02413800b8d256ebfdd5283c50`。
+当前新输出不追认旧 binary 来源。stage 的 ELF64 little-endian AArch64，
+CarlaUnreal / Game / LinuxArm64 / arm64 / Development 回执验证通过。
+
+| 实际证据文件 | 字节 | SHA256 |
+| --- | --- | --- |
+| `build-execute-003.json` 及 attempt 的 `runner-result.json` | 各 58859 | `bc1cde3e4f6b1ad9a4a06e84c990952d01e3b905e0db983b61070d66f71fac3f` |
+| `output/task-result.json` | 16546 | `4540b454c56b12ca7d6311e3598586c36aa005f1885483d53afd4960cfb0cc12` |
+| `output/ubt.stdout` | 32735 | `76456477514a2ba9a54c774c9cea4d155858a4ff8d14d3a88eb7da5c0ee87edf` |
+| `output/ubt.log` | 242331 | `05a6da74206d1152170d3360e28f04e6f58716d18049607444f3f5e3cece4933` |
+| `output/ubt.json` | 944977 | `e86294d5ab4fbefd3edb6dd969ca81bee96b9a88be2698ec6497fdb7e5ea3dea` |
+| before inventory | 9755203 | `16d49c2c29da13c059b922450cc01511f7e0ae3d3d26bcde0d8f362b2d09ee96` |
+| after inventory | 9755203 | `2e6bd065ae34be740a7c96417dde4eb7295586973c9913f1b6548316bb62937b` |
+
+协调者只读复查小回执/日志和前后清单，单独 hash 两份新 stage 与当前隔离
+输出，核对 binary/receipt、新旧差异及动作分类，没有重读整树或重新运行构建。
+独立 reviewer 随后核对同样的产物和原始日志、实际 inspect、monitor、
+封存/清理记录，未发现阻断项，确认达到本次隔离 compile/link/new-output/stage
+验收。原始文件保全依据是 launcher 已执行的完整验证，不表述为本次又独立
+全量审计了 233 GiB；raw JSON 也不是签名信任锚。
+
+宿主 monitor 1884 次，保留末 64 次，最大间隔 1.003596116 秒，
+最小可用量 1014976004096 字节、最大观察减少量 1470672896 字节，
+无错误、finished/closed=true、active=false，最终报告预留通过。
+原始输入与祖先身份保全、全部外部封存摘要、task source 和报告持久化均通过。
+容器完整 ID
+`c110145bb5b6671f3926c77efc34e960a18082b34f294cb2f94db9a6e08ab7df`
+按 owner/run/image 身份确认 stopped/removed，OOM=false、restart=0。
+
+进程 fsize 精确 2 TiB，取证/hash/stage 每文件上限 8 GiB，CPU/jobs 2、
+memory/swap 各 32 GiB 和其余既定隔离均保持。磁盘仍为采样停止/验收条件，
+不冒充配额；子进程继承 2 TiB，不声称编译器有 8 GiB 生成硬限额。
+生成的 CarlaUnreal 没有运行，bridge 仍 NOT_IMPLEMENTED，全部 runtime flags false。
+
+缓存对象/PCH/库来源及完整 action/input 绑定仍未证明，历史 001/002 失败
+不升级。构建后的 snapshot 已合法变化，不再是 pristine 准备副本；
+不自动重复前置校验、重签 manifest、修复或再次构建。下一步以冻结的本轮
+证据为基础，核对新 binary 对应的 VulkanRHI 编译上下文，再决定默认关闭的
+真实 bridge 接入范围；GPU/runtime 保持暂停。

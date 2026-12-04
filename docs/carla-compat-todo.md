@@ -673,15 +673,21 @@ fixture，没有对历史 manifest capture/verify、编译、启动或修改 UE/
 
 | 待办 | 状态 | 验收 |
 | --- | --- | --- |
-| 隔离副本、选定输入和资源预检 | PREPARED | 真实退出 0，589837 条目，独立副本/原始输入全量验证通过，保留非原子限制 |
-| 无 GPU 的固定 UBT 构建入口 | BUILD_FAILED | 两次实际失败保留；第二次进入managed启动后SDK注册退出6，无编译/新输出，保全/监控/清理通过 |
-| 隔离 UBT 的显式兼容进程限额 | STARTUP_BARRIER_PASSED | 固定2TiB在实际UBT中已越过SIGXFSZ；8GiB取证上限及宿主监控保持，编译未通过 |
-| 显式空 `UE_SDKS_ROOT` 纠正 | BUILD_003_DISPATCHED | `554e037`/`707ebc5`、148项测试及独立复核通过；已派发第三次实际UBT，先输入校验 |
-| 本轮 compile/link/output 关联记录 | RECORDED_FAILURE | 实际失败/前后选定输入摘要已留存；源码关联仍 UNKNOWN |
-| 独立审查与实际准备/构建尝试 | ATTEMPTS_RECORDED | 准备成功、两次构建失败均核对；启动限额障碍移除，当前修正SDK环境 |
-| 固定 `.NET` 启动诊断与信号错误记录 | TREATMENT_VERIFIED | 固定2TiB version实际通过且独立控制/处理组/空间复核通过；只移除该版本命令启动障碍，UBT待验证 |
+| 隔离副本、选定输入和资源预检 | BASELINE_USED | 构建前完整验证通过、原始输入保全通过；副本现已被合法构建修改，不自动当pristine重跑 |
+| 无 GPU 的固定 UBT 构建入口 | COMPILE_STAGE_VERIFIED | 第三次UBT/container退出0，新ARM64 binary/receipt和stage经独立复核；未运行target |
+| 隔离 UBT 的显式兼容进程限额 | VERIFIED_IN_BUILD | 实际2TiB进程/8GiB取证分离及1884次宿主监控通过；保留采样/缓存来源限制 |
+| 显式空 `UE_SDKS_ROOT` 纠正 | VERIFIED_IN_BUILD | 第三次实际LinuxArm64 SDK buildable，树内工具链发现通过，无安装/引擎patch |
+| 本轮 compile/link/output 关联记录 | PARTIAL | 新产物/前后清单/链接及stage已核对；缓存来源和完整action绑定未证明 |
+| 独立审查与实际准备/构建尝试 | STAGE_COMPLETE | 第三次成功及独立结果复核完成，前两次失败保留；入门见构建003学习记录 |
+| 固定 `.NET` 启动诊断与信号错误记录 | TREATMENT_VERIFIED | 启动对照及第三次真实UBT均越过fsize障碍，历史控制/失败回执不改写 |
+| 新binary的VulkanRHI编译上下文 | NEXT | 用本轮response/PCH/unity/link证据补具体关联，不追认旧binary |
 | 真实 bridge 接入与 CPU 验收 | LATER | 新基线/owner/callback/失败语义明确后推进，默认关闭 |
 | GPU A/B/A 和 CARLA runtime | PAUSED | 仍需另行授权与维护窗口 |
+
+2026-12-04 最新结果：第三次隔离构建成功，日志有 477 条编译、1 条链接标签，
+新 binary 为 `fffbd77a...ca2ac2b`，约 187 MiB。stage、ARM64 格式、目标回执、
+原始保全、监控和清理均经复核；状态仍为 `BUILD_OUTPUT_PARTIAL`。
+先看[第三次构建学习说明](carla-build003-learning-20261204.md)，以下保留实施历史。
 
 本次预检：主工作区干净；磁盘约 1.2 TiB 可用，系统内存约 85 GiB available；
 精确 cached image `6dd61c...` 仍为 Linux/arm64。UE 原树有一项已知
