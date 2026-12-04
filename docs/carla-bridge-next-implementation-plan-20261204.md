@@ -10,7 +10,7 @@
 | 编号 | 实现项 | 本轮分工/状态 | 验收条件 |
 | --- | --- | --- | --- |
 | A | 正常 Shutdown、直接 Destroy、重复/并发关闭的清理协议 | REVIEWED_INTEGRATED | 独立审查通过，以`8337eae`合入；三阶段/粘滞失败已实现，直接Destroy先到仍明确拒绝 |
-| B | debug callback 共享状态的并发修复与传递路径 | IMPLEMENTED_REVIEW_PENDING | `8e45a21`交付有界原子状态/真实callback补丁及sink证据，22项测试通过，待独立审查 |
+| B | debug callback 共享状态的并发修复与传递路径 | REVIEWED_CLEANUP_PENDING | `8e45a21`已独立审查，无正确性阻塞；补丁文本/时区整理后合入，sink未知保持 |
 | C | 真实 producer、父任务完成和 token 前对象寿命 | INTEGRATED_PARTIAL | 独立审查通过，以`1a86e26`合入；主工作区校验与20项测试通过，仍不证明全程序寿命 |
 | D | 真实同步 worker 服务与原生准入组件接合 | DEPENDS_ON_A_B_C | 复用既有队列/快照/完成协议，不另造队列框架；真实结果与handle、消费、fallback及join完整 |
 | E | 默认关闭的真实 UE 接入及独立副本编译 | DEPENDS_ON_D_AND_BUILD_EVIDENCE | 明确有效宏、共用头/include路径、同次源码/动作/产物身份，原始引擎不被写入 |
@@ -141,3 +141,9 @@ callback agent以 `8e45a21` 交付8个新文件，包含共用有界原子状态
 仍有等待、重入和共享状态约束，不能将leaf state通过当作完整callback安全。
 独立审查 `ctx_b530c9b4f3be` 已启动，B尚未合入；启用分支编译阻断、原始源码
 只读及全部runtime/profile false保持。
+
+后续独立审查回执 `msg_e6828c8511eb` 未发现具体正确性阻塞，24份源码及
+关键sink链复核通过，9项定向测试及真实选定callback/leaf场景通过。
+剩余补丁格式/时区整理已派 `ctx_9141dc38c323`。用户继续要求能力补齐，
+新[能力清单](carla-capability-completion-plan-20261205.md)启动外部父任务寿命、
+共用worker接合，并计划真实Vulkan类型适配；旧未决前提未自动关闭。

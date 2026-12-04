@@ -9,9 +9,9 @@ callback修复 `8e45a21` 已经独立审查，无正确性阻塞，待格式整�
 
 | 项目 | 实现内容 | 状态 |
 | --- | --- | --- |
-| B收尾 | 整理已审查callback补丁格式和时区，保持相同源token与可应用性；集成检查命令/学习记录 | DISPATCHING |
-| G外部寿命与父任务 | 稳定外部发布/删除保护；先登记父任务再调度；关闭新登记但允许已接受父任务排空 | DISPATCHING |
-| W专用线程服务 | 从已有bridge队列复用/提取共用执行核心，接合canonical owner；真实线程、结果消费、fallback、poison、drain/join | DISPATCHING |
+| B收尾 | 整理已审查callback补丁格式和时区，保持相同源token与可应用性；集成检查命令/学习记录 | IN_PROGRESS |
+| G外部寿命与父任务 | 稳定外部发布/删除保护；先登记父任务再调度；关闭新登记但允许已接受父任务排空 | IN_PROGRESS |
+| W专用线程服务 | 从已有bridge队列复用/提取共用执行核心，接合canonical owner；真实线程、结果消费、fallback、poison、drain/join | IN_PROGRESS |
 | V真实类型适配 | 使用已有本地Vulkan声明，保留真实参数/handle类型，复制受支持指针图并重绑，禁止任意loader/driver调用 | AFTER_B_SLOT_AVAILABLE |
 | I集成与审查 | 分阶段独立review、CPU回归、提案组合检查、文件说明和学习记录、提交推送 | PENDING |
 | E完整引擎接入 | 默认关闭提案的共用头/include、实际有效宏和同次输入/动作/输出身份；独立新副本编译 | DEPENDS_ON_G_W_V_AND_GATES |
@@ -54,3 +54,22 @@ B作者只整理自己已交付的文件。共享接口变动先发协调消息�
 
 每项实际运行、失败、修正、skip和范围分别记录。独立审查后合并，合入前
 CPU通过不改变profile/runtime false，未实现项不自动勾选完成。
+
+## 实际启动与审查依据
+
+callback独立审查 `ctx_b530c9b4f3be` 回执 `msg_e6828c8511eb` 无具体正确性
+阻塞；9项定向测试、7个canonical及8个真实选定callback场景通过、无skip。
+24份源码/592656字节/59个区间身份经复核，传递sink未知项保留。格式整理
+不得改变实际应用后的源字节、默认分支或启用阻断。
+
+计划以 `c48f4a7` 提交后，以下3项并行派发均返回ready：
+
+| 项目 | Dispatch | 工作树 |
+| --- | --- | --- |
+| B收尾 | `ctx_9141dc38c323` | `/home/my/orca/workspaces/my-ad/carla-callback-state` |
+| G | `ctx_3ec99ee0f783` | `/home/my/orca/workspaces/my-ad/carla-parent-admission` |
+| W | `ctx_7d9ae177e7a4` | `/home/my/orca/workspaces/my-ad/carla-compute-worker` |
+
+Run仍为 `run_078db6d5540a`。V在B收尾释放并发槽后启动，协调者先确认W
+服务接口以避免写出第二份队列；这不是把V默认为已实现。所有交付独立review
+后合入，上一轮374项是历史检查点，不提前声称覆盖本轮未交付代码。
