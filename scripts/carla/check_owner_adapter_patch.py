@@ -218,30 +218,81 @@ def check_hooks(original, patched):
         "CarlaToken.backend_returned();") in create,
         "backend commit/return no longer immediately brackets the actual synchronous call")
     manager_destroy = function(pipeline, "FVulkanPipelineStateCacheManager::~FVulkanPipelineStateCacheManager(")
-    ordered(manager_destroy, "if (!Device->GetCarlaOwnerGate().owns_drained_retirement()) { std::abort(); }",
+    ordered(manager_destroy, "if (!Device->GetCarlaOwnerGate().owns_device_destruction()) { std::abort(); }",
             "DestroyCache();")
     require(". retire (" not in manager_destroy, "manager started an unsafe nested close")
     shutdown = function(enabled[PREFIX + "Private/VulkanRHI.cpp"], "FVulkanDynamicRHI::Shutdown(")
     ordered(shutdown, "auto CarlaRetirement = CarlaOwnerGate.retire();",
-            "if (CarlaRetirement.kind() != carla_owner::RetirementKind::Leader) { std::abort(); }",
+            "if (CarlaRetirement.kind() == carla_owner::RetirementKind::AlreadyClosed) { return; }",
+            "if (!CarlaRetirement.may_teardown()) { std::abort(); }",
+            "if (CarlaRetirement.begin_rhi_device_cleanup() != carla_owner::CleanupStep::Run)",
             "if (FParse::Param(", "SavePipelineCache();", "Device->PrepareForDestroy();",
-            "Device->Destroy();", "delete Device;", "CarlaRetirement.finish();")
+            "FRenderResource::ReleaseRHIForAllResources();", "Device->SamplerMap.Empty();",
+            "Device->CleanUpRayTracing();", "CarlaRetirement.end_rhi_device_cleanup();",
+            "Device->Destroy();",
+            "if (CarlaRetirement.begin_rhi_tail() != carla_owner::CleanupStep::Run) { std::abort(); }",
+            "delete Device;", "Device = nullptr;", "RemoveDebugLayerCallback();",
+            "VulkanRHI::vkDestroyInstance(", "FVulkanPlatform::FreeVulkanLibrary();",
+            "VulkanRHI::FlushDebugWrapperLog();", "CarlaRetirement.end_rhi_tail();",
+            "if (!CarlaRetirement.finish()) { std::abort(); }")
     require(shutdown.startswith(compact("{ auto CarlaRetirement = CarlaOwnerGate.retire();")),
             "shutdown must retire before any original statement")
     destroy = function(device, "FVulkanDevice::Destroy(")
     ordered(destroy, "auto CarlaRetirement = CarlaOwnerGate.retire();",
             "if (!CarlaRetirement.may_teardown()) { std::abort(); }",
-            "if (!CarlaRetirement.begin_owner_destruction())",
+            "const auto CarlaDeviceStep = CarlaRetirement.begin_device_destruction();",
+            "if (CarlaDeviceStep == carla_owner::CleanupStep::Rejected)",
+            "carla_owner::cleanup_failure_reason(CarlaOwnerGate.snapshot().cleanup_failure)",
+            "std::abort();", "if (CarlaDeviceStep == carla_owner::CleanupStep::Done)",
+            "if (!CarlaRetirement.finish()) { std::abort(); }", "return;",
             "ValidationCache", "ImmediateContext->ReleasePendingState();",
             "delete PipelineStateCache;", "VulkanRHI::vkDestroyDevice(",
-            "Device = VK_NULL_HANDLE;", "CarlaRetirement.end_owner_destruction();",
-            "CarlaRetirement.finish();")
+            "Device = VK_NULL_HANDLE;", "CarlaRetirement.end_device_destruction();",
+            "if (!CarlaRetirement.finish()) { std::abort(); }")
     require(destroy.startswith(compact("{ auto CarlaRetirement = CarlaOwnerGate.retire();")),
             "direct Destroy must retire before any original statement")
     require("RHI ->" not in destroy and "new carla_owner" not in destroy,
             "Destroy looked up admission through a retiring owner")
-    require(compact("if (!CarlaOwnerGate.snapshot().destruction_finished) { std::abort(); }") in destroy,
-            "closed-but-undestroyed path was accepted")
+    # Exact selected-function token shape also rejects duplicate cleanup and raw
+    # Device use inserted AFTER its completed body. This is still only lexical:
+    # it does not prove UE types, effective macros, callees, or object lifetime.
+    failure_log = (
+        'UE_LOG(LogVulkanRHI, Error, TEXT("CARLA owner cleanup refused: %s"), '
+        'ANSI_TO_TCHAR(carla_owner::cleanup_failure_reason('
+        'CarlaOwnerGate.snapshot().cleanup_failure))); std::abort();'
+    )
+    shutdown_prefix = (
+        "auto CarlaRetirement = CarlaOwnerGate.retire(); "
+        "if (CarlaRetirement.kind() == carla_owner::RetirementKind::AlreadyClosed) { return; } "
+        "if (!CarlaRetirement.may_teardown()) { std::abort(); } "
+        "if (CarlaRetirement.begin_rhi_device_cleanup() != carla_owner::CleanupStep::Run) { "
+        + failure_log + " }"
+    )
+    destroy_prefix = (
+        "auto CarlaRetirement = CarlaOwnerGate.retire(); "
+        "if (CarlaRetirement.kind() == carla_owner::RetirementKind::AlreadyClosed) { return; } "
+        "if (!CarlaRetirement.may_teardown()) { std::abort(); } "
+        "const auto CarlaDeviceStep = CarlaRetirement.begin_device_destruction(); "
+        "if (CarlaDeviceStep == carla_owner::CleanupStep::Rejected) { " + failure_log + " } "
+        "if (CarlaDeviceStep == carla_owner::CleanupStep::Done) { "
+        "if (!CarlaRetirement.finish()) { std::abort(); } return; }"
+    )
+    expected_shutdown = function(original[PREFIX + "Private/VulkanRHI.cpp"],
+                                 "FVulkanDynamicRHI::Shutdown(")
+    expected_shutdown = "{ " + compact(shutdown_prefix) + " " + expected_shutdown[2:]
+    body_call = compact("Device->Destroy();")
+    expected_shutdown = expected_shutdown.replace(
+        body_call, compact("CarlaRetirement.end_rhi_device_cleanup();") + " " + body_call
+        + " " + compact(
+            "if (CarlaRetirement.begin_rhi_tail() != carla_owner::CleanupStep::Run) { std::abort(); }"),
+        1)
+    expected_shutdown = expected_shutdown[:-1] + compact(
+        "CarlaRetirement.end_rhi_tail(); if (!CarlaRetirement.finish()) { std::abort(); } }")
+    require(shutdown == expected_shutdown, "enabled Shutdown cleanup stage shape differs")
+    expected_destroy = function(original[PREFIX + "Private/VulkanDevice.cpp"], "FVulkanDevice::Destroy(")
+    expected_destroy = "{ " + compact(destroy_prefix) + " " + expected_destroy[2:-1] + compact(
+        "CarlaRetirement.end_device_destruction(); if (!CarlaRetirement.finish()) { std::abort(); } }")
+    require(destroy == expected_destroy, "enabled Destroy cleanup stage shape differs")
     destructor = function(device, "FVulkanDevice::~FVulkanDevice(")
     ordered(destructor, "if (Device != VK_NULL_HANDLE)", "Destroy();")
     require("PrepareForDestroy" not in destructor, "direct destructor route changed")

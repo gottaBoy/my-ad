@@ -26,7 +26,7 @@ COUNTS = {
     "uncommitted-poison": (0, 1, 0, 1, 1),
     "precommitted-poison": (0, 1, 1, 1, 1),
     "shutdown-direct-destroy": (1, 1, 0, 1, 1),
-    "direct-destroy-shutdown": (1, 1, 0, 1, 1),
+    "direct-destroy-shutdown": (1, 1, 0, 1, 0),
     "abandoned-call": (0, 0, 0, 0, 0),
     "failed-retirement": (0, 0, 0, 0, 0),
 }
@@ -56,7 +56,7 @@ class OwnerAdapterNativeTest(unittest.TestCase):
             raise AssertionError(f"unexpected compiler output:\n{result.stdout}{result.stderr}")
         return output
 
-    def assert_case(self, binary, scenario, counts):
+    def assert_case(self, binary, scenario, counts, cleanup=None):
         result = native_command([str(binary), scenario])
         self.assertEqual(0, result.returncode, result.stderr)
         self.assertEqual("", result.stderr)
@@ -65,6 +65,9 @@ class OwnerAdapterNativeTest(unittest.TestCase):
         expected = dict(zip(
             ("raw_accesses", "backend_calls", "fallback_calls",
              "publications", "owner_destructions"), counts))
+        if cleanup is None:
+            cleanup = (counts[-1], counts[-1])
+        expected.update(zip(("rhi_device_cleanups", "rhi_tail_cleanups"), cleanup))
         self.assertEqual({
             "status": "OWNER_ADAPTER_CPU_PASS", "scenario": scenario, **expected,
             "engine_integration": False, "bridge": "NOT_IMPLEMENTED",
@@ -82,6 +85,7 @@ class OwnerAdapterNativeTest(unittest.TestCase):
 
     def test_moved_from_retirement_predicate_is_false(self):
         self.assert_case(self.enabled, "retirement-moved-from", (0, 0, 0, 0, 1))
+        self.assert_case(self.enabled, "move-running-cleanup", (0, 0, 0, 0, 1))
 
     def test_finished_retirement_predicate_is_false(self):
         self.assert_case(self.enabled, "retirement-finished", (0, 0, 0, 0, 1))
@@ -94,6 +98,39 @@ class OwnerAdapterNativeTest(unittest.TestCase):
 
     def test_live_leader_and_nested_retirement_ignore_orthogonal_poison(self):
         self.assert_case(self.enabled, "retirement-live-nested-poison", (0, 0, 0, 0, 1))
+
+    def test_device_body_completion_keeps_concurrent_callers_waiting_for_whole_rhi(self):
+        self.assert_case(self.enabled, "device-body-not-whole-rhi", (0, 0, 0, 0, 1))
+
+    def test_each_partial_failed_or_abandoned_stage_retains_progress_and_failure(self):
+        for prefix in ("failed", "abandoned"):
+            for stage, destroyed, cleanup in (
+                ("pre-cleanup", 0, (0, 0)),
+                ("device-body", 0, (1, 0)),
+                ("rhi-tail", 1, (1, 0)),
+            ):
+                with self.subTest(prefix=prefix, stage=stage):
+                    self.assert_case(self.enabled, f"{prefix}-{stage}",
+                                     (0, 0, 0, 0, destroyed), cleanup)
+
+    def test_reentrant_shutdown_and_invalid_completion_cannot_authorize_cleanup(self):
+        for scenario, destroyed, cleanup in (
+            ("reentrant-shutdown", 0, (0, 0)),
+            ("unfinished-nested-finish", 0, (1, 0)),
+            ("premature-rhi-tail", 0, (1, 0)),
+            ("incomplete-rhi-finish", 1, (1, 0)),
+        ):
+            with self.subTest(scenario=scenario):
+                self.assert_case(self.enabled, scenario, (0, 0, 0, 0, destroyed), cleanup)
+
+    def test_stage_authorization_invariants_remain_active_under_ndebug(self):
+        for scenario in ("invariant-moved-stage", "invariant-finished-stage",
+                         "invariant-wrong-thread-stage"):
+            with self.subTest(scenario=scenario):
+                result = native_command([str(self.enabled), scenario])
+                self.assertEqual(-signal.SIGABRT, result.returncode)
+                self.assertEqual("", result.stdout)
+                self.assertNotIn("PASS", result.stderr)
 
     def test_default_disabled_cpu_configuration_uses_original_synchronous_branch(self):
         self.assert_case(self.disabled, "default-disabled", (1, 1, 0, 1, 0))

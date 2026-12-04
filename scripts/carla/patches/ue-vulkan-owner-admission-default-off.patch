@@ -1,5 +1,5 @@
 diff --git a/Engine/Source/Runtime/VulkanRHI/Private/VulkanDevice.cpp b/Engine/Source/Runtime/VulkanRHI/Private/VulkanDevice.cpp
-index 3f669df..73db33f 100644
+index 3f669df..5c99838 100644
 --- a/Engine/Source/Runtime/VulkanRHI/Private/VulkanDevice.cpp
 +++ b/Engine/Source/Runtime/VulkanRHI/Private/VulkanDevice.cpp
 @@ -209,7 +209,11 @@ void FVulkanPhysicalDeviceFeatures::Query(VkPhysicalDevice PhysicalDevice, uint3
@@ -15,35 +15,43 @@ index 3f669df..73db33f 100644
  	, MemoryManager(this)
  	, DeferredDeletionQueue(this)
  	, DefaultSampler(nullptr)
-@@ -1292,6 +1296,21 @@ void FVulkanDevice::PrepareForDestroy()
+@@ -1292,6 +1296,29 @@ void FVulkanDevice::PrepareForDestroy()
  
  void FVulkanDevice::Destroy()
  {
 +#if CARLA_VULKAN_OWNER_ADAPTER
-+	// Also reached by ~FVulkanDevice without PrepareForDestroy.
++	// Object lifetime must already be valid before reading this captured gate.
 +	auto CarlaRetirement = CarlaOwnerGate.retire();
 +	if (CarlaRetirement.kind() == carla_owner::RetirementKind::AlreadyClosed)
 +	{
-+		if (!CarlaOwnerGate.snapshot().destruction_finished) { std::abort(); }
 +		return;
 +	}
 +	if (!CarlaRetirement.may_teardown()) { std::abort(); }
-+	if (!CarlaRetirement.begin_owner_destruction())
++	const auto CarlaDeviceStep = CarlaRetirement.begin_device_destruction();
++	if (CarlaDeviceStep == carla_owner::CleanupStep::Rejected)
 +	{
-+		CarlaRetirement.finish();
++		// Sticky unrecoverable state retains unfinished resources/instance.
++		// Direct-first (including destructor fallback) has no proven resource drain.
++		UE_LOG(LogVulkanRHI, Error, TEXT("CARLA owner cleanup refused: %s"),
++			ANSI_TO_TCHAR(carla_owner::cleanup_failure_reason(CarlaOwnerGate.snapshot().cleanup_failure)));
++		std::abort();
++	}
++	if (CarlaDeviceStep == carla_owner::CleanupStep::Done)
++	{
++		if (!CarlaRetirement.finish()) { std::abort(); }
 +		return;
 +	}
 +#endif
  #if VULKAN_SUPPORTS_VALIDATION_CACHE
  	if (ValidationCache != VK_NULL_HANDLE)
  	{
-@@ -1400,6 +1419,10 @@ void FVulkanDevice::Destroy()
+@@ -1400,6 +1427,10 @@ void FVulkanDevice::Destroy()
  
  	VulkanRHI::vkDestroyDevice(Device, VULKAN_CPU_ALLOCATOR);
  	Device = VK_NULL_HANDLE;
 +#if CARLA_VULKAN_OWNER_ADAPTER
-+	CarlaRetirement.end_owner_destruction();
-+	CarlaRetirement.finish();
++	CarlaRetirement.end_device_destruction();
++	if (!CarlaRetirement.finish()) { std::abort(); }
 +#endif
  }
  
@@ -86,7 +94,7 @@ index a5c3901..e26fb7c 100644
  
  	VulkanRHI::FDeviceMemoryManager DeviceMemoryManager;
 diff --git a/Engine/Source/Runtime/VulkanRHI/Private/VulkanPipeline.cpp b/Engine/Source/Runtime/VulkanRHI/Private/VulkanPipeline.cpp
-index 7360450..045277b 100644
+index 7360450..287e00c 100644
 --- a/Engine/Source/Runtime/VulkanRHI/Private/VulkanPipeline.cpp
 +++ b/Engine/Source/Runtime/VulkanRHI/Private/VulkanPipeline.cpp
 @@ -1189,6 +1189,10 @@ FVulkanPipelineStateCacheManager::FVulkanPipelineStateCacheManager(FVulkanDevice
@@ -95,7 +103,7 @@ index 7360450..045277b 100644
  {
 +#if CARLA_VULKAN_OWNER_ADAPTER
 +	// Assert the existing reservation; never start another close from this layer.
-+	if (!Device->GetCarlaOwnerGate().owns_drained_retirement()) { std::abort(); }
++	if (!Device->GetCarlaOwnerGate().owns_device_destruction()) { std::abort(); }
 +#endif
  	if (OnShaderPipelineCacheOpenedDelegate.IsValid())
  	{
@@ -247,28 +255,68 @@ index 2a04313..9d8cdb0 100644
  	/** LRU Related functions */
  	void TickLRU();
 diff --git a/Engine/Source/Runtime/VulkanRHI/Private/VulkanRHI.cpp b/Engine/Source/Runtime/VulkanRHI/Private/VulkanRHI.cpp
-index 7b33604..cf8271e 100644
+index 7b33604..0bcf9c8 100644
 --- a/Engine/Source/Runtime/VulkanRHI/Private/VulkanRHI.cpp
 +++ b/Engine/Source/Runtime/VulkanRHI/Private/VulkanRHI.cpp
-@@ -602,6 +602,12 @@ void FVulkanDynamicRHI::PostInit()
+@@ -602,6 +602,19 @@ void FVulkanDynamicRHI::PostInit()
  
  void FVulkanDynamicRHI::Shutdown()
  {
 +#if CARLA_VULKAN_OWNER_ADAPTER
 +	// Reserve the entire teardown before SavePipelineCache or any raw Device use.
 +	auto CarlaRetirement = CarlaOwnerGate.retire();
-+	// Direct Destroy winning first leaves RHI cleanup policy unproven. Fail closed.
-+	if (CarlaRetirement.kind() != carla_owner::RetirementKind::Leader) { std::abort(); }
++	if (CarlaRetirement.kind() == carla_owner::RetirementKind::AlreadyClosed) { return; }
++	if (!CarlaRetirement.may_teardown()) { std::abort(); }
++	if (CarlaRetirement.begin_rhi_device_cleanup() != carla_owner::CleanupStep::Run)
++	{
++		// No cache/resource/context access after a failed or reentrant close.
++		UE_LOG(LogVulkanRHI, Error, TEXT("CARLA owner cleanup refused: %s"),
++			ANSI_TO_TCHAR(carla_owner::cleanup_failure_reason(CarlaOwnerGate.snapshot().cleanup_failure)));
++		std::abort();
++	}
 +#endif
  	if (FParse::Param(FCommandLine::Get(), TEXT("savevulkanpsocacheonexit")))
  	{
  		SavePipelineCache();
-@@ -675,6 +681,9 @@ void FVulkanDynamicRHI::Shutdown()
+@@ -645,12 +658,20 @@ void FVulkanDynamicRHI::Shutdown()
+-		FRHICommandListImmediate::Get().ImmediateFlush(EImmediateFlushType::FlushRHIThreadFlushResources);
+-	}
+-
++		FRHICommandListImmediate::Get().ImmediateFlush(EImmediateFlushType::FlushRHIThreadFlushResources);
++	}
++
++#if CARLA_VULKAN_OWNER_ADAPTER
++	CarlaRetirement.end_rhi_device_cleanup();
++#endif
+-	Device->Destroy();
+-
++	Device->Destroy();
++
++#if CARLA_VULKAN_OWNER_ADAPTER
++	// Body completion alone does not finish resources or instance cleanup.
++	// Keep this reservation across Device deletion and the entire RHI tail.
++	if (CarlaRetirement.begin_rhi_tail() != carla_owner::CleanupStep::Run) { std::abort(); }
++#endif
+-	delete Device;
+-	Device = nullptr;
+-
++	delete Device;
++	Device = nullptr;
++
+-	// Release the early HMD interface used to query extra extensions - if any was used
+-	HMDVulkanExtensions = nullptr;
+-
++	// Release the early HMD interface used to query extra extensions - if any was used
++	HMDVulkanExtensions = nullptr;
++
+ #if VULKAN_HAS_DEBUGGING_ENABLED
+@@ -675,6 +696,10 @@ void FVulkanDynamicRHI::Shutdown()
  #if VULKAN_ENABLE_DUMP_LAYER
  	VulkanRHI::FlushDebugWrapperLog();
  #endif
 +#if CARLA_VULKAN_OWNER_ADAPTER
-+	CarlaRetirement.finish();
++	CarlaRetirement.end_rhi_tail();
++	if (!CarlaRetirement.finish()) { std::abort(); }
 +#endif
  }
  

@@ -21,6 +21,30 @@ enum class Rejection {
   InvalidProducer, InvalidPhase, Abandoned
 };
 enum class RetirementKind { Leader, Nested, AlreadyClosed, Unsafe };
+enum class CleanupStage { Pending, Running, Complete };
+enum class CleanupStep { Run, Done, Rejected };
+enum class CleanupOutcome { Incomplete, Complete, Unrecoverable };
+enum class CleanupFailure {
+  None, AbandonedOperation, UnfinishedRetirement, DirectDestroyBeforeRhiCleanup,
+  ReentrantRhiCleanup, InvalidStageOrder, OutstandingNestedRetirement,
+  IncompleteCleanup, OperationFailed
+};
+
+inline const char* cleanup_failure_reason(CleanupFailure failure) {
+  switch (failure) {
+    case CleanupFailure::None: return "none";
+    case CleanupFailure::AbandonedOperation: return "admitted operation unfinished";
+    case CleanupFailure::UnfinishedRetirement: return "retirement unfinished";
+    case CleanupFailure::DirectDestroyBeforeRhiCleanup:
+      return "direct Destroy requires live-device RHI resource release, sampler cleanup and Prepare first";
+    case CleanupFailure::ReentrantRhiCleanup: return "reentrant RHI cleanup";
+    case CleanupFailure::InvalidStageOrder: return "invalid cleanup stage order";
+    case CleanupFailure::OutstandingNestedRetirement: return "nested retirement unfinished";
+    case CleanupFailure::IncompleteCleanup: return "whole RHI cleanup unfinished";
+    case CleanupFailure::OperationFailed: return "cleanup operation failed";
+  }
+  return "unknown cleanup failure";
+}
 
 struct Key {
   std::uint64_t identity = 0;
@@ -55,9 +79,25 @@ struct State {
   std::thread::id retiring_thread;
   bool retirement_ready = false;
   std::size_t nested_retirements = 0;
-  bool destruction_started = false;
-  bool destruction_finished = false;
+  CleanupStage rhi_device_cleanup = CleanupStage::Pending;
+  CleanupStage device_destruction = CleanupStage::Pending;
+  CleanupStage rhi_tail = CleanupStage::Pending;
+  CleanupFailure cleanup_failure = CleanupFailure::None;
 };
+
+inline void fail_cleanup_locked(State& state, CleanupFailure failure) {
+  require(failure != CleanupFailure::None);
+  if (state.cleanup_failure == CleanupFailure::None) state.cleanup_failure = failure;
+  state.abandoned = true;
+  state.lifecycle = Lifecycle::Closing;
+  state.cv.notify_all();
+}
+
+inline bool cleanup_complete_locked(const State& state) {
+  return state.rhi_device_cleanup == CleanupStage::Complete &&
+         state.device_destruction == CleanupStage::Complete &&
+         state.rhi_tail == CleanupStage::Complete;
+}
 
 struct ProducerState {
   bool open = true;  // Protected by the associated State::mutex.
@@ -172,8 +212,7 @@ class Token {
     std::lock_guard<std::mutex> lock(state->mutex);
     detail::require(state->active != 0);
     if (phase_ != detail::Phase::Entered && phase_ != detail::Phase::Finished) {
-      state->abandoned = true;
-      state->lifecycle = Lifecycle::Closing;
+      detail::fail_cleanup_locked(*state, CleanupFailure::AbandonedOperation);
     }
     --state->active;
     state->cv.notify_all();
@@ -191,7 +230,7 @@ class Retirement {
   Retirement() = default;
   Retirement(Retirement&& other) noexcept
       : state_(std::move(other.state_)), kind_(other.kind_),
-        finished_(other.finished_) {}
+        finished_(other.finished_), running_stage_(other.running_stage_) {}
   Retirement(const Retirement&) = delete;
   Retirement& operator=(const Retirement&) = delete;
   Retirement& operator=(Retirement&&) = delete;
@@ -199,9 +238,7 @@ class Retirement {
     if (state_ && !finished_ &&
         (kind_ == RetirementKind::Leader || kind_ == RetirementKind::Nested)) {
       std::lock_guard<std::mutex> lock(state_->mutex);
-      state_->abandoned = true;
-      state_->lifecycle = Lifecycle::Closing;
-      state_->cv.notify_all();
+      detail::fail_cleanup_locked(*state_, CleanupFailure::UnfinishedRetirement);
     }
   }
   RetirementKind kind() const { return kind_; }
@@ -211,44 +248,121 @@ class Retirement {
     return may_teardown_locked();
   }
 
-  // The normal Shutdown -> Destroy recursion uses the same reservation and
-  // destruction ledger; a concurrent direct Destroy is a waiting follower.
-  bool begin_owner_destruction() {
+  // Includes optional cache save, Prepare, ReleaseRHIForAllResources, samplers,
+  // ray tracing and pending deletes, all while the Device body is still live.
+  CleanupStep begin_rhi_device_cleanup() {
     detail::require(state_ != nullptr);
     std::lock_guard<std::mutex> lock(state_->mutex);
     require_owner();
-    if (state_->destruction_finished) return false;
-    detail::require(!state_->destruction_started);
-    state_->destruction_started = true;
-    return true;
+    if (kind_ != RetirementKind::Leader ||
+        state_->rhi_device_cleanup != CleanupStage::Pending) {
+      return reject_locked(CleanupFailure::ReentrantRhiCleanup);
+    }
+    if (state_->device_destruction != CleanupStage::Pending ||
+        state_->rhi_tail != CleanupStage::Pending) {
+      return reject_locked(CleanupFailure::InvalidStageOrder);
+    }
+    state_->rhi_device_cleanup = CleanupStage::Running;
+    running_stage_ = RunningStage::RhiDevice;
+    return CleanupStep::Run;
   }
-  void end_owner_destruction() {
+  void end_rhi_device_cleanup() { end_stage(RunningStage::RhiDevice); }
+
+  // Normal Shutdown -> Destroy nesting is allowed after live-device cleanup.
+  // A direct-first call cannot establish that precondition: reject BEFORE any
+  // Device mutations, and retain all unfinished stages as unrecoverable.
+  CleanupStep begin_device_destruction() {
     detail::require(state_ != nullptr);
     std::lock_guard<std::mutex> lock(state_->mutex);
     require_owner();
-    detail::require(state_->destruction_started && !state_->destruction_finished);
-    state_->destruction_finished = true;
+    if (state_->device_destruction == CleanupStage::Complete) return CleanupStep::Done;
+    if (state_->rhi_device_cleanup != CleanupStage::Complete) {
+      return reject_locked(CleanupFailure::DirectDestroyBeforeRhiCleanup);
+    }
+    if (running_stage_ != RunningStage::None ||
+        state_->device_destruction != CleanupStage::Pending ||
+        state_->rhi_tail != CleanupStage::Pending) {
+      return reject_locked(CleanupFailure::InvalidStageOrder);
+    }
+    state_->device_destruction = CleanupStage::Running;
+    running_stage_ = RunningStage::Device;
+    return CleanupStep::Run;
   }
-  void finish() {
+  void end_device_destruction() { end_stage(RunningStage::Device); }
+
+  // Covers delete Device and the ENTIRE instance/delegate/library tail.
+  CleanupStep begin_rhi_tail() {
     detail::require(state_ != nullptr);
     std::lock_guard<std::mutex> lock(state_->mutex);
     require_owner();
-    detail::require(!finished_ &&
-                    (!state_->destruction_started || state_->destruction_finished));
+    if (kind_ != RetirementKind::Leader || running_stage_ != RunningStage::None ||
+        state_->nested_retirements != 0 ||
+        state_->rhi_device_cleanup != CleanupStage::Complete ||
+        state_->device_destruction != CleanupStage::Complete ||
+        state_->rhi_tail != CleanupStage::Pending) {
+      return reject_locked(CleanupFailure::InvalidStageOrder);
+    }
+    state_->rhi_tail = CleanupStage::Running;
+    running_stage_ = RunningStage::RhiTail;
+    return CleanupStep::Run;
+  }
+  void end_rhi_tail() { end_stage(RunningStage::RhiTail); }
+
+  void fail_cleanup(CleanupFailure reason) {
+    detail::require(state_ != nullptr);
+    std::lock_guard<std::mutex> lock(state_->mutex);
+    require_owner();
+    reject_locked(reason);
+  }
+
+  bool finish() {
+    detail::require(state_ != nullptr);
+    std::lock_guard<std::mutex> lock(state_->mutex);
+    require_owner();
+    if (running_stage_ != RunningStage::None) {
+      reject_locked(CleanupFailure::IncompleteCleanup);
+      return false;
+    }
+    if (kind_ == RetirementKind::Leader && state_->nested_retirements != 0) {
+      reject_locked(CleanupFailure::OutstandingNestedRetirement);
+      return false;
+    }
+    if (kind_ == RetirementKind::Leader && !detail::cleanup_complete_locked(*state_)) {
+      reject_locked(CleanupFailure::IncompleteCleanup);
+      return false;
+    }
     finished_ = true;
     if (kind_ == RetirementKind::Leader) {
-      detail::require(state_->nested_retirements == 0);
       state_->lifecycle = Lifecycle::Closed;
       state_->cv.notify_all();
     } else {
       detail::require(state_->nested_retirements != 0);
       --state_->nested_retirements;
     }
+    return true;
   }
 
  private:
+  enum class RunningStage { None, RhiDevice, Device, RhiTail };
   Retirement(std::shared_ptr<detail::State> state, RetirementKind kind)
       : state_(std::move(state)), kind_(kind) {}
+  CleanupStep reject_locked(CleanupFailure reason) {
+    detail::fail_cleanup_locked(*state_, reason);
+    finished_ = true;
+    return CleanupStep::Rejected;
+  }
+  void end_stage(RunningStage stage) {
+    detail::require(state_ != nullptr);
+    std::lock_guard<std::mutex> lock(state_->mutex);
+    require_owner();
+    detail::require(running_stage_ == stage);
+    auto& shared_stage = stage == RunningStage::RhiDevice ? state_->rhi_device_cleanup
+                         : stage == RunningStage::Device ? state_->device_destruction
+                                                        : state_->rhi_tail;
+    detail::require(shared_stage == CleanupStage::Running);
+    shared_stage = CleanupStage::Complete;
+    running_stage_ = RunningStage::None;
+  }
   bool may_teardown_locked() const {
     return state_ &&
            (kind_ == RetirementKind::Leader || kind_ == RetirementKind::Nested) &&
@@ -261,6 +375,7 @@ class Retirement {
   std::shared_ptr<detail::State> state_;
   RetirementKind kind_ = RetirementKind::Unsafe;
   bool finished_ = false;
+  RunningStage running_stage_ = RunningStage::None;
   friend class Gate;
 };
 
@@ -270,7 +385,11 @@ struct Snapshot {
   bool abandoned;
   std::size_t active;
   std::size_t retirement_waiters;
-  bool destruction_finished;
+  CleanupStage rhi_device_cleanup;
+  CleanupStage device_destruction;
+  CleanupStage rhi_tail;
+  CleanupFailure cleanup_failure;
+  CleanupOutcome cleanup_outcome;
 };
 
 // Copies share ONE stable state. A Device captures its copy at construction;
@@ -349,6 +468,15 @@ class Gate {
            state_->retiring_thread == std::this_thread::get_id();
   }
 
+  bool owns_device_destruction() const {
+    std::lock_guard<std::mutex> lock(state_->mutex);
+    return state_->lifecycle == Lifecycle::Closing &&
+           state_->retirement_ready && !state_->abandoned && state_->active == 0 &&
+           state_->retiring_thread == std::this_thread::get_id() &&
+           state_->rhi_device_cleanup == CleanupStage::Complete &&
+           state_->device_destruction == CleanupStage::Running;
+  }
+
   // Observation only, also useful to CPU tests without timing/sleep races.
   void wait_for_closing() const {
     std::unique_lock<std::mutex> lock(state_->mutex);
@@ -361,8 +489,12 @@ class Gate {
 
  private:
   Snapshot snapshot_locked() const {
+    const auto outcome = state_->abandoned ? CleanupOutcome::Unrecoverable
+                         : state_->lifecycle == Lifecycle::Closed ? CleanupOutcome::Complete
+                                                                 : CleanupOutcome::Incomplete;
     return {state_->lifecycle, state_->poisoned, state_->abandoned,
-            state_->active, state_->retirement_waiters, state_->destruction_finished};
+            state_->active, state_->retirement_waiters, state_->rhi_device_cleanup,
+            state_->device_destruction, state_->rhi_tail, state_->cleanup_failure, outcome};
   }
   const std::shared_ptr<detail::State> state_;
 };

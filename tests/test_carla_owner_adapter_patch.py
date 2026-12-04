@@ -123,11 +123,12 @@ class OwnerAdapterPatchTest(unittest.TestCase):
             ("remove-poison", PIPELINE,
              "if (Result == VK_ERROR_DEVICE_LOST) { CarlaToken.poison(); }", ""),
             ("remove-manager-assertion", PIPELINE,
-             "if (!Device->GetCarlaOwnerGate().owns_drained_retirement()) { std::abort(); }", ""),
+             "if (!Device->GetCarlaOwnerGate().owns_device_destruction()) { std::abort(); }", ""),
             ("remove-destruction-completion", DEVICE,
-             "CarlaRetirement.end_owner_destruction();", ""),
-            ("permit-closed-undestroyed", DEVICE,
-             "if (!CarlaOwnerGate.snapshot().destruction_finished) { std::abort(); }", ""),
+             "CarlaRetirement.end_device_destruction();", ""),
+            ("erase-direct-first-failure-recording", DEVICE,
+             "const auto CarlaDeviceStep = CarlaRetirement.begin_device_destruction();",
+             "const auto CarlaDeviceStep = carla_owner::CleanupStep::Done;"),
             ("remove-nonenablable-stop", PUBLIC,
              "#error CARLA owner adapter cannot be enabled:", "// prerequisite status:"),
             ("default-on", PUBLIC, "#define CARLA_VULKAN_OWNER_ADAPTER 0",
@@ -150,13 +151,74 @@ class OwnerAdapterPatchTest(unittest.TestCase):
         with self.assertRaises(patch_check.CheckError):
             patch_check.check_hooks(self.original, changed)
         changed = dict(self.patched)
-        done = "CarlaRetirement.end_owner_destruction();"
+        done = "CarlaRetirement.end_device_destruction();"
         changed[DEVICE] = changed[DEVICE].replace(done, "", 1).replace(
             "\tVulkanRHI::vkDestroyDevice(Device, VULKAN_CPU_ALLOCATOR);",
             f"#if CARLA_VULKAN_OWNER_ADAPTER\n\t{done}\n#endif\n"
             "\tVulkanRHI::vkDestroyDevice(Device, VULKAN_CPU_ALLOCATOR);", 1)
         with self.assertRaises(patch_check.CheckError):
             patch_check.check_hooks(self.original, changed)
+
+    def test_cleanup_stages_raw_access_duplication_and_failure_mutations_are_rejected(self):
+        mutations = (
+            ("pre-completed-before-resource-release", RHI,
+             "FRenderResource::ReleaseRHIForAllResources();",
+             "#if CARLA_VULKAN_OWNER_ADAPTER\n"
+             "\t\tCarlaRetirement.end_rhi_device_cleanup();\n#endif\n"
+             "\t\tFRenderResource::ReleaseRHIForAllResources();"),
+            ("tail-before-device-body", RHI,
+             "\tDevice->Destroy();",
+             "#if CARLA_VULKAN_OWNER_ADAPTER\n"
+             "\tCarlaRetirement.begin_rhi_tail();\n#endif\n\tDevice->Destroy();"),
+            ("finish-before-instance-tail", RHI,
+             "\tdelete Device;",
+             "#if CARLA_VULKAN_OWNER_ADAPTER\n"
+             "\tCarlaRetirement.finish();\n#endif\n\tdelete Device;"),
+            ("raw-device-after-retired-body", DEVICE,
+             "CarlaRetirement.end_device_destruction();",
+             "CarlaRetirement.end_device_destruction();\n"
+             "\tImmediateContext->ReleasePendingState();"),
+            ("raw-device-after-rhi-body", RHI,
+             "if (CarlaRetirement.begin_rhi_tail() != carla_owner::CleanupStep::Run) { std::abort(); }",
+             "if (CarlaRetirement.begin_rhi_tail() != carla_owner::CleanupStep::Run) { std::abort(); }\n"
+             "\tDevice->PrepareForDestroy();"),
+            ("duplicate-render-resource-release", RHI,
+             "CarlaRetirement.end_rhi_device_cleanup();",
+             "FRenderResource::ReleaseRHIForAllResources();\n"
+             "\tCarlaRetirement.end_rhi_device_cleanup();"),
+            ("duplicate-sampler-cleanup", RHI,
+             "CarlaRetirement.end_rhi_device_cleanup();",
+             "Device->SamplerMap.Empty();\n\tCarlaRetirement.end_rhi_device_cleanup();"),
+            ("duplicate-context-cleanup", DEVICE,
+             "CarlaRetirement.end_device_destruction();",
+             "ImmediateContext->ReleasePendingState();\n"
+             "\tCarlaRetirement.end_device_destruction();"),
+            ("duplicate-instance-tail", RHI,
+             "CarlaRetirement.end_rhi_tail();",
+             "VulkanRHI::vkDestroyInstance(Instance, VULKAN_CPU_ALLOCATOR);\n"
+             "\tCarlaRetirement.end_rhi_tail();"),
+            ("conceal-failure-reason", DEVICE,
+             "CarlaOwnerGate.snapshot().cleanup_failure",
+             "carla_owner::CleanupFailure::None"),
+            ("discard-failed-finish", RHI,
+             "if (!CarlaRetirement.finish()) { std::abort(); }",
+             "CarlaRetirement.finish();"),
+            ("remove-pre-completion", RHI, "CarlaRetirement.end_rhi_device_cleanup();", ""),
+            ("remove-tail-completion", RHI, "CarlaRetirement.end_rhi_tail();", ""),
+            ("remove-precondition", RHI,
+             "if (CarlaRetirement.begin_rhi_device_cleanup() != carla_owner::CleanupStep::Run)",
+             "if (false)"),
+            ("accept-rejected-direct-first", DEVICE,
+             "if (CarlaDeviceStep == carla_owner::CleanupStep::Rejected)",
+             "if (false)"),
+        )
+        for name, relative, old, new in mutations:
+            with self.subTest(mutation=name):
+                self.assertEqual(1, self.patched[relative].count(old), name)
+                changed = dict(self.patched)
+                changed[relative] = changed[relative].replace(old, new, 1)
+                with self.assertRaises(patch_check.CheckError):
+                    patch_check.check_hooks(self.original, changed)
 
     def test_changed_identity_and_symlink_are_not_reviewed_sources(self):
         with tempfile.TemporaryDirectory(prefix="carla-owner-source-negatives-") as directory:
