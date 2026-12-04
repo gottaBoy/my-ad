@@ -1,0 +1,228 @@
+# UE compute 接线提案 H
+
+日期：2026-12-05，Asia/Tokyo。位置：本机 DGX Spark 工作区。
+Orca 子工作树 `/home/my/orca/workspaces/my-ad/carla-ue-compute-context`，
+分支 `gottaBoy/carla-ue-compute-context`，明确从本地 `main`
+`3209de9b41f7c193e08199e74631335d2e653c4c` 创建。
+实现前阅读了能力补齐计划、W/V/G 实施报告和 A 原有六文件提案。
+
+交付的是可复用接线代码和真实源码的 **PROPOSED_UNAPPLIED** 修改。
+ORIGINAL 未应用补丁，完整引擎 bridge 仍为 **NOT_IMPLEMENTED**，
+UE 为 UNBUILT；profile、engine/runtime、GPU、CARLA/product、
+fault_reproduced 全部 false，TSAN 为 NOT_RUN。
+不能用命令行或环境变量启用本提案；两个 profile 都默认 0，
+启用分支仍有无条件 `#error`。
+
+## 文件与创建方式
+
+| 文件 | 用途 |
+| --- | --- |
+| `scripts/carla/carla_ue_compute_context.h` | 一个 RHI 私有接线状态，拥有实际 W service；`Call` 拥有实际 W Permit；私有作用域验证完整 wrapper 的一次进入 |
+| `scripts/carla/carla_compute_worker.h` | 只增加 `Service::on_worker_thread() const noexcept`，直接委托已有 core 的 typed TLS 身份；队列和协议不变 |
+| `scripts/carla/patches/ue-vulkan-owner-admission-default-off.patch` | 更新 A 六文件提案，加入构造、显式 Call 传播、真实 wrapper 接合和 join 顺序 |
+| `scripts/carla/check_owner_adapter_patch.py` | 保留 owner-only 检查；`wire_service` 给出可阅读的窄 H 变换；检查实际应用结果、完整 wrapper body 和关闭形状 |
+| `tests/carla_ue_compute_context_fixture.cpp` | 同一 H/W/V/G/owner 实现的 CPU 原生 fixture，使用有类型的假完整 wrapper |
+| `tests/test_carla_ue_compute_context.py` | 8 个方法；真实线程、fallback、结果、父任务/发布寿命、实际 allocation-null 和可执行负测 |
+| `tests/test_carla_ue_compute_context_source.py` | 7 个方法；提取实际已补丁文本编译、分支/缓存命中、fatal containment、负测及 G/B/H 组合 |
+| `tests/test_carla_owner_adapter_patch.py` | 既有负测继续作用于 worker-disabled 的原同步提案；同时检查最终 H 提案 |
+
+手工代码用 `apply_patch` 创建。补丁从临时选定源码 Git 副本机械生成；
+没有复制另一个 Gate、队列或 owner controller，没有修改原始 UE。
+`wire_service` 不是启用器，也不把 checker 成功等同于引擎编译成功。
+
+## 一次 compute 的路径
+
+`FVulkanDynamicRHI` 仍声明原来的 Gate/Producer。新增的
+`TUniquePtr<carla_ue::ComputeContext>` 在 Device 指针之前声明，
+在 RHI 构造函数初始化列表中创建，早于 `CreateInstance/SelectDevice`。
+公开头只前向声明状态；完整 Vulkan/W/V 头留在私有源文件和私有 pipeline 头。
+析构函数仍在有完整类型的 `.cpp` 中定义。状态不能移动、重置或提前删除。
+
+```text
+G 外部父 Permit：先 enrollment，再取得实际 RHI 指针
+  -> FVulkanDynamicRHI::RHICreateComputePipelineState
+     Token 先声明 -> first_access
+     -> Call(context, Token)，内部构造真正 Service::Permit
+        -> manager RHICreate...(Call&)
+           -> GetOrCreate...(Call&)
+              -> cache hit：无 backend，Call 析构执行一次 Permit.finish
+              -> serialized / ordinary CreateFromShader(..., Call&)
+                 原 module 引用、cache guard、布局/输入仍留在 caller
+                 -> NONSHIPPING CreateComputePipeline(..., Call&)
+                    -> Call.invoke：capture 实际 V Snapshot
+                       -> W submit -> worker commit -> 私有 Execution
+                       -> 原完整 wrapper body，进入检查在 GraphicsCreateLock 前
+                       -> wrapper 返回 -> W backend_returned -> consume
+                       或：
+                       capture/preaccept Declined -> W fallback_with
+                       -> caller commit -> 私有 Execution -> 原完整 body 一次
+                 -> 原 caller Record / 结果处理 / map publication / guard 清理
+     -> RHI 返回对象构造、局部 RHI ref 清理
+     -> Call 析构：Permit.finish / Permit 析构
+     -> Token 最后析构，才释放 owner active
+  -> G 父任务结果消费和外层 task/local scope 清理
+```
+
+Call 是显式参数，从外层穿过三个 manager 方法到真实 wrapper；
+它包含 caller 的同一个 W Permit，不能复制或移动。worker 不取得原 module
+引用/cache guard 的所有权，也不重新加解这些 caller guard。
+缓存命中不调用 Token 的 backend 转移；Call 析构仍正确完成 Access 阶段。
+
+只有 W 执行新服务路径的 commit/returned。worker-disabled、owner-enabled
+分支保留 A 原有的同步 commit/wrapper/returned。两者不会同时执行。
+同时关闭两个 profile 时，六文件 token 序列与精确 ORIGINAL 相同；
+shipping 的原 wrapper 分支没有删除，也没有宣称 shipping 覆盖。
+
+## Wrapper 身份、fallback 和结果
+
+原 NONSHIPPING wrapper 的函数名在服务分支变为同步 helper，原 body 的所有
+分支、语句、诊断、mixed lock、driver-entry、既有 dispatch 都保持原顺序。
+唯一插入是 body 的首条授权检查。服务入口在任何 GraphicsCreateLock 之前
+捕获 V 的实际 VkDevice/cache/info/allocator/完整 helper 指针。
+
+私有栈上 `Execution` 只由 Context backend 或经 W 授权的原 caller fallback
+建立。它记录具体 Context、确切 body 指针、caller 身份及一次进入状态。
+worker 路径还检查实际 service 的 typed TLS；不以可复用的保存 thread id、
+用户 bool 或 `in_backend` 单独授予权限。直接/伪造 body 进入、重复进入、
+递归 invoke、错 service 的 Call、外来线程 invoke 均被拒绝。
+这不是防御任意恶意 C++/UB 的安全边界；Call 构造的前提仍是本 owner 已
+first_access 的 canonical Token，真实提案只有外层入口负责这样绑定。
+
+capture 不支持、disabled/full FIFO、start preflight、nothrow allocation-null
+等预接受 Declined 都保留原输入，通过 `fallback_with` 原 caller 调用一次。
+submit 按值接收快照，decline 后不能使用已移动快照。Rejected、accepted
+后的终态、Unknown 和 poison 都没有 fallback/retry/new-device 路径。
+H 的同步 invoke 不暴露 Ticket/cancel；W/V 相邻测试覆盖取消后必须先 consume
+以及 Unknown 的原实现。running deadline 仍只有 W 的诊断语义。
+
+实际 VkResult 和 VkPipeline 原样返回，含错误加非空 handle。
+真实 wrapper 先检查输出槽没有已有 handle，避免静默覆盖；结果先交回原 caller，
+原 Record 在 containment 前执行。device lost 已由 W poison；lost 或
+success/null 随后显式 abort，阻止 map publication 和假成功 RHI ref。
+无实际结果/Rejected 则在 wrapper 入口 abort，不制造 VkResult。
+其他错误继续原来的 SetValid(false) 路径，非空 handle 留在原 Pipeline 对象；
+完整引擎的错误 handle 清理、日志/callback 可重入条件仍须审查。
+
+## 关闭与组合
+
+```text
+G close 新 parent enrollment
+ -> drain_scheduling -> 原 PSO/task shutdown/flush -> drain 全部 parent scope
+ -> exact retained RHI::Shutdown
+    -> Context::shutdown_and_retire
+       W close -> 排空 accepted jobs -> 真 join -> 全部 Permit scope 排空
+       -> A Gate.retire
+    -> begin/end rhi_device_cleanup
+    -> Device::Destroy，原 A bodyRunning / 失败 ledger / nested reservation
+    -> begin/end rhi_tail -> finish
+ -> G cleanup_complete(true) -> G 授权实际 delete RHI
+ -> 私有 Context/Service 析构（已 join，已无 Permit）
+```
+
+没有先 retire inner Gate 再等 worker。没有锁跨越 H 的 wrapper callback 或 join，
+没有提前 release token 来解开关闭。Device direct-first 路径保留 A 的显式拒绝
+和 sticky failure，manager destructor 保留 `owns_device_destruction` 检查。
+这仍不证明 direct destroy 可以正常恢复完成整个 RHI 尾部。
+
+推荐应用顺序为已提交 G、已提交 B、更新后的 A/H。G 三个 RHI 文件、B 的
+VulkanDebug.cpp、A/H 六个 VulkanRHI 文件互不重叠。新测试实际在十文件临时
+副本以 G/B/H 和 H/B/G 两种顺序执行默认 `git apply --check`、`git apply`，
+最终完整字节一致；没有修改 G 的 compact delta 或 B 补丁。
+
+## 实际验证
+
+最终实际命令：
+
+```text
+python3 -B -m unittest -q \
+  tests.test_carla_ue_compute_context tests.test_carla_ue_compute_context_source \
+  tests.test_carla_owner_adapter_patch tests.test_carla_owner_adapter_native \
+  tests.test_carla_owner_protocol tests.test_carla_compute_worker_native \
+  tests.test_carla_vulkan_compute_adapter \
+  tests.test_carla_parent_admission_native tests.test_carla_parent_admission_patch
+  Ran 93 tests in 48.143s
+  OK，0 skipped
+git diff --check
+  PASS，默认规则，无路径排除或策略修改
+```
+
+93 = 新 H 15 + owner patch 7 + owner native 15 + owner protocol 24 +
+W 7 + V 14 + G native 5 + G patch 6，不与早期运行相加。
+W header 改变已通知 coordinator；这里 V 全部 14 方法确实针对新字节重跑。
+主线完整兼容套件和独立审查留给 coordinator，未更改 Makefile。
+
+canonical fixture 的确定性 CV 分别停住 wrapper、原 caller 发布作用域和 G
+已消费但未析构父 Permit，证明这些阶段不能提前 retire/delete；
+实际 join 必须早于全部三个清理阶段。routes 覆盖 worker、disabled、
+start-preflight、allocation-injection、capture-decline；另一个编译实际覆盖
+`new(std::nothrow)` 返回 null。exact-results 包含普通错误/非空、loss 和 fatal null。
+FIFO/cancel/Unknown 的完整 W/V 场景随上述相邻方法一起运行。
+
+选定源码编译使用临时已补丁文本的完整 compute wrapper body、实际服务 wrapper、
+外层 RHI 入口、manager 转发和完整 GetOrCreate 两条分支。实际 CreateFromShader
+只提取服务调用、原返回 Record 和 containment 段；shader/module/layout 创建、
+其捕获前诊断、实际 UE 类型/头、其余 CreateFromShader body 和整个 Shutdown TU
+没有编译，用明确的小 shim/caller guard 代替。8 次实际调用（worker/fallback、
+serialized/ordinary、mixed diagnostic/direct 的组合）及 8 次 cache hit 通过。
+这不是完整 UE/ABI/有效宏编译；leaf 是有类型的 CPU 假函数，没有驱动。
+
+可执行负测拒绝失去原 fallback 输入、unsafe body bypass、W commit 擦除或重复、
+wrapper lock 提前；缺 Permit 的实际片段不能编译；移除编译 stop、丢失传递、
+提前退休等源码负测必须被 checker 拒绝。loss/null 两个选定源码子进程必须
+停止且不输出 PASS，启用 guard 的独立 host 片段必须 `#error`。
+
+所有原生进程沿用 native_command：最多 2 affinity CPU、1 GiB AS、core 0，
+编译 wall/CPU/file 为 45s/35s/64 MiB，执行为 10s/5s/4 MiB，
+C++17、NDEBUG、no-exceptions、no-rtti，保留更紧继承限制。
+没有 sanitizer 或内存放宽。ELF/未定义符号检查没有 Vulkan/GPU/engine 或
+动态解析器依赖。后续 H 编译对十一份声明一次校验读取后使用精确临时副本，
+不反复读取 ORIGINAL 声明，也不使用系统 Vulkan 替代品。
+
+早期失败记录：最初 U1/全配对文本没有足够默认 apply context；随后 U3 中
+新 context 的空白检查失败，不能删除原源码空白来修复。最终三个必要区域采用
+compact Git delta，其余沿用 same-byte paired context；默认 apply/空白检查通过。
+最初测试 identity helper 比较 atime 导致新文件首读误报，H 改用已有 no-follow
+reader 的稳定 metadata；两个 mutation binary 与目录重名导致链接失败，改名后通过。
+这些失败不记为通过；最终 93 方法是修正后的实际结果。
+
+## 输入身份与范围
+
+ORIGINAL 只读根为 `/home/my/workspace/autodrive/my-ad/third_party/unreal-engine`，
+HEAD 为 `5502950e1644fc3863fbd7274150d36c7ff3523c`。
+六文件身份仍由 owner checker 的固定清单验证，包含故意 dirty 的
+Pipeline.cpp **139283 B**、
+`63500c0b2c096ba808cce1de0ca527cb4510b5e81b962b87762bcc58b0570952`。
+没有用 pristine Git 文件替代。组合新增读取仅 G 的三文件和 B 的一个文件。
+连同固定十一份 Vulkan 声明，去重共 21 份小源码，合计 1867496 B，
+每份低于 2 MiB；重复核对仍受 32 MiB 读取预算约束，没有完整源码树扫描。
+
+| 新输入或临时结果 | Bytes / SHA256 |
+| --- | --- |
+| canonical H | 6210 / `296f67af924f03f1da275fa21482b0ae47d4a2c921f052bb03ba8944c18cd90b` |
+| W（新增只读 accessor） | 19284 / `e3f95ac8f2bb29206548935af32382171ed0835009104233be2ff4c324e5a619` |
+| owner 未变 | 19128 / `f4be7561c08f8a911852e7900f2bcb8f5cee8e24a70eb9f1c13cfa7b644bad72` |
+| A/H patch | 10083 / `0e39bfba999d09dad7bd10285fc85ef76c3eded23d0d83615e7f8d70e573c53f` |
+| 临时 Pipeline.cpp | 144363 / `119385ab91dea5427379390bb04da603473151222c6a4ad837aefc608c69c952` |
+| 临时 Pipeline.h | 24147 / `ad94b238194453765a1f1b9646ee904a6d8fce7d42a11c99265c34fbf74418fe` |
+| 临时 VulkanRHI.cpp | 89772 / `a62458f203fb365c5436afcfce1622bd69d654f5153b0e6cc38f1a99e14276ab` |
+
+patch 的三个 binary section 只有 delta，没有 UE literal：
+Pipeline.cpp 为 delta3633/210，Pipeline.h 为 delta789/70，
+VulkanRHI.cpp 为 delta1581/42。full-index 绑定精确字节。
+其余原始身份见 [A 报告](carla-owner-adapter-implementation-20261204.md)，
+十一声明见 [V 报告](carla-vulkan-compute-adapter-20261205.md)，
+G/B 身份见各自 canonical checker；本次已实际校验而非仅引用旧收据。
+
+## 仍未闭合的条件
+
+G 全程序 producer/插件覆盖仍 PARTIAL；pre-gate RHI/Device C++ 寿命、直接
+getter、returned ref 后续使用、初始化未完成/创建失败和 replacement 路径仍未闭合。
+私有 Context 的实际 include 路径、UE STL/宏配置、callback 不抛异常、
+caller 锁与诊断 sink 等待图、真实引擎错误 handle 策略仍须独立审查。
+无异常 `std::thread` 的实际 OS/内部 allocation 失败仍可能 terminate；
+preflight/null 测试不证明其恢复。没有自动重试、超时返回或 detach。
+
+未执行 UE translation unit 编译/预处理、完整 build、生成 UE/CARLA、Vulkan loader/
+driver/GPU、Docker/Craft、网络安装或系统改变；没有修改 ORIGINAL、prepared、
+build003、旧 receipt 或重封身份。独立新构建输入/动作/输出与 source-binary/cache
+证明、真实 callback/运行 gates、GPU A/B/A 和 CARLA RPC/tick/传感器/退出仍待验收。

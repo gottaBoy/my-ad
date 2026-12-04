@@ -40,9 +40,11 @@ class OwnerAdapterPatchTest(unittest.TestCase):
             path.write_text(text, encoding="utf-8")
         patch_check.git(patch_check.ORIGINAL, "apply", "--check", str(patch_check.PATCH))
         patch_check.git(selected, "apply", str(patch_check.PATCH))
-        cls.patched = {
+        cls.wired = {
             name: (selected / name).read_text(encoding="utf-8") for name in cls.original
         }
+        cls.patched = {name: patch_check.adapter_branch(text, False, patch_check.WORKER_MACRO)
+                       for name, text in cls.wired.items()}
 
     @classmethod
     def tearDownClass(cls):
@@ -51,7 +53,7 @@ class OwnerAdapterPatchTest(unittest.TestCase):
             raise AssertionError("ORIGINAL sources changed during patch tests")
 
     def test_actual_reviewed_functions_and_default_off_token_equivalence(self):
-        patch_check.check_hooks(self.original, self.patched)
+        patch_check.check_hooks(self.original, self.wired)
         self.assertEqual(6, len(self.original))
         self.assertEqual(357351, sum(value[0] for value in patch_check.IDENTITIES.values()))
         for name in self.original:
@@ -140,7 +142,7 @@ class OwnerAdapterPatchTest(unittest.TestCase):
                 changed = dict(self.patched)
                 changed[relative] = changed[relative].replace(old, new, 1)
                 with self.assertRaises(patch_check.CheckError):
-                    patch_check.check_hooks(self.original, changed)
+                    patch_check.check_owner_hooks(self.original, changed)
 
     def test_moved_shutdown_hook_and_early_destruction_hook_are_rejected(self):
         changed = dict(self.patched)
@@ -149,7 +151,7 @@ class OwnerAdapterPatchTest(unittest.TestCase):
             "SavePipelineCache();", "SavePipelineCache();\n#if CARLA_VULKAN_OWNER_ADAPTER\n"
             f"\t{close}\n#endif", 1)
         with self.assertRaises(patch_check.CheckError):
-            patch_check.check_hooks(self.original, changed)
+            patch_check.check_owner_hooks(self.original, changed)
         changed = dict(self.patched)
         done = "CarlaRetirement.end_device_destruction();"
         changed[DEVICE] = changed[DEVICE].replace(done, "", 1).replace(
@@ -157,7 +159,7 @@ class OwnerAdapterPatchTest(unittest.TestCase):
             f"#if CARLA_VULKAN_OWNER_ADAPTER\n\t{done}\n#endif\n"
             "\tVulkanRHI::vkDestroyDevice(Device, VULKAN_CPU_ALLOCATOR);", 1)
         with self.assertRaises(patch_check.CheckError):
-            patch_check.check_hooks(self.original, changed)
+            patch_check.check_owner_hooks(self.original, changed)
 
     def test_cleanup_stages_raw_access_duplication_and_failure_mutations_are_rejected(self):
         mutations = (
@@ -218,7 +220,7 @@ class OwnerAdapterPatchTest(unittest.TestCase):
                 changed = dict(self.patched)
                 changed[relative] = changed[relative].replace(old, new, 1)
                 with self.assertRaises(patch_check.CheckError):
-                    patch_check.check_hooks(self.original, changed)
+                    patch_check.check_owner_hooks(self.original, changed)
 
     def test_changed_identity_and_symlink_are_not_reviewed_sources(self):
         with tempfile.TemporaryDirectory(prefix="carla-owner-source-negatives-") as directory:

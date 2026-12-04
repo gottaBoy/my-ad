@@ -30,6 +30,7 @@ IDENTITIES = {
         139283, "63500c0b2c096ba808cce1de0ca527cb4510b5e81b962b87762bcc58b0570952"),
 }
 MACRO = "CARLA_VULKAN_OWNER_ADAPTER"
+WORKER_MACRO = "CARLA_VULKAN_COMPUTE_SERVICE"
 ENV = {"PATH": os.defpath, "LANG": "C", "LC_ALL": "C", "TZ": "UTC"}
 
 
@@ -94,17 +95,17 @@ def read_sources(root):
     return result, identities
 
 
-def adapter_branch(text, enabled):
+def adapter_branch(text, enabled, macro=MACRO):
     """Select ONLY our named guard; preserve all other UE directives verbatim."""
     text = text.replace(
-        f"#ifndef {MACRO}\n#define {MACRO} 0\n#endif\n", "")
+        f"#ifndef {macro}\n#define {macro} 0\n#endif\n", "")
     stack, output, active = [], [], True
     for line in text.splitlines(keepends=True):
         directive = re.match(r"\s*#\s*(if|ifdef|ifndef|else|elif|endif)\b(.*)", line)
         if directive:
             kind, argument = directive.groups()
             if kind in ("if", "ifdef", "ifndef"):
-                ours = kind == "if" and argument.strip() == MACRO
+                ours = kind == "if" and argument.strip() == macro
                 stack.append((active, ours))
                 if ours:
                     active = active and enabled
@@ -165,7 +166,147 @@ def ordered(text, *fragments):
         previous = position
 
 
+def wire_service(owner):
+    """Narrow, reviewable H delta over the checked owner-only proposal."""
+    result = dict(owner)
+
+    def replace(name, old, new):
+        path = PREFIX + name
+        require(result[path].count(old) == 1, f"H seam not unique: {old[:90]}")
+        result[path] = result[path].replace(old, new, 1)
+
+    guard = "#if CARLA_VULKAN_COMPUTE_SERVICE\n"
+    stop = (
+        "#ifndef CARLA_VULKAN_COMPUTE_SERVICE\n#define CARLA_VULKAN_COMPUTE_SERVICE 0\n#endif\n"
+        + guard +
+        "#error CARLA compute service cannot be enabled: includes, macros, callbacks, build and runtime gates unaccepted\n"
+        "#if !CARLA_VULKAN_OWNER_ADAPTER || UE_BUILD_SHIPPING\n"
+        "#error CARLA compute service requires owner adapter and reviewed nonshipping wrapper\n"
+        "#endif\nnamespace carla_ue { class ComputeContext; }\n#endif\n")
+    replace("Public/VulkanDynamicRHI.h", "class FVulkanFramebuffer;",
+            stop + "\nclass FVulkanFramebuffer;")
+    replace("Public/VulkanDynamicRHI.h", "\tFVulkanDevice* Device;",
+            guard + "\tTUniquePtr<carla_ue::ComputeContext> CarlaComputeContext;\n#endif\n"
+            "\tFVulkanDevice* Device;")
+    for name in ("Private/VulkanRHI.cpp", "Private/VulkanPipeline.cpp", "Private/VulkanPipeline.h"):
+        text = result[PREFIX + name]
+        end = text.index("\n", text.index('#include "'))
+        result[PREFIX + name] = text[:end + 1] + guard + (
+            '#include "carla_ue_compute_context.h"\n#endif\n') + text[end + 1:]
+    replace("Private/VulkanRHI.cpp", "\t, Device(nullptr)",
+            guard + "\t, CarlaComputeContext(MakeUnique<carla_ue::ComputeContext>())\n#endif\n"
+            "\t, Device(nullptr)")
+    replace("Private/VulkanRHI.cpp", "\tauto CarlaRetirement = CarlaOwnerGate.retire();",
+            guard + "\t// G external parents have drained before this Shutdown entry.\n"
+            "\tauto CarlaRetirement = CarlaComputeContext->shutdown_and_retire(CarlaOwnerGate);\n"
+            "#else\n\tauto CarlaRetirement = CarlaOwnerGate.retire();\n#endif")
+    signatures = (
+        "GetOrCreateComputePipeline(FVulkanComputeShader* ComputeShader",
+        "RHICreateComputePipelineState(FRHIComputeShader* ComputeShaderRHI",
+        "CreateComputePipelineFromShader(FVulkanComputeShader* Shader",
+    )
+    for signature in signatures:
+        for name in ("Private/VulkanPipeline.h", "Private/VulkanPipeline.cpp"):
+            path = PREFIX + name
+            start = result[path].index("#if CARLA_VULKAN_OWNER_ADAPTER\n", result[path].index(
+                signature) - len("FVulkanPipelineStateCacheManager::") - 90)
+            end = result[path].index("#endif", start) + len("#endif")
+            block = result[path][start:end]
+            require(signature + ", carla_owner::Token& CarlaToken)" in block, "signature seam")
+            worker = block[block.index("\n") + 1:block.index("#else")].replace(
+                "carla_owner::Token& CarlaToken", "carla_ue::ComputeContext::Call& CarlaCall")
+            result[path] = result[path][:start] + guard + worker + "#else\n" + block + (
+                "\n#endif") + result[path][end:]
+    for old in (
+        "\treturn Device->GetPipelineStateCache()->GetOrCreateComputePipeline(ComputeShader, CarlaToken);",
+        "\t\tFVulkanComputePipeline* SerializedPipeline = CreateComputePipelineFromShader(ComputeShader, CarlaToken);",
+        "\tFVulkanComputePipeline* ComputePipeline = CreateComputePipelineFromShader(ComputeShader, CarlaToken);",
+    ):
+        replace("Private/VulkanPipeline.cpp", "#if CARLA_VULKAN_OWNER_ADAPTER\n" + old,
+                guard + old.replace("CarlaToken", "CarlaCall") + "\n#else\n"
+                "#if CARLA_VULKAN_OWNER_ADAPTER\n" + old)
+        # Close the extra guard at the original call block, not a later function.
+        path = PREFIX + "Private/VulkanPipeline.cpp"
+        start = result[path].index(guard + old.replace("CarlaToken", "CarlaCall"))
+        end = result[path].index("#endif", start) + len("#endif")
+        result[path] = result[path][:end] + "\n#endif" + result[path][end:]
+    outer = (
+        "\tauto CarlaToken = CarlaOwnerGate.enter(CarlaOwnerGate.key(), CarlaComputeProducer);\n"
+        "\t// No invented RHI ref, VkResult, or unprotected fallback on refusal.\n"
+        "\tif (!CarlaToken || !CarlaToken.first_access()) { std::abort(); }\n")
+    replace("Private/VulkanPipeline.cpp", "#if CARLA_VULKAN_OWNER_ADAPTER\n" + outer,
+            guard + outer +
+            "\tcarla_ue::ComputeContext::Call CarlaCall(*CarlaComputeContext, CarlaToken);\n"
+            "\tFComputePipelineStateRHIRef CarlaPipeline =\n"
+            "\t\tDevice->PipelineStateCache->RHICreateComputePipelineState(ComputeShader, CarlaCall);\n"
+            "\treturn CarlaPipeline; // Call finishes after return/local cleanup; Token releases last.\n"
+            "#else\n#if CARLA_VULKAN_OWNER_ADAPTER\n" + outer)
+    replace("Private/VulkanPipeline.cpp",
+            "\treturn Device->PipelineStateCache->RHICreateComputePipelineState(ComputeShader);\n#endif",
+            "\treturn Device->PipelineStateCache->RHICreateComputePipelineState(ComputeShader);\n#endif\n#endif")
+    replace("Private/VulkanPipeline.cpp", "\tVkResult CreateComputePipeline(\n",
+            guard + "\tVkResult CreateComputePipelineBody(\n#else\n"
+            "\tVkResult CreateComputePipeline(\n#endif\n")
+    replace("Private/VulkanPipeline.cpp",
+            "\t\tif (!SerializeMixedPipelines() && !CarlaDriverSerialization::Enabled())",
+            guard + "\t\tif (!carla_ue::ComputeContext::enter_body(&CreateComputePipelineBody)) { std::abort(); }\n#endif\n"
+            "\t\tif (!SerializeMixedPipelines() && !CarlaDriverSerialization::Enabled())")
+    replace("Private/VulkanPipeline.cpp", "\n\tstruct FStage\n",
+            "\n" + guard +
+            "\tVkResult CreateComputePipeline(VkDevice Device, VkPipelineCache Cache,\n"
+            "\t\tconst VkComputePipelineCreateInfo& Info, VkPipeline* Pipeline,\n"
+            "\t\tcarla_ue::ComputeContext::Call& CarlaCall)\n\t{\n"
+            "\t\tif (*Pipeline != VK_NULL_HANDLE) { std::abort(); }\n"
+            "\t\tauto Report = CarlaCall.invoke(Device, Cache, Info, VULKAN_CPU_ALLOCATOR, &CreateComputePipelineBody);\n"
+            "\t\tif (!Report.driver || (Report.outcome != carla_compute::Outcome::Completed &&\n"
+            "\t\t\tReport.outcome != carla_compute::Outcome::Fatal)) { std::abort(); }\n"
+            "\t\t*Pipeline = Report.driver->pipeline; // Preserve error/non-null ownership for caller.\n"
+            "\t\treturn Report.driver->status;\n\t}\n#endif\n\n\tstruct FStage\n")
+    call = (
+        "\t\tResult = CarlaPipelineHistory::CreateComputePipeline(\n"
+        "\t\t\tDevice->GetInstanceHandle(), PipelineCacheShared.Get(), PipelineInfo, &Pipeline->Pipeline);")
+    pair = (
+        "#if CARLA_VULKAN_OWNER_ADAPTER\n"
+        "\t\tif (!CarlaToken.commit_backend()) { std::abort(); }\n#endif\n" + call +
+        "\n#if CARLA_VULKAN_OWNER_ADAPTER\n"
+        "\t\tCarlaToken.backend_returned();\n"
+        "\t\tif (Result == VK_ERROR_DEVICE_LOST) { CarlaToken.poison(); }\n#endif")
+    replace("Private/VulkanPipeline.cpp", pair,
+            guard + call.replace("&Pipeline->Pipeline);", "&Pipeline->Pipeline, CarlaCall);")
+            + "\n#else\n" + pair + "\n#endif")
+    record = "\t\tCarlaPipelineHistory::Record(PipelineCacheShared.Get(), PipelineInfo, true, HistoryCall, Result);"
+    path = PREFIX + "Private/VulkanPipeline.cpp"
+    position = result[path].rfind(record)
+    require(position > result[path].index(
+        "FVulkanPipelineStateCacheManager::CreateComputePipelineFromShader("), "compute record seam")
+    containment = record + "\n" + guard + (
+            "\t\tif (Result == VK_ERROR_DEVICE_LOST || (Result == VK_SUCCESS && Pipeline->Pipeline == VK_NULL_HANDLE))\n"
+            "\t\t{\n\t\t\tUE_LOG(LogVulkanRHI, Error, TEXT(\"CARLA compute result requires fatal containment\"));\n"
+            "\t\t\tstd::abort(); // No publication, guessed ref, retry, or silent handle discard.\n\t\t}\n#endif")
+    result[path] = result[path][:position] + containment + result[path][position + len(record):]
+    return result
+
+
 def check_hooks(original, patched):
+    owner = {name: adapter_branch(text, False, WORKER_MACRO)
+             for name, text in patched.items()}
+    check_owner_hooks(original, owner)
+    expected = wire_service(owner)
+    for name in patched:
+        require(tokens(patched[name]) == tokens(expected[name]),
+                f"compute wiring shape differs: {name}")
+    # The complete original body survives apart from the first authorization.
+    source = adapter_branch(adapter_branch(
+        patched[PREFIX + "Private/VulkanPipeline.cpp"], True), True, WORKER_MACRO)
+    body = function(source, "VkResult CreateComputePipelineBody(")
+    original_body = function(original[PREFIX + "Private/VulkanPipeline.cpp"],
+                             "\n\tVkResult CreateComputePipeline(")
+    entry = compact("if (!carla_ue::ComputeContext::enter_body(&CreateComputePipelineBody)) { std::abort(); }")
+    require(body == "{ " + entry + " " + original_body[2:],
+            "complete synchronous wrapper body changed")
+
+
+def check_owner_hooks(original, patched):
     require(set(original) == set(patched) == set(IDENTITIES), "selected file set differs")
     for name in original:
         require(tokens(adapter_branch(patched[name], False)) == tokens(original[name]),
@@ -316,11 +457,13 @@ def verify(root=ORIGINAL):
     require(root == ORIGINAL, "only the reviewed ORIGINAL UE root is authorized")
     original, before = read_sources(root)
     patch = PATCH.read_text(encoding="utf-8")
-    targets = re.findall(r"^\+\+\+ b/(.+)$", patch, re.M)
+    targets = re.findall(r"^diff --git a/(\S+) b/\S+$", patch, re.M)
     require(set(targets) == set(IDENTITIES) and len(targets) == len(IDENTITIES),
             "patch target set differs from reviewed selected files")
     require("carla_owner_admission.h" in patch and "class Gate" not in patch,
             "patch must reference the canonical header, not embed another implementation")
+    require("literal " not in patch and patch.count("GIT binary patch") == 3,
+            "only three compact selected-source deltas permitted")
     head = git(root, "rev-parse", "HEAD")
     require(head == "5502950e1644fc3863fbd7274150d36c7ff3523c", "UE HEAD differs")
     git(root, "apply", "--check", str(PATCH))

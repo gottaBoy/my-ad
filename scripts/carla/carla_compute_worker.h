@@ -489,6 +489,7 @@ class Service {
   }
   bool joined() const { return core_.joined(); }
   std::thread::id worker_id() const { return core_.worker_id(); }
+  bool on_worker_thread() const noexcept { return core_.on_worker_thread(); }
   void disable() { core_.disable(); }
   void inject_start_failure() { core_.inject_start_failure(); }
   void inject_allocation_failure() { core_.inject_allocation_failure(); }
