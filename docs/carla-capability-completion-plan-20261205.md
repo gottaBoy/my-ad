@@ -13,9 +13,9 @@ callback修复已经独立审查，无正确性阻塞，已以 `c61a918`、`0da4
 | G外部寿命与父任务 | 审查及同字节补丁整理通过，以`2f8c401`、`03eb001`合入；覆盖仍PARTIAL | INTEGRATED_PARTIAL |
 | W专用线程服务 | 两项审查问题修正并复审通过，以`550c64d`、`4be3528`合入，core/owner头未变 | INTEGRATED_CPU_VERIFIED |
 | V真实类型适配 | 独立审查及最终14项依赖复验通过，以`7bab766`、`8ae3a7c`合入 | INTEGRATED_CPU_VERIFIED |
-| H真实UE协议接合 | `64a2893`已交付，93项定向方法通过；核心接线审查无具体问题，真实UE源码审查仍进行 | REVIEW_PENDING |
-| I集成与审查 | G/W/V已合入，主工作区完整兼容432项通过、无skip；学习记录与命令已补齐 | CHECKPOINT_COMPLETE |
-| E完整引擎接入 | 默认关闭提案的共用头/include、实际有效宏和同次输入/动作/输出身份；独立新副本编译 | DEPENDS_ON_H_AND_REMAINING_GATES |
+| H真实UE协议接合 | 两路审查通过，以`1cf41a5`、`866f4c4`合入接线提案与验证整理；完整UE未构建/应用 | INTEGRATED_PROPOSED |
+| I集成与审查 | G/W/V/H已合入，主工作区完整兼容447项通过、无skip；学习记录与命令已补齐 | CHECKPOINT_COMPLETE |
+| E完整引擎接入 | `ctx_a8506973d4aa`只读核对既有隔离工具的下一步编译方案；未复制、编译或执行引擎 | PLAN_IN_PROGRESS |
 | F运行验收 | GPU A/B/A和CARLA RPC/tick/传感器/退出 | PAUSED |
 
 本轮交付真实可复用C++组件与调用适配，不用新的独立模拟队列替代实际接合。
@@ -369,9 +369,67 @@ UE类型/头、完整宏和真实callback sink没有编译或运行。
 | 范围 | Dispatch | 当前结果 |
 | --- | --- | --- |
 | canonical接线、Permit/Execution/线程/寿命 | `ctx_d106e3a2b53b` | 回执`msg_663550374b63`无具体正确性问题；9项定向方法通过、无skip |
-| 真实UE源码构造/析构、提案与G/B/H组合 | `ctx_4cea950dafc1` | 进行中 |
+| 真实UE源码构造/析构、提案与G/B/H组合 | `ctx_4cea950dafc1` | 回执`msg_e8a1ace8abc6`无具体阻塞；14项方法通过、无skip；一处flags记录细节待整理 |
 
 第一路核对精确H/W及V/G/owner字节前后一致、一次执行和结果/原输入回退、
 真实父任务/发布scope、join先于清理及可执行负测；不代替第二路真实源码
 审查。H尚未合入，主线432项是此前G/W/V检查点。实际完整UE/宏/构建、
 callback锁序、全producer/ref/directgetter/部分初始化和GPU/CARLA仍未验收。
+
+## H源码审查及下一步编译准备
+
+第二路review确认Context构造早于CreateInstance/SelectDevice，析构时更早
+声明的Gate仍存活；同一Call覆盖两个manager分支和返回/局部清理，W独占
+服务路径commit/returned；去掉首条授权检查后完整原wrapper body相同。
+join先于owner退休及全部三阶段清理，Context保留到Device/instance回调后。
+实际14项方法通过、无skip（7.401秒），包含选定真实片段、fatal/锁/缺Permit
+负测、owner-only/default路径、启用#error及两种顺序十文件组合。
+六份原始身份和dirty Pipeline/final drift保持；21份去重原始输入1867496字节，
+累计定点读取6934772字节，未执行完整UE编译或任何驱动运行。
+
+仅一处非阻塞P3：guard-only预期编译失败命令只带C++17，没有报告统一声称
+的NDEBUG/no-exceptions/no-RTTI flags。reviewer已用完整flags独立确认#error
+拒绝；作者以 `ctx_77f5a991c2c9` 对齐命令和历史说明，不改变canonical代码、
+W API或提案。完成后协调者核对最小差异并执行主线集成，不要求重复做整套
+独立语义审查。
+
+E编译准备以 `ctx_a8506973d4aa` 在
+`/home/my/orca/workspaces/my-ad/carla-ue-compile-plan` 启动。当前只读现有
+prepare/build工具、契约、目标规则和已审查输入，提出最小下一步实现方案；
+明确target-wide宏/公开类布局、canonical头安装、不可重用build003已使用副本、
+新输入/overlay清单和compile-only guard处理。未复制源码、启动Docker、
+调用UBT/UHT或实际编译。该agent的API自动重连状态不视为任务失败或停止，
+不另起重复worker。编译验证与runtime callback安全证据分别记录，不能为了
+编译把未知运行条件写成通过，也不把默认关闭路径编译当作启用路径证据。
+
+## H整理完成与主工作区验证
+
+H作者以 `268c8b099868b9a3888977c54a36bdbb1bc0c818` 只修改guard-only负测
+flags和报告，使用BUILD_FLAGS及no-exceptions/no-RTTI/no-elide-constructor。
+实际7项源码方法通过、无skip（6.440秒）；其余七份H代码/提案和owner头
+与原审查字节相同。协调者核对最小两文件差异后，将实现/整理分别以
+`1cf41a5`、`866f4c4` 合入，不再重复独立语义审查。
+
+新增 `make test-carla-ue-compute-context`，H的8项canonical及7项源码方法
+加入完整兼容入口。实际主工作区运行：
+
+```text
+make carla-owner-adapter-check
+  OWNER_ADAPTER_PATCH_CHECK_PASS, 6 original sources / 357351 B
+  UNAPPLIED/UNBUILT, bridge NOT_IMPLEMENTED, profile/runtime false
+make test-carla-compat
+  Ran 447 tests in 81.892s
+  OK, 0 skipped
+make -n test-carla-ue-compute-context
+  命令展开正确；dry run不计另一次测试执行
+```
+
+447项是此前432项加H15项，不与作者93项或两路review重复相加。全部V14项
+确实对主仓库新W19284字节重跑，H/W/owner实际hash与前文审查身份一致。
+G/B/H默认apply组合、真实选定wrapper/manager片段配shim以及guard负测均
+包含在结果内，整个UE翻译单元、ABI/include/宏配置和真实callback sink仍未
+编译或执行。原始UE、已使用build003副本、stage和旧收据不变。
+
+入门与文件用途见[H接线学习记录](carla-ue-compute-wiring-learning-20261205.md)，
+完整源码身份和审查见[实施报告](carla-ue-compute-wiring-20261205.md)。
+E下一步仍只读制定隔离编译方案，真实引擎/GPU/CARLA尚未运行。

@@ -1,0 +1,121 @@
+# H接线：现有组件怎样进入UE提案
+
+H已经把现有组件接到真实UE源码的提案位置，并通过两路独立审查。原始引擎
+没有应用这份补丁，完整UE尚未编译；CPU代码和选定片段通过，不能代表
+CARLA或GPU已经跑通。
+
+## 先解决了哪个冲突
+
+旧A提案在wrapper调用前直接提交Token，调用后标记返回。新W服务需要自己
+管理这对操作。如果原样叠在一起，一次创建会提交两次，生命周期就不正确。
+
+H只让W管理服务路径的提交/返回。外层函数构造一个 `Call`，其中放着真实
+W Permit，然后把同一个Call显式传给每一层：
+
+```text
+G父任务许可：先保护包含Gate的RHI对象
+  -> RHI外层取得owner Token并获首次访问许可
+  -> 构造Call，其中绑定W Permit
+  -> manager -> GetOrCreate -> CreateFromShader
+  -> wrapper入口，尚未取得GraphicsCreateLock
+  -> 捕获V Snapshot -> W执行一次完整原body -> consume
+  -> 原caller记录结果、处理handle、发布map，释放局部guard
+  -> 构造返回引用、清理局部引用
+  -> Call析构，完成Permit并离开其scope
+  -> Token最后析构，释放owner活动计数
+```
+
+cache hit（缓存命中）虽然不进入backend，也必须持有这段外层保护。
+H的Call析构会完成这条无backend路径，不要求制造一次driver调用。
+
+## 几个词怎样理解
+
+| 词 | 本次含义 |
+| --- | --- |
+| wrapper / body | wrapper是调用包装层；body是原有同步函数正文，包含诊断和真实dispatch路径 |
+| Call | 调用方的一次接线上下文，通过参数明确传递，不能复制或移动 |
+| Permit | W服务对同一个owner Token的同步借用，管理提交、消费与完成 |
+| Execution | 内部栈上执行凭证，只在已获W授权的worker或原线程fallback期间存在 |
+| typed TLS | 与具体服务/队列类型和实例关联的线程本地身份，不靠可能复用的保存thread id |
+| RAII / destructor | 作用域退出时自动清理；Call声明得早，后声明的局部对象先清理，Token保留到最后 |
+| join-before-retire | 先真正等线程退出和调用scope排空，再取得销毁owner的许可 |
+
+Call不是一个可由用户设置的“我是worker”布尔开关。内部Execution核对确切
+Context、原body函数指针、caller或真实服务线程身份，并只允许一次body进入。
+回调递归、外来线程、另一个Context、重复或直接伪造body进入都不能借此
+绕过准入。它仍不是防御任意恶意C++/UB的安全边界；含有它的对象必须有效，
+Call绑定的Token必须属于这个实际owner。
+
+## 回退与结果
+
+capture不支持或明确的预接受Declined，可以持有原输入和有效Permit在caller
+执行一次原body。不能从已经移动的Snapshot重建fallback。任务已接受就必须
+consume；Rejected/Unknown、poison或已提交调用不能再回退/重试。
+
+H保留实际VkResult与VkPipeline，包括错误时返回的非空handle。原caller先
+Record真实结果，device loss或success/null再进入显式fatal containment，
+不能当作正常发布；其他错误继续原来的invalid路径。整个引擎的错误handle
+清理策略仍需实际构建与运行配置证据，CPU ledger不替它作结论。
+
+## 退出时的顺序
+
+```text
+G停止新的父任务登记
+ -> 已接受调度完成登记 -> 原PSO/task排空 -> 父任务scope全部结束
+ -> RHI Shutdown
+ -> Context关闭W、排空、真实join、等待Permit scope
+ -> owner Gate退休
+ -> 活设备资源清理 -> Device本体 -> RHI/instance尾部
+ -> G授权实际删除RHI
+```
+
+服务Context在RHI构造中早于Device工作准备，并保持到Device/instance回调
+之后。不能先退休内部Gate再等排队父任务，也不能为了退出而提前finish Token。
+直接Destroy先到仍遵守A的明确拒绝策略，没有被改成假成功退出。
+
+## 文件怎样产生，有什么用
+
+| 文件 | 用途与范围 |
+| --- | --- |
+| [共用接线头](../scripts/carla/carla_ue_compute_context.h) | 手工实现的同一份Context/Call/Execution，提案与CPU测试共同使用，不新增队列 |
+| [W服务头](../scripts/carla/carla_compute_worker.h) | 只增加只读服务线程身份访问器；队列协议未改，但源hash变化须重新验证依赖 |
+| [A/H六文件提案](../scripts/carla/patches/ue-vulkan-owner-admission-default-off.patch) | 临时选定副本生成的真实源码差异；默认关闭，启用分支仍有无条件#error |
+| [源码检查器](../scripts/carla/check_owner_adapter_patch.py) | 核对原始身份、默认/owner-only分支、完整wrapper正文及接线形状；只在临时副本应用 |
+| [canonical fixture](../tests/carla_ue_compute_context_fixture.cpp)和[测试](../tests/test_carla_ue_compute_context.py) | 真实CPU线程、同一H/W/V/G代码、假typed wrapper和确定性交错 |
+| [选定源码测试](../tests/test_carla_ue_compute_context_source.py) | 从实际补丁结果提取完整wrapper和外层/manager函数，配小型shim编译，并核对G/B/H组合 |
+| [实施报告](carla-ue-compute-wiring-20261205.md) | 记录源码身份、实际命令、审查、一次flags整理和剩余条件 |
+
+测试没有编译完整CreateFromShader、完整Shutdown TU、UE类型/头或所有宏分支。
+真实片段外的shader/module/layout准备等由明确的shim代替，日志/ensure/stackwalk
+也没有作为真实UE后续路径运行。二进制patch段只有紧凑delta，不含完整UE
+源码literal；默认应用方式和最终源码字节经过核对。
+
+## 怎样学习和验证
+
+```bash
+make carla-owner-adapter-check
+make test-carla-ue-compute-context
+make test-carla-compat
+```
+
+第一个命令仍返回 `OWNER_ADAPTER_PATCH_CHECK_PASS`，现在同时检查A/H。
+必须一起看 `patch_applied_to_original=false`、`full_ue_build=UNBUILT` 和
+`profile_enabled=false`，不能只读PASS。
+
+H集中套件是15个方法：8个canonical、7个选定源码方法；一个方法可能运行
+多个场景或预期失败进程。作者定向93项包含旧owner/W/V/G方法，不与主线
+完整兼容数量相加。实际主线结果见[能力计划](carla-capability-completion-plan-20261205.md)。
+
+本轮主工作区完整兼容实际 **447项通过、无skip**（81.892秒），包含此前
+432项和H15项；六源码身份/临时补丁检查通过。这不是447次引擎或GPU场景。
+
+两路审查分别看接线/线程/寿命和真实源码/构造/组合，均无具体正确性阻塞。
+其中发现guard-only负测flags与统一报告不一致，已改为同样的BUILD_FLAGS、
+NDEBUG/no-exceptions/no-RTTI并保留原始历史，7项源码检查复验通过。
+原生子进程仍使用2 affinity CPU、1GiB AS、core0和原CPU/wall/file界限，
+没有TSAN结果，不把预期编译失败或abort误记成引擎运行通过。
+
+下一步E验证实际UE头/include、target-wide宏与公开类布局，以及固定新输入
+上的完整翻译单元编译。现有build003副本已经被使用，不能重签成未使用副本
+或直接覆盖重建。实际callback锁序、完整producer/ref尾部、部分初始化、
+完整构建来源及GPU/CARLA运行验收仍分别开放。

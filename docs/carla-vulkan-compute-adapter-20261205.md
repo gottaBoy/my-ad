@@ -327,3 +327,12 @@ wiring was inspected with `make -n`, not counted as another execution. See the
 [learning guide](carla-worker-vulkan-learning-20261205.md). Actual UE wrapper,
 context, construction and shutdown wiring remains the next H implementation;
 all engine/profile/GPU/runtime boundaries above remain unchanged.
+
+H later introduced only the W read-only thread-identity accessor, changing W
+to 19284 B / SHA256
+`e3f95ac8f2bb29206548935af32382171ed0835009104233be2ff4c324e5a619`.
+The adapter implementation is unchanged. Main `1cf41a5`/`866f4c4` actually
+reran all fourteen V methods as part of 447 passing methods, zero skips.
+This supersedes the dependency identity for that later checkpoint without
+rewriting the earlier exact-byte runs. H's real UE hooks remain unapplied
+and full engine compilation/runtime acceptance remains open.

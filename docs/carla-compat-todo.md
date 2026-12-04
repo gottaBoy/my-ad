@@ -684,7 +684,8 @@ fixture，没有对历史 manifest capture/verify、编译、启动或修改 UE/
 | 原生 owner/admission 与真实 hook 提案 | CPU_VERIFIED_UNAPPLIED | `2f0e653`、`1a52667` 已合入；P2修正经复审，六文件补丁仍未应用/未编译，启用受阻断 |
 | 三阶段RHI清理与失败状态 | REVIEWED_UNAPPLIED | `8337eae`已合入并经独立审查；本体不冒充整体完成，直接Destroy先到仍拒绝，真实引擎未接入 |
 | debug callback共享状态修正 | REVIEWED_UNAPPLIED | `c61a918`、`0da43ec`已合入，补丁/24源码收据复核和完整兼容396项通过；实际sink锁序/构建仍未证明 |
-| 真实 bridge 接入与 CPU 验收 | LATER | 新基线/owner/callback/失败语义明确后推进，默认关闭 |
+| UE bridge 接线提案与 CPU 验证 | REVIEWED_UNAPPLIED | H已以`1cf41a5`/`866f4c4`合入，双路审查与完整兼容447项通过；实际UE未构建/应用 |
+| 完整UE翻译单元与启用分支编译 | NEXT | E只读核对固定新输入、include/target-wide宏与compile-only策略，尚未执行 |
 | GPU A/B/A 和 CARLA runtime | PAUSED | 仍需另行授权与维护窗口 |
 
 2026-12-04 最新结果：第三次隔离构建成功，日志有 477 条编译、1 条链接标签，
@@ -761,6 +762,17 @@ H后以 `64a2893` 交付，93项定向方法通过、无skip，包含新W只读a
 V全部14项复验。核心接线review `ctx_d106e3a2b53b` 未发现具体问题，9项
 定向方法通过；真实UE源码构造/析构与组合review `ctx_4cea950dafc1` 仍在
 进行。H未合入主线，432项检查点不提前计入H，运行/profile继续false。
+
+H第二路源码review随后通过，14项方法无skip、无具体正确性阻塞；一条
+guard-only负测flags与报告不完全一致，已交 `ctx_77f5a991c2c9` 最小整理。
+E准备 `ctx_a8506973d4aa` 只读研究既有隔离流程中的实际编译输入/宏/头安装，
+没有复制、构建或执行引擎；H仍待集成，GPU/CARLA不启用。
+
+H flags整理后已以 `1cf41a5`、`866f4c4` 合入。主工作区六源码身份/临时
+补丁检查通过，完整兼容实际447项通过、无skip（81.892秒），包含新W头
+上的V全部14项和H15项。make集中入口和
+[H学习说明](carla-ue-compute-wiring-learning-20261205.md)已补齐。
+E仍仅准备隔离编译方案，实际UE翻译单元、原始引擎、GPU/CARLA未运行。
 
 本次预检：主工作区干净；磁盘约 1.2 TiB 可用，系统内存约 85 GiB available；
 精确 cached image `6dd61c...` 仍为 Linux/arm64。UE 原树有一项已知

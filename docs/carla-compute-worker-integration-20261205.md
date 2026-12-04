@@ -510,3 +510,12 @@ working-tree build now needs `-I ..`; the snapshot runner still compiles only
 its flat retained inputs. File purposes and remaining actual UE wiring are
 explained in the [Chinese learning guide](carla-worker-vulkan-learning-20261205.md).
 No UE wrapper or engine/runtime enablement is claimed by this integration.
+
+The subsequent H proposal adds only a read-only
+`Service::on_worker_thread() const noexcept` forwarding to the same core TLS
+identity. Main `1cf41a5`/`866f4c4` has the new 19284 B header SHA256
+`e3f95ac8f2bb29206548935af32382171ed0835009104233be2ff4c324e5a619`;
+queue/protocol and owner state are unchanged. All V methods and the wider
+447-method compatibility target actually passed against this main version,
+zero skips. The earlier 19206 B dependency records remain historical; see
+[H integration](carla-ue-compute-wiring-20261205.md) for the unapplied UE hooks.

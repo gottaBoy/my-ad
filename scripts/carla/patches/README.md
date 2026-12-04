@@ -119,3 +119,20 @@ make test-carla-parent-admission
 格式整理前后完整应用字节相同，无需修改仓库空白策略。
 真实inner服务join、返回引用和全producer覆盖仍有条件，见
 [学习记录](../../../docs/carla-worker-vulkan-learning-20261205.md)。
+
+## 7. 六文件提案中的H服务接线
+
+现有 `ue-vulkan-owner-admission-default-off.patch` 已增加H分支，引用共用
+`carla_ue_compute_context.h`，构造每owner服务、显式传播caller Call/Permit、
+在原wrapper锁之前交接，并在owner三阶段清理之前join。owner-only同步分支
+保留，两个profile均默认0，启用分支仍有无条件#error。
+
+```bash
+make carla-owner-adapter-check
+make test-carla-ue-compute-context
+```
+
+三个必要区域使用紧凑Git delta，无完整源码literal，默认apply及G/B/H两种
+顺序组合核对通过。CPU测试提取真实wrapper和manager片段配shim，不是完整
+UE翻译单元编译；实际include/宏/回调等前提仍开放。
+用途、Token提交责任和退出顺序见[H说明](../../../docs/carla-ue-compute-wiring-learning-20261205.md)。

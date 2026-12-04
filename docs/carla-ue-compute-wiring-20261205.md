@@ -275,3 +275,24 @@ preflight/null 测试不证明其恢复。没有自动重试、超时返回或 d
 driver/GPU、Docker/Craft、网络安装或系统改变；没有修改 ORIGINAL、prepared、
 build003、旧 receipt 或重封身份。独立新构建输入/动作/输出与 source-binary/cache
 证明、真实 callback/运行 gates、GPU A/B/A 和 CARLA RPC/tick/传感器/退出仍待验收。
+
+## 独立审查与主工作区集成
+
+核心review `ctx_d106e3a2b53b` 回执 `msg_663550374b63` 未发现具体正确性
+问题，9项定向方法通过、无skip；真实UE源码review `ctx_4cea950dafc1`
+回执 `msg_e8a1ace8abc6` 未发现接线/构造/退出/组合阻塞，14项方法通过、
+无skip（7.401秒）。两路分别检查所负责范围，不把选定片段推广成完整TU。
+
+源码review指出guard-only负测的flags报告细节；上文P3整理只改测试命令和
+历史说明，实际7项源码方法复验通过、无skip（6.440秒），H/W/提案代码未变。
+协调者核对差异后以 `1cf41a5`、`866f4c4` 合入。
+
+主工作区实际执行 `make carla-owner-adapter-check` 通过，六份原始源码
+357351字节身份保持，补丁应用只发生在临时副本。新增
+`make test-carla-ue-compute-context`；两个H模块加入完整兼容入口后，
+`make test-carla-compat` 实际447项通过、无skip（81.892秒），包含H15项及
+V全部14项对新W头的检查，不与作者93项和review检查相加。
+`make -n test-carla-ue-compute-context` 只核对命令接线。
+
+原始UE、build003已使用副本和产物没有改写或运行，runtime/profile仍false。
+文件用途与关键词见[H学习说明](carla-ue-compute-wiring-learning-20261205.md)。
