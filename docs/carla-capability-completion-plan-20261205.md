@@ -11,8 +11,8 @@ callback修复已经独立审查，无正确性阻塞，已以 `c61a918`、`0da4
 | --- | --- | --- |
 | B收尾 | 已审查修复和格式整理已合入；补丁/收据校验通过，完整兼容396项通过、无skip | COMPLETE |
 | G外部寿命与父任务 | `5e42106`已交付有限单槽控制器、保留父任务许可及三文件提案；待独立审查，覆盖仍PARTIAL | REVIEW_PENDING |
-| W专用线程服务 | 从已有bridge队列复用/提取共用执行核心，接合canonical owner；真实线程、结果消费、fallback、poison、drain/join | IN_PROGRESS |
-| V真实类型适配 | `09a2353`已交付真实类型快照/结果适配，14项CPU测试通过；W依赖仍须最终提交后复验 | REVIEW_PENDING |
+| W专用线程服务 | `ac02d5b`已交付一份共用队列、canonical token服务及runner快照适配；90项测试通过，待独立审查 | REVIEW_PENDING |
+| V真实类型适配 | `09a2353`独立审查无具体问题；14项最终W依赖复验已启动，未合入 | DEPENDENT_RETEST_PENDING |
 | H真实UE协议接合 | 统一A提案与W的Token提交责任，传播caller Permit，接服务构造/关闭及真实worker线程旁路 | DEPENDS_ON_W_REVIEW_AND_V |
 | I集成与审查 | G/V独立review已启动；后续CPU依赖复验、提案组合、学习记录和提交推送 | IN_PROGRESS |
 | E完整引擎接入 | 默认关闭提案的共用头/include、实际有效宏和同次输入/动作/输出身份；独立新副本编译 | DEPENDS_ON_G_W_V_AND_GATES |
@@ -184,3 +184,28 @@ G以 `5e4210642006ab784aedbbafcfa79def58d1ddf3` 交付七文件，控制器明�
 | G | `ctx_889d5b3f5bf9` | `/home/my/orca/workspaces/my-ad/carla-parent-admission` |
 
 当前没有合入G/V，也没有宣称W或H完成；GPU/CARLA与完整引擎构建状态不变。
+
+## W最终交付与V复验
+
+W以 `ac02d5b10a2026e81a59102a92be8a36b8f53fe9` 交付九文件，一份提取的
+queue/completion同时供旧facade和新 `Service/Permit` 使用，runner显式快照
+两份新增canonical依赖，不从工作树外漏用头文件。worker回报90项有界
+unittest方法通过、无skip；旧CLI仍17场景、23次fake backend、5次fallback。
+最终W头19206字节和owner头19128字节hash与上节最新回报一致，owner未改动。
+本轮尚未合入W，实际无异常线程启动失败仍可能终止的限制保留，不以注入
+启动失败通过冒充该平台恢复能力。
+
+V独立审查 `ctx_16fb35561dcc` 回执 `msg_0ebccd5b80c0` 未发现具体正确性
+问题；10项定向依赖测试、8个场景及依赖/ELF检查通过、无skip，验证前后
+W/owner字节稳定匹配最终hash。当时W仍是可变输入，因此这不是W完整审查，
+也不代替最终提交后的整套V复验。
+
+协调者收到W提交后，已启动：
+
+| 项目 | Dispatch | 验收范围 |
+| --- | --- | --- |
+| W独立审查 | `ctx_476e4c094cd9` | 完整队列、Token交接、完成/取消/abandon、join及旧runner快照行为 |
+| V最终依赖复验 | `ctx_965784a09751` | 对已提交W `ac02d5b` 全部14项重跑，记录实际hash和结果 |
+
+G审查仍在进行，G/W/V均未合入主工作区。H仍等待审查与依赖结果，不绕过
+此前记录的Token/wrapper接合冲突，不删除原始提案的启用编译阻断。
