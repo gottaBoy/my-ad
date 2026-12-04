@@ -1,6 +1,6 @@
 # CARLA Bridge：下一轮多 Agent 实现清单
 
-日期：2026-12-04，America/Los_Angeles。起点为 `091b90d`：ARM64 基线已生成，
+日期：2026-12-04，America/New_York。起点为 `091b90d`：ARM64 基线已生成，
 原生 owner/admission 组件已验证，六文件 UE 提案未应用、未编译；
 最近一次完整兼容测试为349项通过。真实跨线程 bridge 仍未实现。
 
