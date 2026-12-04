@@ -156,7 +156,7 @@ build permits unused fake parameters with `-Wno-unused-parameter`. Compile
 wall/CPU/file bounds are 45s/35s/64MiB; run bounds are 10s/5s/4MiB; at most
 2 affinity CPUs, AS 1GiB, core 0, retaining tighter inherited limits.
 
-Final verification actually executed:
+Original delivery verification at `5e42106` (history):
 
 ```text
 python3 -B -m unittest -v tests.test_carla_parent_admission_native tests.test_carla_parent_admission_patch tests.test_carla_owner_adapter_native
@@ -186,11 +186,11 @@ Development found and corrected a duplicate constructor anchor, a comment lexer 
 mistook URL text inside a string for a comment, and an address-reuse fixture
 assertion that incorrectly assumed lifetime deletion count was always zero.
 A one-line-context formatting experiment failed applicability and was
-discarded; the final artifact uses standard unified context with source bytes
-preserved. A plain diff whitespace check of a newly added patch artifact
-reports its literal ORIGINAL context tabs/blank lines; code/doc checks exclude
-that artifact and the artifact check explicitly disables only those two
-whitespace diagnostics. No such diagnostic is called an engine failure.
+discarded. The `5e42106` artifact retained literal ORIGINAL context tabs/blank
+lines, so its default whitespace check failed and the two historical
+exception commands above were used. Those exceptions are not current
+acceptance checks, and the offending representation is not required.
+The default-policy correction below preserves every applied source byte.
 
 ## Source Identity And Read Bounds
 
@@ -221,6 +221,170 @@ before/after reads and one full set charged per ORIGINAL `git apply --check`.
 This is a content-read budget, not a claim about the number of OS read syscalls;
 metadata and temporary-copy reads are separate. Only three unique ORIGINAL
 files were involved, below the 24-file cap.
+
+## Representation Cleanup
+
+Cleanup date: 2026-12-05, Asia/Tokyo. The coordinator reported independent
+review `ctx_889d5b3f5bf9` / `msg_9f32f6d5453e` found no concrete correctness
+blocker within the single-slot / selected-compute PARTIAL scope. Cleanup
+dispatch `ctx_a097090826f8` changes only this document and the patch artifact.
+The five semantic G files remain exactly at
+`5e4210642006ab784aedbbafcfa79def58d1ddf3`; no W or owner file was changed.
+
+Before rewriting, a fixed-input temporary verifier pinned all seven G files
+and six supporting files to their complete bytes at `5e42106`, read the three
+ORIGINAL inputs with the existing no-follow helper, checked the old patch
+read-only against ORIGINAL, and independently applied it to a selected
+temporary copy. The old artifact is 21361 bytes, SHA256
+`c2e451428f341a56a09777c56479f719cc3ea32121f40e6bdbf3f359dcac610f`.
+
+`DynamicRHI.h` and `DynamicRHI.cpp` now use clean unchanged context anchors,
+bare empty context records and identical delete/add pairs for tab-indented
+context. No source tabs or actual patched bytes changed. The original
+PipelineStateCache constructor edit lies between unchanged lines containing
+trailing whitespace, with only tab-indented lines inside that interval.
+Converting all those lines to pairs leaves no clean trailing context anchor
+for default Git application; crossing the interval includes the trailing
+whitespace in the artifact. The initial textual generator rejected that
+interval before changing the repository.
+
+The coordinator then explicitly authorized investigating a compact Git binary
+**delta** for only `PipelineStateCache.cpp`, conditional on unchanged checks,
+default apply flags, complete byte equality and no literal source payload.
+In a temporary Git repository only, a binary attribute classified that one
+input and default `git diff --binary --full-index` emitted two compact delta
+records. No attributes, whitespace policy or configuration changed in this
+repository or ORIGINAL. No reconstructed engine source or literal/full-source
+binary payload is committed.
+
+The binary section is 2230 bytes including its headers and final artifact
+comment; the complete rewritten patch is 9388 bytes, SHA256
+`9948d02b6cb9a077604807145bc2f1e761758d2de0f718b6b55010530cd09c96`.
+Its full-index line is:
+
+```text
+index 229afea1812a47370ed5b97615f7f9690b175493..9a949bd537bf74b084cfd59ad91d69beb92b990c 100644
+```
+
+| Inspected Git record | Delta bytes | Compressed bytes | Base -> result bytes | Copy / insert bytes |
+| --- | ---: | ---: | --- | --- |
+| Forward `delta 3384` | 3384 | 983 | 149906 -> 153450 | 150506 / 2944 |
+| Reverse `delta 419` | 419 | 400 | 153450 -> 149906 | 149874 / 32 |
+
+The verifier decoded the Git base85/zlib records, parsed their size headers
+and copy/insert instructions, checked every copy bound and result length,
+and found no `literal` record. Repeated source copies explain the forward
+copy count exceeding the base size; the payload contains only 2944 forward
+insert bytes, not the complete 150 KiB source.
+
+The index preimage identifies the exact pinned current working-file bytes,
+not a substituted pristine tree or an assumption that the engine tree is
+clean. This path's HEAD blob was also observed as
+`229afea1812a47370ed5b97615f7f9690b175493`; other engine modifications are
+neither overwritten nor certified. Default `git apply --check` reads the
+current selected file and validates the delta against that preimage without
+`--index`, `--binary`, `--unidiff-zero` or whitespace options.
+
+Readable PSC semantic review remains available in the reviewed text proposal:
+
+```text
+git show 5e4210642006ab784aedbbafcfa79def58d1ddf3:scripts/carla/patches/ue-rhi-parent-admission-default-off.patch
+```
+
+The unchanged checker's `propose()` also retains the readable selected
+insertions. The new artifact still names all three actual targets explicitly;
+the unchanged checker applies it to selected copies and compares the same
+enabled hook shape and disabled original tokens. No checker relaxation,
+hidden source reformat or new enabling procedure was introduced.
+
+Both patches were independently applied to separate temporary copies of the
+same pinned three-file inputs. All three resulting full byte strings,
+lengths and SHA256 hashes match, in addition to enabled/disabled token
+equivalence and disabled equivalence to ORIGINAL:
+
+| Applied source, relative to RHI | Old bytes | New bytes | Identical old/new SHA256 |
+| --- | ---: | ---: | --- |
+| `Public/DynamicRHI.h` | 69443 | 69443 | `7900e6cb299b09885c3e712396fb4c9f2ae2d92f542cb4c0f0be5e7a6bceab52` |
+| `Private/DynamicRHI.cpp` | 36481 | 36481 | `2fa2436c2d3cdf5aff6a98813ca00b1a7d7c71102e136de3d89bd8f5b6a1e609` |
+| `Private/PipelineStateCache.cpp` | 153450 | 153450 | `dac17977dbc1c2f8ab9b73e88cde21c7e0a8de9db729d3379119ff7b54a5d147` |
+
+The five semantic G files were pinned and remain unchanged:
+
+| File | Bytes | SHA256 |
+| --- | ---: | --- |
+| `scripts/carla/carla_parent_admission.h` | 15761 | `6cb15d6aaa0066abf51d787f547de0c1119f558fcbcccba8ff0b6f647b1f40a5` |
+| `scripts/carla/check_parent_admission_patch.py` | 22373 | `e52035ff26875ad1ee4706e3816231605868e2f7d4ab702e8c302ffa4c3a6c47` |
+| `tests/carla_parent_admission_fixture.cpp` | 18036 | `48e9a75339cf30ee014a7e1dbadd0c00beeefc69d7f8351919b608f6b8b6b7e0` |
+| `tests/test_carla_parent_admission_native.py` | 4685 | `ad785bab8d168fa08ac340b89f39bea821781848b01d4be199bfe67c5a7b490f` |
+| `tests/test_carla_parent_admission_patch.py` | 16547 | `aa9090c30f8c2741792e1972b9602ee2f1c4fc23ba16754572a02435c5b7778b` |
+
+The six pinned supporting files likewise match their base-commit full bytes:
+
+| File | Bytes | SHA256 |
+| --- | ---: | --- |
+| `scripts/carla/carla_owner_admission.h` | 19128 | `f4be7561c08f8a911852e7900f2bcb8f5cee8e24a70eb9f1c13cfa7b644bad72` |
+| `scripts/carla/check_owner_adapter_patch.py` | 18973 | `a50fe5460308b244705a700177913f0170d334b8c9f72d1eecd3f7e888d9977e` |
+| `scripts/carla/patches/ue-vulkan-owner-admission-default-off.patch` | 15169 | `40645feaac3c8d57ec8a1cdf064eb72b9976101c1d4f14faf8f37b73382c9d7f` |
+| `tests/test_carla_bridge_cpu_native.py` | 11625 | `367715e919945c578c17683606e6fe0e9be51aea2df50ba4f61e4965e04d7aa1` |
+| `tests/test_carla_owner_adapter_native.py` | 7996 | `adc14a67a563ffbf1811bd04643673804715943c76fc220674290f48f6bfa3af` |
+| `tests/carla_owner_adapter_fixture.cpp` | 28090 | `6e989569570f3048f7c31cd601639650f4a8cf0fe309e5fc6e7f5093e95dde87` |
+
+Cleanup commands actually executed:
+
+```text
+python3 -I -B -S /tmp/carla-parent-format-ctxa097.py prepare
+python3 -I -B -S /tmp/carla-parent-format-ctxa097.py rewrite
+python3 -I -B -S /tmp/carla-parent-format-ctxa097.py compare
+  PATCH_REPRESENTATION_BYTES_IDENTICAL
+  Read-only ORIGINAL old/new apply checks, separate selected-copy applies,
+  all three complete byte comparisons and both branch comparisons PASS.
+python3 -I -B -S scripts/carla/check_parent_admission_patch.py
+  PARENT_ADMISSION_PATCH_CHECK_PASS; PARTIAL / UNBUILT / runtime flags false
+python3 -B -m unittest -v tests.test_carla_parent_admission_native tests.test_carla_parent_admission_patch
+  11 methods PASS, 0 failures, 0 skips, 4.902s
+python3 -I -B -S /tmp/carla-parent-format-ctxa097.py final
+  SOURCE_AND_SEMANTIC_IDENTITIES_UNCHANGED; four verifier source-set passes
+git diff --check
+git diff --check b27147c
+git diff --cached --check
+git diff --cached --check b27147c
+git show --check HEAD
+git diff --check b27147c HEAD
+  Default-policy checks PASS, exit 0; HEAD here is the cleanup commit.
+```
+
+The focused run keeps the existing 2-CPU affinity, 1 GiB AS, core 0,
+C++17/no-exceptions/no-RTTI/NDEBUG and wall/CPU/file bounds unchanged.
+It includes the canonical parent scenarios, hook mutations, actual
+enabled-guard compile rejection and fake selected-compute compilation.
+The 15 owner methods and wider compatibility suite were not rerun for this
+representation-only cleanup.
+
+Premature failures are retained as history: an initial pin list included a
+nonexistent `tests/__init__.py`, rejected before any ORIGINAL read; two textual
+generation attempts rejected the constructor interval before a repository
+edit. The first delta candidate trimmed a required binary-record terminator;
+Git reported a corrupt record and left PSC unchanged in the selected copy,
+so the full-byte comparison rejected it before any repository edit. Keeping
+the terminator and a final artifact comment corrected that candidate; only
+the subsequent fully compared representation was written here.
+
+The final ORIGINAL recheck uses the same no-follow helper and verifies full
+bytes and fd/path identity metadata against the initial three-file snapshot,
+plus unchanged HEAD. This cleanup's conservative budget is 13 full selected
+set passes / 39 full-file-equivalent reads / 3274739 bytes: four passes in
+the temporary comparison verifier, three in the standalone checker, six in
+the focused test class and its CLI check. Only the same three ORIGINAL files
+were read, totaling 251903 unique bytes; metadata and temporary-copy reads
+are separate. No new tree scan, prepared/ORIGINAL write, build003 change,
+engine compile/preprocess, runtime execution or whole-producer claim occurred.
+
+All current whitespace checks use repository defaults, with no path
+exclusions, flags or policy changes. Historical `5e42106` retains its original
+failure; the cleanup commit and combined G change from `b27147c` use the
+corrected artifact. Default-off, unconditional enabled `#error`, PARTIAL
+scope, inner cleanup/actual join obligations and all remaining gates below
+are unchanged.
 
 ## Remaining Gates
 
