@@ -806,3 +806,31 @@ active=false。原始输入、祖先身份、封存摘要和回执持久化均�
 日志/源码评估和最小修复，新的 UBT 尝试尚未派发。
 日志中的缺失 setup/unsetup 是 AutoSDK hook 查找，不能据此认定现有
 ARM64 工具链缺失，更不能为此下载或安装依赖。
+
+独立 reviewer 随后确认同一日志/源码链，最小修复无需引擎 patch、
+SDK 安装或权限变化。环境修复 `9238b6b` 与精确 pin `7905b0d` 已分别以
+`554e037`、`707ebc5` 合入；本地 alignment parent 不合入。
+两个固定环境仅各删一项空变量，构建 runner、profile、命令、限额和监控未改。
+
+协调者实际运行构建/诊断两组测试：148 项、4.405 秒，全部通过、无 skip
+（81 + 67）；准备脚本未修改，本次没有重复其大目录校验或临时测试。
+测试通过真实小型 Python 子进程和 `env -i` 边界确认宿主 sentinel 不继承，
+并拒绝重新引入空/非空变量。四个 CLI/profile 默认计划均通过，
+诊断识别精确 helper revision `9238b6b`。旧 hash 对即使匹配历史文件，
+仍因环境不一致被新诊断拒绝，未绕过防护或改写旧环境回执。
+
+| 当前变化文件 | SHA256 |
+| --- | --- |
+| `isolated_build_task.py` | `46e54880e3dc939f8fa626b58a83c10b6dbfa94c424883c9e07dbd771b6f4251` |
+| `dotnet_startup_diagnostic_task.py` | `6c4046e0e9d9fe0cd69a71575090149bd628506dd34c12b17c1135458ba73da3` |
+| `run_dotnet_startup_diagnostic.py` | `c56c8803ea4eb406843fc205323cf2050a222d7e8dc9c84e72f8cab77966091a` |
+
+原 reviewer 正在定向复核实际修复及 pin/环境一致性。第三次 UBT 任务尚未
+派发，通过后仍先做规定的输入验证；若前次运行导致副本缓存变化，会保留
+验证失败，不自动修复副本、重签清单或另复制大目录。
+
+原 reviewer 已完成五项定向测试，确认省略/不继承、两个环境同步、
+旧 hash 与新环境混配拒绝、精确 pin 均符合要求，未发现阻断项。
+已派发第三次实际任务 `ctx_edabe4d3c9e5`，只使用已审查 SDK 环境修复，
+stdout 新建 `artifacts/carla-isolated-baseline-20261203/build-execute-003.json`。
+先按原规定做输入验证，不提前声明 SDK 注册或编译已通过。
