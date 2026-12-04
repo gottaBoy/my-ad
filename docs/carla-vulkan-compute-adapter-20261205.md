@@ -242,3 +242,68 @@ unproved. Effective includes/macros, independent engine input/action/output
 identity and a separately authorized full build remain gates. CPU PASS does
 not enable the bridge or close GPU A/B/A and CARLA RPC/tick/sensor/exit
 acceptance.
+
+## Dependent Verification Against Committed W
+
+Follow-up dispatch `ctx_965784a09751`, task `task_9723df7feff7`, reran V
+commit `09a2353a4e5523a21449632b05fa6d7d39e326be` against committed W
+`ac02d5b10a2026e81a59102a92be8a36b8f53fe9`. The earlier mutable-input
+execution dates, identities and results above remain historical records.
+Only this report is changed by the follow-up; adapter and test source bytes
+are unchanged. W was neither copied nor merged/cherry-picked into V.
+
+Before and after the run, W HEAD was the exact commit above and its worktree
+was clean. The working headers had the following identical sizes and SHA256
+values on both checks. Reads of the corresponding committed Git blobs
+(`git show` through `sha256sum`, with `git cat-file -s`) independently matched:
+
+| Header | Bytes | SHA256 |
+| --- | ---: | --- |
+| W `carla_compute_worker.h` | 19206 | `827dac549912173a75e100d88393bbe8eaa6834bd81d64a80b61d316ec0a065b` |
+| W and V `carla_owner_admission.h` | 19128 | `f4be7561c08f8a911852e7900f2bcb8f5cee8e24a70eb9f1c13cfa7b644bad72` |
+
+Exact command, executed once for this follow-up:
+
+```text
+CARLA_COMPUTE_WORKER_INCLUDE=/home/my/orca/workspaces/my-ad/carla-compute-worker/scripts/carla python3 -B -m unittest -v tests.test_carla_vulkan_compute_adapter
+  Ran 14 tests in 2.969s
+  OK
+  skipped: 0
+```
+
+This complete run built the ordinary and forced-failure host fixtures. All
+nine fixed scenario methods and all five additional methods passed, including
+the expected forced failure and CLI refusals, actual W submit/fallback/cancel/
+poison paths, exact Vulkan results and handle cleanup ledger, and readelf/nm
+dependency checks. The fixture uses the canonical W header directly, with
+header stability checked across both compilations. No replacement service,
+queue, source edit or failure correction was needed.
+
+The same fixed eleven local Vulkan declarations (1,088,432 bytes) matched all
+identities in the table above, and both compiler dependency files confirmed
+the same closure with no additional engine header. A separate post-run call
+to `verify_vulkan_headers()` returned
+`LOCAL_VULKAN_HEADERS_VERIFIED 11 1088432`. The existing native subprocess
+bounds and flags were unchanged: at most two affinity CPUs, 1 GiB AS, core 0,
+C++17/NDEBUG/no exceptions/no RTTI, compile 45s wall / 35s CPU / 64MiB file,
+run 10s wall / 5s CPU / 4MiB file, preserving tighter inherited limits.
+Sanitizer remains NOT_RUN. The 396-method compatibility suite was not repeated.
+
+The coordinator reported independent V review
+`ctx_16fb35561dcc` / `msg_0ebccd5b80c0` found no concrete correctness issue.
+That reviewer ran ten selected methods with zero skips against the same
+19,206-byte W header identity before this dependent rerun and required
+validation against its final committed dependency. The complete 14-method
+run above supplies that bounded CPU dependency evidence. W independent
+review is still pending in this record; no W review result is inferred.
+
+UE wrapper/context/construction/shutdown reconciliation remains
+DEFERRED/NOT_RUN. A still commits Token before wrapper entry, while W needs
+the caller-retained Permit before capture and owns backend commit/return;
+future integration must propagate that Permit and implement a true service
+thread identity bypass plus construction/shutdown. Safe by-value submit
+decline continues to use `fallback_with` with retained original inputs.
+The default-off unconditional enabled compile stop is unchanged, and all
+engine/profile/runtime/GPU/product acceptance flags remain false. There was
+no engine build, loader/driver/device/GPU call, container/network/system
+change, original/prepared write, main merge or push.
