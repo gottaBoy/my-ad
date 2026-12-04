@@ -1,0 +1,319 @@
+diff --git a/Engine/Source/Runtime/VulkanRHI/Private/VulkanDevice.cpp b/Engine/Source/Runtime/VulkanRHI/Private/VulkanDevice.cpp
+index 3f669df..73db33f 100644
+--- a/Engine/Source/Runtime/VulkanRHI/Private/VulkanDevice.cpp
++++ b/Engine/Source/Runtime/VulkanRHI/Private/VulkanDevice.cpp
+@@ -209,7 +209,11 @@ void FVulkanPhysicalDeviceFeatures::Query(VkPhysicalDevice PhysicalDevice, uint3
+ 
+ 
+ FVulkanDevice::FVulkanDevice(FVulkanDynamicRHI* InRHI, VkPhysicalDevice InGpu)
+-	: Device(VK_NULL_HANDLE)
++	:
++#if CARLA_VULKAN_OWNER_ADAPTER
++	CarlaOwnerGate(InRHI->GetCarlaOwnerGate()),
++#endif
++	Device(VK_NULL_HANDLE)
+ 	, MemoryManager(this)
+ 	, DeferredDeletionQueue(this)
+ 	, DefaultSampler(nullptr)
+@@ -1292,6 +1296,21 @@ void FVulkanDevice::PrepareForDestroy()
+ 
+ void FVulkanDevice::Destroy()
+ {
++#if CARLA_VULKAN_OWNER_ADAPTER
++	// Also reached by ~FVulkanDevice without PrepareForDestroy.
++	auto CarlaRetirement = CarlaOwnerGate.retire();
++	if (CarlaRetirement.kind() == carla_owner::RetirementKind::AlreadyClosed)
++	{
++		if (!CarlaOwnerGate.snapshot().destruction_finished) { std::abort(); }
++		return;
++	}
++	if (!CarlaRetirement.may_teardown()) { std::abort(); }
++	if (!CarlaRetirement.begin_owner_destruction())
++	{
++		CarlaRetirement.finish();
++		return;
++	}
++#endif
+ #if VULKAN_SUPPORTS_VALIDATION_CACHE
+ 	if (ValidationCache != VK_NULL_HANDLE)
+ 	{
+@@ -1400,6 +1419,10 @@ void FVulkanDevice::Destroy()
+ 
+ 	VulkanRHI::vkDestroyDevice(Device, VULKAN_CPU_ALLOCATOR);
+ 	Device = VK_NULL_HANDLE;
++#if CARLA_VULKAN_OWNER_ADAPTER
++	CarlaRetirement.end_owner_destruction();
++	CarlaRetirement.finish();
++#endif
+ }
+ 
+ void FVulkanDevice::WaitUntilIdle()
+diff --git a/Engine/Source/Runtime/VulkanRHI/Private/VulkanDevice.h b/Engine/Source/Runtime/VulkanRHI/Private/VulkanDevice.h
+index a5c3901..e26fb7c 100644
+--- a/Engine/Source/Runtime/VulkanRHI/Private/VulkanDevice.h
++++ b/Engine/Source/Runtime/VulkanRHI/Private/VulkanDevice.h
+@@ -10,6 +10,10 @@
+ #include "VulkanResources.h"
+ #include "GPUProfiler.h"
+ 
++#if CARLA_VULKAN_OWNER_ADAPTER
++#include "carla_owner_admission.h"
++#endif
++
+ class FVulkanSamplerState;
+ class FVulkanDynamicRHI;
+ class FVulkanDescriptorSetCache;
+@@ -263,6 +267,10 @@ public:
+ 	void PrepareForDestroy();
+ 	void Destroy();
+ 
++#if CARLA_VULKAN_OWNER_ADAPTER
++	const carla_owner::Gate& GetCarlaOwnerGate() const { return CarlaOwnerGate; }
++#endif
++
+ 	void WaitUntilIdle();
+ 
+ 	inline EGpuVendorId GetVendorId() const
+@@ -546,6 +554,10 @@ private:
+ 	void SubmitCommands(FVulkanCommandListContext* Context);
+ 
+ 
++#if CARLA_VULKAN_OWNER_ADAPTER
++	// Independent shared-state copy; Destroy never follows raw RHI to find it.
++	const carla_owner::Gate CarlaOwnerGate;
++#endif
+ 	VkDevice Device;
+ 
+ 	VulkanRHI::FDeviceMemoryManager DeviceMemoryManager;
+diff --git a/Engine/Source/Runtime/VulkanRHI/Private/VulkanPipeline.cpp b/Engine/Source/Runtime/VulkanRHI/Private/VulkanPipeline.cpp
+index 7360450..045277b 100644
+--- a/Engine/Source/Runtime/VulkanRHI/Private/VulkanPipeline.cpp
++++ b/Engine/Source/Runtime/VulkanRHI/Private/VulkanPipeline.cpp
+@@ -1189,6 +1189,10 @@ FVulkanPipelineStateCacheManager::FVulkanPipelineStateCacheManager(FVulkanDevice
+ 
+ FVulkanPipelineStateCacheManager::~FVulkanPipelineStateCacheManager()
+ {
++#if CARLA_VULKAN_OWNER_ADAPTER
++	// Assert the existing reservation; never start another close from this layer.
++	if (!Device->GetCarlaOwnerGate().owns_drained_retirement()) { std::abort(); }
++#endif
+ 	if (OnShaderPipelineCacheOpenedDelegate.IsValid())
+ 	{
+ 		FShaderPipelineCache::GetCacheOpenedDelegate().Remove(OnShaderPipelineCacheOpenedDelegate);
+@@ -3140,10 +3144,18 @@ FGraphicsPipelineStateRHIRef FVulkanDynamicRHI::RHICreateGraphicsPipelineState(c
+ 	return Device->PipelineStateCache->RHICreateGraphicsPipelineState(PSOInitializer);
+ }
+ 
++#if CARLA_VULKAN_OWNER_ADAPTER
++FVulkanComputePipeline* FVulkanPipelineStateCacheManager::RHICreateComputePipelineState(FRHIComputeShader* ComputeShaderRHI, carla_owner::Token& CarlaToken)
++#else
+ FVulkanComputePipeline* FVulkanPipelineStateCacheManager::RHICreateComputePipelineState(FRHIComputeShader* ComputeShaderRHI)
++#endif
+ {
+ 	FVulkanComputeShader* ComputeShader = ResourceCast(ComputeShaderRHI);
++#if CARLA_VULKAN_OWNER_ADAPTER
++	return Device->GetPipelineStateCache()->GetOrCreateComputePipeline(ComputeShader, CarlaToken);
++#else
+ 	return Device->GetPipelineStateCache()->GetOrCreateComputePipeline(ComputeShader);
++#endif
+ }
+ 
+ FComputePipelineStateRHIRef FVulkanDynamicRHI::RHICreateComputePipelineState(FRHIComputeShader* ComputeShader)
+@@ -3154,10 +3166,24 @@ FComputePipelineStateRHIRef FVulkanDynamicRHI::RHICreateComputePipelineState(FRH
+ 	QUICK_SCOPE_CYCLE_COUNTER(STAT_Vulkan_RHICreateComputePipelineState);
+ 	LLM_SCOPE_VULKAN(ELLMTagVulkan::VulkanShaders);
+ 
++#if CARLA_VULKAN_OWNER_ADAPTER
++	auto CarlaToken = CarlaOwnerGate.enter(CarlaOwnerGate.key(), CarlaComputeProducer);
++	// No invented RHI ref, VkResult, or unprotected fallback on refusal.
++	if (!CarlaToken || !CarlaToken.first_access()) { std::abort(); }
++	FComputePipelineStateRHIRef CarlaPipeline =
++		Device->PipelineStateCache->RHICreateComputePipelineState(ComputeShader, CarlaToken);
++	CarlaToken.finish();
++	return CarlaPipeline; // Token dies after return construction and local owners.
++#else
+ 	return Device->PipelineStateCache->RHICreateComputePipelineState(ComputeShader);
++#endif
+ }
+ 
++#if CARLA_VULKAN_OWNER_ADAPTER
++FVulkanComputePipeline* FVulkanPipelineStateCacheManager::GetOrCreateComputePipeline(FVulkanComputeShader* ComputeShader, carla_owner::Token& CarlaToken)
++#else
+ FVulkanComputePipeline* FVulkanPipelineStateCacheManager::GetOrCreateComputePipeline(FVulkanComputeShader* ComputeShader)
++#endif
+ {
+ 	check(ComputeShader);
+ 	const uint64 Key = ComputeShader->GetShaderKey();
+@@ -3169,7 +3195,11 @@ FVulkanComputePipeline* FVulkanPipelineStateCacheManager::GetOrCreateComputePipe
+ 			return *ComputePipelinePtr;
+ 		}
+ 
++#if CARLA_VULKAN_OWNER_ADAPTER
++		FVulkanComputePipeline* SerializedPipeline = CreateComputePipelineFromShader(ComputeShader, CarlaToken);
++#else
+ 		FVulkanComputePipeline* SerializedPipeline = CreateComputePipelineFromShader(ComputeShader);
++#endif
+ 		ComputePipelineEntries.FindOrAdd(Key) = SerializedPipeline;
+ 		return SerializedPipeline;
+ 	}
+@@ -3186,7 +3216,11 @@ FVulkanComputePipeline* FVulkanPipelineStateCacheManager::GetOrCreateComputePipe
+ 	// create pipeline of entry + store entry
+ 	double BeginTime = FPlatformTime::Seconds();
+ 
++#if CARLA_VULKAN_OWNER_ADAPTER
++	FVulkanComputePipeline* ComputePipeline = CreateComputePipelineFromShader(ComputeShader, CarlaToken);
++#else
+ 	FVulkanComputePipeline* ComputePipeline = CreateComputePipelineFromShader(ComputeShader);
++#endif
+ 
+ 	double EndTime = FPlatformTime::Seconds();
+ 	double Delta = EndTime - BeginTime;
+@@ -3206,7 +3240,11 @@ FVulkanComputePipeline* FVulkanPipelineStateCacheManager::GetOrCreateComputePipe
+ 	return ComputePipeline;
+ }
+ 
++#if CARLA_VULKAN_OWNER_ADAPTER
++FVulkanComputePipeline* FVulkanPipelineStateCacheManager::CreateComputePipelineFromShader(FVulkanComputeShader* Shader, carla_owner::Token& CarlaToken)
++#else
+ FVulkanComputePipeline* FVulkanPipelineStateCacheManager::CreateComputePipelineFromShader(FVulkanComputeShader* Shader)
++#endif
+ {
+ 	FVulkanComputePipeline* Pipeline = new FVulkanComputePipeline(Device, Shader);
+ 
+@@ -3325,9 +3363,16 @@ FVulkanComputePipeline* FVulkanPipelineStateCacheManager::CreateComputePipelineF
+ 			UE_LOG(LogVulkanRHI, Warning, TEXT("CARLA compute PSO capture saved=%d path=%s entry=%s shader=%s"),
+ 				bSaved, *Prefix, ANSI_TO_TCHAR(EntryPoint), *CSHeader.DebugName);
+ 		}
++#endif
++#if CARLA_VULKAN_OWNER_ADAPTER
++		if (!CarlaToken.commit_backend()) { std::abort(); }
+ #endif
+ 		Result = CarlaPipelineHistory::CreateComputePipeline(
+ 			Device->GetInstanceHandle(), PipelineCacheShared.Get(), PipelineInfo, &Pipeline->Pipeline);
++#if CARLA_VULKAN_OWNER_ADAPTER
++		CarlaToken.backend_returned();
++		if (Result == VK_ERROR_DEVICE_LOST) { CarlaToken.poison(); }
++#endif
+ 		CarlaPipelineHistory::Record(PipelineCacheShared.Get(), PipelineInfo, true, HistoryCall, Result);
+ #if !UE_BUILD_SHIPPING
+ 		if (FParse::Value(FCommandLine::Get(), TEXT("CarlaVulkanShaderDiagnostics="), DiagnosticDir))
+diff --git a/Engine/Source/Runtime/VulkanRHI/Private/VulkanPipeline.h b/Engine/Source/Runtime/VulkanRHI/Private/VulkanPipeline.h
+index 2a04313..9d8cdb0 100644
+--- a/Engine/Source/Runtime/VulkanRHI/Private/VulkanPipeline.h
++++ b/Engine/Source/Runtime/VulkanRHI/Private/VulkanPipeline.h
+@@ -11,6 +11,9 @@
+ #include "VulkanDescriptorSets.h"
+ #include "ShaderPipelineCache.h"
+ 
++#if CARLA_VULKAN_OWNER_ADAPTER
++#include "carla_owner_admission.h"
++#endif
+ 
+ #define VULKAN_PSO_CACHE_DEBUG 0
+ #define VULKAN_USE_SHADERKEYS 1
+@@ -500,7 +503,11 @@ public:
+ 
+ 	void RebuildCache();
+ 
++#if CARLA_VULKAN_OWNER_ADAPTER
++	FVulkanComputePipeline* GetOrCreateComputePipeline(FVulkanComputeShader* ComputeShader, carla_owner::Token& CarlaToken);
++#else
+ 	FVulkanComputePipeline* GetOrCreateComputePipeline(FVulkanComputeShader* ComputeShader);
++#endif
+ 	void NotifyDeletedComputePipeline(FVulkanComputePipeline* Pipeline);
+ 
+ private:
+@@ -516,14 +523,22 @@ private:
+ 	void DestroyCache();
+ 
+ 	FGraphicsPipelineStateRHIRef RHICreateGraphicsPipelineState(const FGraphicsPipelineStateInitializer& Initializer);
++#if CARLA_VULKAN_OWNER_ADAPTER
++	FVulkanComputePipeline* RHICreateComputePipelineState(FRHIComputeShader* ComputeShaderRHI, carla_owner::Token& CarlaToken);
++#else
+ 	FVulkanComputePipeline* RHICreateComputePipelineState(FRHIComputeShader* ComputeShaderRHI);
++#endif
+ 	void NotifyDeletedGraphicsPSO(FRHIGraphicsPipelineState* PSO);
+ 	bool CreateGfxPipelineFromEntry(FVulkanRHIGraphicsPipelineState* PSO, FVulkanShader* Shaders[ShaderStage::NumGraphicsStages], FGraphicsPipelineStateInitializer::EPSOPrecacheCompileType PSOCompileType);
+ 
+ 	VkResult CreateVKPipeline(FVulkanRHIGraphicsPipelineState* PSO, FVulkanShader* Shaders[ShaderStage::NumGraphicsStages], const VkGraphicsPipelineCreateInfo& PipelineInfo, FGraphicsPipelineStateInitializer::EPSOPrecacheCompileType PSOCompileType);
+ 
+ 	FVulkanLayout* FindOrAddLayout(const FVulkanDescriptorSetsLayoutInfo& DescriptorSetLayoutInfo, bool bGfxLayout, bool bUsesBindless);
++#if CARLA_VULKAN_OWNER_ADAPTER
++	FVulkanComputePipeline* CreateComputePipelineFromShader(FVulkanComputeShader* Shader, carla_owner::Token& CarlaToken);
++#else
+ 	FVulkanComputePipeline* CreateComputePipelineFromShader(FVulkanComputeShader* Shader);
++#endif
+ 
+ 	/** LRU Related functions */
+ 	void TickLRU();
+diff --git a/Engine/Source/Runtime/VulkanRHI/Private/VulkanRHI.cpp b/Engine/Source/Runtime/VulkanRHI/Private/VulkanRHI.cpp
+index 7b33604..cf8271e 100644
+--- a/Engine/Source/Runtime/VulkanRHI/Private/VulkanRHI.cpp
++++ b/Engine/Source/Runtime/VulkanRHI/Private/VulkanRHI.cpp
+@@ -602,6 +602,12 @@ void FVulkanDynamicRHI::PostInit()
+ 
+ void FVulkanDynamicRHI::Shutdown()
+ {
++#if CARLA_VULKAN_OWNER_ADAPTER
++	// Reserve the entire teardown before SavePipelineCache or any raw Device use.
++	auto CarlaRetirement = CarlaOwnerGate.retire();
++	// Direct Destroy winning first leaves RHI cleanup policy unproven. Fail closed.
++	if (CarlaRetirement.kind() != carla_owner::RetirementKind::Leader) { std::abort(); }
++#endif
+ 	if (FParse::Param(FCommandLine::Get(), TEXT("savevulkanpsocacheonexit")))
+ 	{
+ 		SavePipelineCache();
+@@ -675,6 +681,9 @@ void FVulkanDynamicRHI::Shutdown()
+ #if VULKAN_ENABLE_DUMP_LAYER
+ 	VulkanRHI::FlushDebugWrapperLog();
+ #endif
++#if CARLA_VULKAN_OWNER_ADAPTER
++	CarlaRetirement.finish();
++#endif
+ }
+ 
+ void FVulkanDynamicRHI::CreateInstance()
+diff --git a/Engine/Source/Runtime/VulkanRHI/Public/VulkanDynamicRHI.h b/Engine/Source/Runtime/VulkanRHI/Public/VulkanDynamicRHI.h
+index 3f980fb..a2e7427 100644
+--- a/Engine/Source/Runtime/VulkanRHI/Public/VulkanDynamicRHI.h
++++ b/Engine/Source/Runtime/VulkanRHI/Public/VulkanDynamicRHI.h
+@@ -9,6 +9,15 @@
+ #include "IVulkanDynamicRHI.h"
+ #include "VulkanConfiguration.h"
+ 
++#ifndef CARLA_VULKAN_OWNER_ADAPTER
++#define CARLA_VULKAN_OWNER_ADAPTER 0
++#endif
++#if CARLA_VULKAN_OWNER_ADAPTER
++// UNAPPLIED proposal: remove this error only after a separate prerequisite review.
++#error CARLA owner adapter cannot be enabled: producer/RHI lifetime, callbacks, failure policy and build profile are unproven
++#include "carla_owner_admission.h"
++#endif
++
+ class FVulkanFramebuffer;
+ class FVulkanDevice;
+ class FVulkanQueue;
+@@ -295,6 +304,11 @@ public:
+ public:
+ 	static void SavePipelineCache();
+ 
++#if CARLA_VULKAN_OWNER_ADAPTER
++	// The Device copies this stable state during construction, before retirement.
++	const carla_owner::Gate& GetCarlaOwnerGate() const { return CarlaOwnerGate; }
++#endif
++
+ private:
+ 	void PooledUniformBuffersBeginFrame();
+ 	void ReleasePooledUniformBuffers();
+@@ -305,6 +319,11 @@ protected:
+ 	TArray<const ANSICHAR*> InstanceExtensions;
+ 	TArray<const ANSICHAR*> InstanceLayers;
+ 
++#if CARLA_VULKAN_OWNER_ADAPTER
++	// Constructed before Device/SelectDevice; no lookup through a retiring Device.
++	const carla_owner::Gate CarlaOwnerGate{1};
++	const carla_owner::Producer CarlaComputeProducer = CarlaOwnerGate.register_producer();
++#endif
+ 	FVulkanDevice* Device;
+ 
+ 	/** A list of all viewport RHIs that have been created. */
