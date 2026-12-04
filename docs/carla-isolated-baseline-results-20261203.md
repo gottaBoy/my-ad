@@ -907,3 +907,20 @@ memory/swap 各 32 GiB 和其余既定隔离均保持。磁盘仍为采样停止
 不自动重复前置校验、重签 manifest、修复或再次构建。下一步以冻结的本轮
 证据为基础，核对新 binary 对应的 VulkanRHI 编译上下文，再决定默认关闭的
 真实 bridge 接入范围；GPU/runtime 保持暂停。
+
+上述只读上下文报告已以 `e636dc4` 合入：
+[build003 VulkanRHI 编译上下文](carla-vulkan-build003-context-20261204.md)。
+它确认了本轮 VulkanRHI unity/Pipeline/Debug、`Engine.Cpp20` PCH、response/
+link 输入和原始 dirty `VulkanPipeline.cpp` 的窄关系，同时明确完整宏展开、
+每个 action 的输入绑定、缓存来源和运行时 callback 状态仍 UNKNOWN。
+独立语义复核 `ctx_466cb5ce60e2` 已完成，回执 `msg_449d30aa6dc9`
+未发现待修正问题。复核确认实际使用 `Engine.Cpp20` PCH，Debug 位于
+unity1、Pipeline 新增到 unity3，链接输入保留四个 unity 对象并移除
+原独立 Pipeline 对象；条件宏文本不等于最终有效宏或运行时状态。
+
+主工作区随后复核上述报告 SHA256 及表内全部 37 份小证据文件，
+共 2790723 字节，大小和 SHA256 全部一致；逐级 no-follow 读取并比较
+读取前后身份，通过。没有重读两份 inventory、大 binary、PCH 或对象，
+没有执行报告中的脚本或链接脚本。报告内容保持不变，保留其原始读取收据。
+本轮收尾仅更新说明和待办，不将窄关联升级为完整来源证明、真实 bridge
+接入或运行验收；GPU/runtime 继续暂停。

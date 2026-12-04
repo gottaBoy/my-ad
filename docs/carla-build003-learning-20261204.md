@@ -84,6 +84,16 @@ little-endian AArch64 和目标回执核对通过。原始输入保全、宿主�
 准备副本重新跑构建前全量校验、重签清单或直接重复构建；需要下一次实验时，
 先明确新的输入基线与允许变化，保留这次记录。
 
-下一步核对新产物的 VulkanRHI response、宏、PCH/unity/link 上下文；
-真实 bridge 的 owner/callback/失败语义和 GPU/runtime 另有验收项。
+新产物的 VulkanRHI 编译上下文已完成有限范围核对，并通过独立审查，
+见[编译上下文记录](carla-vulkan-build003-context-20261204.md)。
+其中 unity 是编译器一次处理的源码组合，response 是保存编译或链接参数的
+文件，PCH 是预编译头。这次确认 Debug 源码在第 1 组、Pipeline 源码在
+第 3 组，实际引用 `Engine.Cpp20` PCH，链接参数列出这四组对象文件。
+这些记录说明本轮材料如何关联，仍不足以证明全部缓存来源或程序运行行为。
+
+下一步是默认关闭的真实 owner/admission 适配与 CPU 验收：owner 管理
+对象生命期，admission 决定是否接收新任务。需要证明退出时停止接收、
+等待已有任务和 callback（回调）结束，再释放对象；失败时的结果传播
+和原线程 fallback（回退）也须验证。这些接入工作尚未完成，GPU/runtime
+另有验收项。
 完整证据、hash 与历史过程见[实施记录](carla-isolated-baseline-results-20261203.md)。
