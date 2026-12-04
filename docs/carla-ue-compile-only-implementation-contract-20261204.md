@@ -10,10 +10,10 @@
 | 项目 | 本轮状态 | 负责范围 |
 | --- | --- | --- |
 | E0 共用契约 | 已以 `09c7242` 提交，待实现验证 | 本文；协调者负责集成和学习记录 |
-| E1 输入准备与冻结清单 | `972af3c` 主目录 61 项通过，P2 复审关闭，准备代码独审通过 | `prepare_isolated_baseline.py`、新 `ue_compile_profile.py`、`config/carla/ue-compile-only-20261205.json`、准备测试 |
-| E2 host/task 构建流程 | 初版已合入 `0db625b`，追加镜像头封存中 | `run_isolated_baseline.py`、`isolated_build_task.py`、构建测试 |
-| E3 真实选定编译证据 | 初版 `d5ce794` 已合入，主目录 37 项协议测试通过，独审中 | 新 `ue_compile_evidence.py`、独立证据测试 |
-| E4 集成与独立审查 | E1 P2 已关闭；E2 初版与 E3 初版独审中，E2 追加实现与整体待完成 | 核对接口、固定 hash、负测和资源边界 |
+| E1 输入准备与冻结清单 | P2 复审关闭，准备代码独审通过；package 入口 `caebb45` 已修正 | `prepare_isolated_baseline.py`、新 `ue_compile_profile.py`、`config/carla/ue-compile-only-20261205.json`、准备测试 |
+| E2 host/task 构建流程 | 镜像头封存追加实现 `3cf2d2f` 已合入，最终 delta 独审中 | `run_isolated_baseline.py`、`isolated_build_task.py`、构建测试 |
+| E3 真实选定编译证据 | 初版 `d5ce794` 已合入，独审两项 P2 作者修正中 | 新 `ue_compile_evidence.py`、独立证据测试 |
+| E4 集成与独立审查 | 五组组合 294 项通过；E2 最终独审与 E3 P2 修正/复审待完成 | 核对接口、固定 hash、负测和资源边界 |
 | E5 新副本准备与 CPU 编译 | 待 E4 | 固定新 profile；失败也保留真实诊断 |
 | E6 学习记录与提交推送 | 持续 | 解释结果、限制和下一步 |
 
@@ -59,6 +59,28 @@ E3 作者 `196e87a` 随后以 `d5ce794` 合入，主目录 37 项合成协议测
 下加载成功，固定输入 28 项，两端取证 API 均有可选 `image_builtins` 参数。
 E2 已获 E3 提交供真实 helper/只读 package 接口测试；其镜像封存追加实现未交付。
 没有执行真实 Docker 提取、PCH producer 或 UE 编译。
+
+E2 初版独审随后以 `3715dc0` 交付、`7539ca2` 合入，
+该精确 delta 未发现具体正确性问题；审查只读源码，没有声称运行测试。
+此结论不涵盖 E2 镜像头追加实现或 E3 证据语义，整体 E4 仍未完成。
+
+主目录五组同进程组合检查实际失败：247 个 unittest 结果含一个 loader error，
+`test_carla_ue_compile_preparation.py` 的未限定 sibling import 在 package 模式
+无法加载，因此其中 24 项没有执行。此前 61 项 discovery 通过结论保留，
+不能据此声称组合通过。E1 测试入口修正 `ctx_2c43832f2d1f` 已返回 `ready`，
+要求兼容 discovery/package 两入口，不改变生产源码或 catalog。
+
+该导入修正以 `e161f10` 交付、`caebb45` 合入，只更改显式 fixture import 和报告。
+E2 镜像封存追加实现 `b8c8dac` 以 `3cf2d2f` 合入，
+最终 delta 独审 `ctx_969d996eadbe` 已返回 `ready`。
+诊断器核对并登记新精确 helper 哈希对后，五组同进程主目录验证
+294 项通过，50.348 秒，其中准备 61、构建 129、诊断 67、证据 37。
+
+E3 独审 `d7e5a6a` 以 `595ba96` 合入，发现两项 P2：
+未选定目标中的合法续行/注释宏写法可漏过全目标冲突扫描，
+以及失败预算耗尽时按文件名字序截断已有 raw exit JSON。
+作者修正 `ctx_88e667b2069f` 已返回 `ready`，两项尚未关闭；
+现有 294 项组合通过不等于这两项新复现已被修复，也不等于 E4 通过。
 
 ## 共用固定 Profile Helper
 

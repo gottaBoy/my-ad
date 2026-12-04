@@ -15,7 +15,7 @@ callback修复已经独立审查，无正确性阻塞，已以 `c61a918`、`0da4
 | V真实类型适配 | 独立审查及最终14项依赖复验通过，以`7bab766`、`8ae3a7c`合入 | INTEGRATED_CPU_VERIFIED |
 | H真实UE协议接合 | 两路审查通过，以`1cf41a5`、`866f4c4`合入接线提案与验证整理；完整UE未构建/应用 | INTEGRATED_PROPOSED |
 | I集成与审查 | G/W/V/H已合入，主工作区完整兼容447项通过、无skip；学习记录与命令已补齐 | CHECKPOINT_COMPLETE |
-| E完整引擎接入 | E1 P2复审已关闭；E3初版`d5ce794`合入、主目录37项协议测试通过；E2/E3独审中，镜像头封存仍在实现 | IMPLEMENTATION_AND_PARTIAL_REVIEW |
+| E完整引擎接入 | 初版与镜像头追加已合入，五组294项组合通过；E2最终独审与E3两项P2修正/复审待完成；未真实编译 | IMPLEMENTATION_AND_REVIEW_FIXES |
 | F运行验收 | GPU A/B/A和CARLA RPC/tick/传感器/退出 | PAUSED |
 
 本轮交付真实可复用C++组件与调用适配，不用新的独立模拟队列替代实际接合。
@@ -560,3 +560,82 @@ E3 独审 `ctx_abad5b81eac5` 已返回 `ready`；
 E2 初版独审 `ctx_d8663b39f4b4` 与镜像头追加实现 `ctx_16265d7acc96` 继续。
 PCH 补充契约另明确一个逐字固定的相对 sysroot 操作数例外，
 供实际 rsp 参数保真；它不允许通用相对路径归一化，仍须随 E3 接受独审。
+
+## E2 初版独审完成
+
+审查作者 `3715dc0` 以 `7539ca2` 合入：
+[E2 初版独立审查](carla-e2-initial-runner-independent-review-20261204.md)。
+对精确初版 `5f3ad84` / `0db625b` 未发现具体正确性问题，
+核对了 schema/profile、effective 输入及 seals、隔离 helper、NoLink 无 stage、
+原始失败退出、deadline/monitor 和构建后的原始输入保全。
+四个作者文件与合入提交逐字节相同。
+
+审查没有执行 unittest 或 fixture 子进程，也没有重复 105 项测试，
+不产生新的测试通过或 skip 数。该结论只涵盖初版 delta；
+E2 镜像头提取追加实现、E3 语义审查和实际执行仍需各自验收。
+
+## 五组组合检查发现测试入口问题
+
+主目录将以下五模块放入同一 `python3 -B -m unittest -q` 进程，
+并清除上述 loader/driver 注入变量：
+`tests.test_carla_isolated_preparation`、
+`tests.test_carla_ue_compile_preparation`、
+`tests.test_carla_isolated_build`、
+`tests.test_carla_dotnet_startup_diagnostic`、
+`tests.test_carla_ue_compile_evidence`。
+
+实际结果为 247 个结果、30.977 秒、`FAILED (errors=1)`。
+`test_carla_ue_compile_preparation.py:14` 的
+`import test_carla_isolated_preparation as fixtures`
+在 package 加载方式下报 ModuleNotFoundError，新 schema 2 的 24 项测试未执行。
+这是测试模块导入入口问题；本次没有形成完整 270 项组合通过结论。
+此前分别运行的 discovery 61 项、构建 105 项、诊断 67 项和证据 37 项结果
+仍是各自入口下的证据，不替代组合结果。
+
+已交 E1 作者任务 `ctx_2c43832f2d1f` 修正 repo package 导入，
+验证 discovery 和 package 两入口；不能用修改 ambient PYTHONPATH 绕过。
+生产 preparation、catalog 和处理后源码不需因此变更。
+修正后协调者重新执行五组组合检查，E4 与真实执行保持等待。
+
+## 组合入口修正与 E2 镜像封存合入
+
+E1 测试修正 `e161f10` 以 `caebb45` 合入，明确从 `tests` package 导入 fixture，
+没有修改 sys.path、生产 preparation、断言或 catalog。
+作者分别验证 discovery/package 两入口 61 项通过。
+E2 追加实现 `b8c8dac` 以 `3cf2d2f` 合入：
+固定受控未启动容器的 builtin tar 提取、完整镜像树/host 副本独立封存、
+真实 helper 的只读 package、seal 传递和 E3 child schema 小型组合测试已实现。
+未实际提取 Docker 镜像头或运行编译器。
+
+协调者核对新 task/runner 的默认接口与诊断器使用范围后，
+在诊断器版本表登记精确 `3cf2d2f` 哈希对，历史版本保留：
+runner `bd58fd0371a19d04bc7c2dc2d86d3c55bd3d0e6e3a04258b59f51d635b73a0d3`，
+task `bdb148cf39b51e6ddd82f66d1bf9a9a498e44fe3287867ebbf993c7391ea315d`。
+E2 最终 delta 独审任务 `ctx_969d996eadbe` 已启动，
+该哈希记录也交审查者核对；不将初版审查结论套用于追加代码。
+
+主目录重跑上述五模块同进程组合：**294 项通过，50.348 秒，无 skip**。
+其中准备 61、构建 129、诊断 67、证据 37。
+这次实际包含了此前导入失败未执行的 24 项 schema 2 测试，
+并包含 E2 新增 24 项封存/组合测试。空白检查通过。
+这是当前测试覆盖的组合证据，未执行真实完整准备或 UE 构建。
+
+## E3 独审两项待修正
+
+审查作者 `d7e5a6a` 以 `595ba96` 合入：
+[E3 独立审查报告](carla-ue-compile-evidence-independent-review-20261204.md)。
+两项具体 P2 均已通过小型 fixture 复现：
+
+- 全目标宏检查漏掉合法的反斜线续行 directive 和宏名前注释，
+  导致额外未选定目标的 macro=0 被漏报；六个选定动作的宏 dump 不能覆盖此缺口。
+- 失败清理按名字顺序保留大对象，可能耗尽预算并把已经写出的 raw exit JSON
+  截为零字节；状态仍失败，但原始退出证据丢失。
+
+审查共执行十个定向/复现方法、无 skip，150 次合成 Python 协议子进程，
+没有运行 clang、UE 或真实预处理器。这些复现用于证明问题，
+不能计为修正后回归通过。其余类型严格性和固定 sysroot 邻近拼写负测符合预期。
+
+E3 作者修正任务 `ctx_88e667b2069f` 已返回 `ready`，
+要求补全有界 preprocessing-token 处理和优先保留原始退出元数据，再补回归/复审。
+294 项现有组合测试通过与两项新缺陷未关闭同时成立；
+E4 保持未完成，真实准备、PCH producer 与 UE 编译继续等待。
