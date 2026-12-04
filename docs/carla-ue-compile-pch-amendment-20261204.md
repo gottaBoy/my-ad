@@ -67,6 +67,13 @@ thread_start_linkage: UNPROVEN
 该规则不允许任意 `../`，不适用于命令、挂载、source 或输出路径。
 容器路径转换为 host 路径时只映射固定 snapshot 根，不跟随宿主 SDK。
 
+实际 rsp 还存在一个单独冻结的参数拼写例外：完整、逐字匹配
+`--sysroot=../Extras/ThirdPartyNotUE/SDKs/HostLinux/Linux_x64/v23_clang-18.1.0-rockylinux8/aarch64-unknown-linux-gnueabi`。
+只将这个完整操作数识别为固定 snapshot SDK 根；重放保留原参数和固定 cwd。
+这不是把上述 dependency 前缀规则扩展到命令，不接受其他相对 sysroot、
+后续 `..`、变更 SDK 名称或任意命令/source/output 归一化。
+E3 的该固定操作数支持须与其余参数解析一起接受独立审查。
+
 ## 独立封存镜像 Builtin 头
 
 额外允许的镜像头根只为已观察到的：

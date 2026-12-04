@@ -12,8 +12,8 @@
 | E0 共用契约 | 已以 `09c7242` 提交，待实现验证 | 本文；协调者负责集成和学习记录 |
 | E1 输入准备与冻结清单 | `972af3c` 主目录 61 项通过，P2 复审关闭，准备代码独审通过 | `prepare_isolated_baseline.py`、新 `ue_compile_profile.py`、`config/carla/ue-compile-only-20261205.json`、准备测试 |
 | E2 host/task 构建流程 | 初版已合入 `0db625b`，追加镜像头封存中 | `run_isolated_baseline.py`、`isolated_build_task.py`、构建测试 |
-| E3 真实选定编译证据 | Agent 已启动，实施中 | 新 `ue_compile_evidence.py`、独立证据测试 |
-| E4 集成与独立审查 | E1 P2 已关闭；E2 初版独审启动，E2/E3 整体待完成 | 核对接口、固定 hash、负测和资源边界 |
+| E3 真实选定编译证据 | 初版 `d5ce794` 已合入，主目录 37 项协议测试通过，独审中 | 新 `ue_compile_evidence.py`、独立证据测试 |
+| E4 集成与独立审查 | E1 P2 已关闭；E2 初版与 E3 初版独审中，E2 追加实现与整体待完成 | 核对接口、固定 hash、负测和资源边界 |
 | E5 新副本准备与 CPU 编译 | 待 E4 | 固定新 profile；失败也保留真实诊断 |
 | E6 学习记录与提交推送 | 持续 | 解释结果、限制和下一步 |
 
@@ -53,6 +53,12 @@ E1 与 PCH/镜像头补充契约的独立审查为 `ctx_08733b040a88`；
 八项定向测试通过、无 skip，未发现该范围内新的具体阻塞。
 该结论只验收 E1 准备代码；E2 初版独审 `ctx_d8663b39f4b4` 已返回 `ready`，
 仍待 E2/E3 完整实现与最终组合审查。
+
+E3 作者 `196e87a` 随后以 `d5ce794` 合入，主目录 37 项合成协议测试通过，
+独审 `ctx_abad5b81eac5` 已返回 `ready`。实际 host helper 在 `python3 -I -B -S`
+下加载成功，固定输入 28 项，两端取证 API 均有可选 `image_builtins` 参数。
+E2 已获 E3 提交供真实 helper/只读 package 接口测试；其镜像封存追加实现未交付。
+没有执行真实 Docker 提取、PCH producer 或 UE 编译。
 
 ## 共用固定 Profile Helper
 
