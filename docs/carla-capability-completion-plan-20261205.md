@@ -15,7 +15,7 @@ callback修复已经独立审查，无正确性阻塞，已以 `c61a918`、`0da4
 | V真实类型适配 | 独立审查及最终14项依赖复验通过，以`7bab766`、`8ae3a7c`合入 | INTEGRATED_CPU_VERIFIED |
 | H真实UE协议接合 | 两路审查通过，以`1cf41a5`、`866f4c4`合入接线提案与验证整理；完整UE未构建/应用 | INTEGRATED_PROPOSED |
 | I集成与审查 | G/W/V/H已合入，主工作区完整兼容447项通过、无skip；学习记录与命令已补齐 | CHECKPOINT_COMPLETE |
-| E完整引擎接入 | 初版已合入并通过主目录55/105/67项聚焦测试；E1独审P2修正中，PCH/镜像头取证仍在追加实现 | IMPLEMENTATION_AND_REVIEW_FIXES |
+| E完整引擎接入 | 最近主目录聚焦61/105/67项通过；E1 P2修正`972af3c`已合入待复审，PCH/镜像头取证仍在实现 | IMPLEMENTATION_AND_REVIEW_FIXES |
 | F运行验收 | GPU A/B/A和CARLA RPC/tick/传感器/退出 | PAUSED |
 
 本轮交付真实可复用C++组件与调用适配，不用新的独立模拟队列替代实际接合。
@@ -503,3 +503,21 @@ header/metadata/padding/trailer 合计 16 MiB、单 metadata 64 KiB，
 只支持规定格式和字段；移除恰好一个 `include/` 后直接写入 image-builtins 根。
 E2/E3 已收到更新，不增加 payload 或构建资源预算。
 这份审查没有验收待完成的 E2/E3 代码，E4 与真实执行继续等待。
+
+## E1 P2 修正主目录验证
+
+E1 作者 `d080641` 以 `972af3c` 合入。schema 2 的 overlay/effective 行、
+selection/limits/源身份采用区分布尔值、整数和浮点数的规范 JSON 比较；
+descriptor 的 bytes/entries 要求精确整数。schema 1 的比较与 descriptor 行为、
+固定 catalog 和 treatment 身份均未改变。
+
+主目录实际执行
+`python3 -B -m unittest discover -s tests -p 'test_carla*preparation.py' -q`：
+61 项通过，29.751 秒；提交空白检查通过。
+新增六个回归方法覆盖复审指出的两个 descriptor 更新后的原始复现，
+以及嵌套元数据、descriptor、limits/selection 与源身份的相同类型混淆。
+这不是新增处理字节的接纳证明，也没有进行完整副本准备或 UE 工具运行。
+
+已向原独立审查者派发 `ctx_5eed20f0f275` 复核，状态 `ready`，
+修正尚待复审结论。其余 E2/E3 取证实现继续；最近构建 105 项与诊断 67 项
+是前述检查点结果，本次未因纯准备校验修正重复执行。
