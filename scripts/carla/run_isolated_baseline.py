@@ -52,6 +52,7 @@ PREPARATION_FIELDS = {
     "image_id", "scope", "snapshot_manifest", "source_identity", "cache_policy",
     "limits", "selection", "verification", "errors",
 }
+COMPILE_PREPARATION_FIELDS = {"profile", "compile_input_manifest", "compile_overlay"}
 
 
 def load_module(path: Path, name: str):
@@ -90,11 +91,17 @@ def require_run_path(path: Path) -> None:
             raise ValueError("preparation directory must be user-owned and private")
 
 
-def validate_receipt(path: Path, receipt: object) -> dict:
+def validate_receipt(path: Path, receipt: object, profile: str = task.CONTROL) -> dict:
+    task.process_fsize(profile)
     require_run_path(path)
     if not isinstance(receipt, dict) or not PREPARATION_FIELDS.issubset(receipt):
         raise ValueError("preparation receipt schema is incomplete")
-    if type(receipt["schema_version"]) is not int or receipt["schema_version"] != 1 \
+    compile_only = profile == task.COMPILE_ONLY_PROFILE
+    if compile_only and (set(receipt) != PREPARATION_FIELDS | COMPILE_PREPARATION_FIELDS
+                         or receipt.get("profile") != profile) \
+            or not compile_only and COMPILE_PREPARATION_FIELDS & set(receipt):
+        raise ValueError("explicit build profile differs from preparation schema/profile")
+    if type(receipt["schema_version"]) is not int or receipt["schema_version"] != (2 if compile_only else 1) \
             or receipt["status"] != "ISOLATED_BASELINE_PREPARED" \
             or receipt["run_dir"] != str(path) or receipt["image_id"] != IMAGE_ID:
         raise ValueError("preparation identity/status differs")
@@ -124,12 +131,30 @@ def validate_receipt(path: Path, receipt: object) -> dict:
     if not isinstance(receipt["source_identity"], dict) \
             or set(receipt["source_identity"]) != set(SOURCE_ROOTS):
         raise ValueError("original source identity roots differ")
+    if compile_only:
+        for field, filename, entries in (
+            ("compile_input_manifest", "compile-input-manifest.jsonl", True),
+            ("compile_overlay", "compile-overlay.json", False),
+        ):
+            descriptor = receipt[field]
+            fields = {"path", "bytes", "sha256"} | ({"entries"} if entries else set())
+            if type(descriptor) is not dict or set(descriptor) != fields \
+                    or descriptor["path"] != filename \
+                    or type(descriptor["bytes"]) is not int \
+                    or not 0 < descriptor["bytes"] <= (PREPARATION_MAX_MANIFEST if entries else task.MAX_JSON) \
+                    or not re.fullmatch(r"[0-9a-f]{64}", str(descriptor["sha256"])) \
+                    or entries and (type(descriptor["entries"]) is not int
+                                    or not 0 < descriptor["entries"] <= PREPARATION_MAX_ENTRIES):
+                raise ValueError("fixed compile preparation descriptor differs")
     return receipt
 
 
-def seal_preparation(path: Path, receipt: dict) -> dict:
+def seal_preparation(path: Path, receipt: dict, profile: str = task.CONTROL) -> dict:
+    task.process_fsize(profile)
     seals = {"preparation.json": task.file_identity(path / "preparation.json", task.MAX_JSON)}
     identities = [receipt["snapshot_manifest"]]
+    if profile == task.COMPILE_ONLY_PROFILE:
+        identities.extend(receipt[field] for field in ("compile_input_manifest", "compile_overlay"))
     for root in SOURCE_ROOTS:
         identity = receipt["source_identity"][root]
         if not isinstance(identity, dict):
@@ -139,7 +164,8 @@ def seal_preparation(path: Path, receipt: dict) -> dict:
         if not isinstance(identity, dict):
             raise ValueError("missing sealed preparation identity")
         relative = task.relative_path(identity.get("path"))
-        observed = task.file_identity(path / relative, PREPARATION_MAX_MANIFEST)
+        limit = task.MAX_JSON if relative == "compile-overlay.json" else PREPARATION_MAX_MANIFEST
+        observed = task.file_identity(path / relative, limit)
         if observed != {key: identity.get(key) for key in ("bytes", "sha256")}:
             raise ValueError(f"sealed preparation content changed: {relative}")
         if relative in seals:
@@ -149,6 +175,48 @@ def seal_preparation(path: Path, receipt: dict) -> dict:
     if disk != receipt:
         raise ValueError("preparation validator returned a different receipt")
     return seals
+
+
+def compile_support_paths() -> dict[str, Path]:
+    return {
+        **{name: HERE / name for name in task.COMPILE_HELPERS},
+        task.COMPILE_CATALOG: HERE.parent.parent / "config/carla" / task.COMPILE_CATALOG,
+    }
+
+
+def compile_support():
+    paths = compile_support_paths()
+    helper, profile_identity = task.load_fixed_module(paths[task.COMPILE_HELPERS[0]], "ue_compile_profile")
+    if getattr(helper, "PROFILE", None) != task.COMPILE_ONLY_PROFILE \
+            or getattr(helper, "CATALOG_NAME", None) != task.COMPILE_CATALOG \
+            or getattr(helper, "EFFECTIVE_MANIFEST_PATH", None) != "compile-input-manifest.jsonl" \
+            or getattr(helper, "OVERLAY_PATH", None) != "compile-overlay.json" \
+            or not all(callable(getattr(helper, name, None)) for name in (
+                "load_catalog", "effective_identities", "vulkan_identities")):
+        raise ValueError("fixed compile helper identity differs")
+    evidence, evidence_identity = task.load_fixed_module(paths[task.COMPILE_HELPERS[1]], "ue_compile_evidence")
+    if not all(callable(getattr(evidence, name, None)) for name in (
+            "collect_selected_evidence", "validate_selected_evidence")):
+        raise ValueError("fixed compile evidence helper API differs")
+    catalog = helper.load_catalog(paths[task.COMPILE_CATALOG])
+    identities = {
+        task.COMPILE_HELPERS[0]: profile_identity,
+        task.COMPILE_HELPERS[1]: evidence_identity,
+        task.COMPILE_CATALOG: task.file_identity(paths[task.COMPILE_CATALOG], task.MAX_JSON),
+    }
+    task.fixed_compile_identities(helper, catalog)
+    return helper, evidence, catalog, identities
+
+
+def check_compile_support(input_dir: Path, identities: dict) -> None:
+    paths = compile_support_paths()
+    if set(identities) != set(paths) \
+            or {path.name for path in input_dir.iterdir()} != set(paths) | {"isolated_build_task.py"}:
+        raise ValueError("fixed compile task package file set differs")
+    for name, source in paths.items():
+        if task.file_identity(source, task.MAX_JSON) != identities[name] \
+                or task.file_identity(input_dir / name, task.MAX_JSON) != identities[name]:
+            raise ValueError("fixed compile helper/catalog source or copy changed")
 
 
 class BindPins:
@@ -442,7 +510,7 @@ def planned_command(profile: str = task.CONTROL) -> list[str]:
         "/usr/bin/env", "-i", *environment,
         "/usr/bin/python3", "-I", "-B", "-S", "/task/isolated_build_task.py",
     ]
-    return argv + (["--profile", profile] if profile == task.DOTNET_FSIZE_PROFILE else [])
+    return argv + (["--profile", profile] if profile != task.CONTROL else [])
 
 
 def mount_table(path: Path, attempt: Path) -> dict[str, tuple[Path, bool]]:
@@ -791,10 +859,13 @@ def read_inventory(path: Path, roots: dict[str, Path] | None = None) -> dict:
     return records
 
 
-def prepared_inventory(path: Path) -> dict:
+def prepared_inventory(path: Path, profile: str = task.CONTROL) -> dict:
     """Bind the before-inventory to sealed host preparation, not task self-report."""
+    task.process_fsize(profile)
     expected = {}
-    with task.regular_file(path / "snapshot-manifest.jsonl", PREPARATION_MAX_MANIFEST) as (stream, _):
+    manifest = "compile-input-manifest.jsonl" if profile == task.COMPILE_ONLY_PROFILE \
+        else "snapshot-manifest.jsonl"
+    with task.regular_file(path / manifest, PREPARATION_MAX_MANIFEST) as (stream, _):
         count = 0
         while line := stream.readline(65536):
             count += 1
@@ -806,9 +877,13 @@ def prepared_inventory(path: Path) -> dict:
                 raise ValueError("unknown prepared artifact root")
             if row.get("type") != "file":
                 continue
-            if task.selected_evidence(root, relative):
+            selected = task.selected_evidence(root, relative, profile) \
+                if profile == task.COMPILE_ONLY_PROFILE else task.selected_evidence(root, relative)
+            if selected:
                 if len(expected) >= task.MAX_ENTRIES:
                     raise ValueError("selected prepared artifacts exceed task evidence count bound")
+                if (root, relative) in expected:
+                    raise ValueError("duplicate selected prepared artifact")
                 expected[(root, relative)] = {key: row.get(key) for key in ("bytes", "sha256")}
     return expected
 
@@ -821,7 +896,8 @@ def validate_task_result(output: Path, path: Path, observed_exit: int,
             or type(value.get("task_exit")) is not int or value.get("scope") != task.SCOPE \
             or any(flag is not False for flag in value["scope"].values()) \
             or value.get("bridge") != "NOT_IMPLEMENTED" \
-            or value.get("command") != task.fixed_command() \
+            or value.get("command") != (task.fixed_command(profile) if profile == task.COMPILE_ONLY_PROFILE
+                                        else task.fixed_command()) \
             or value.get("cwd") != "/workspace/unreal-engine/Engine/Source" \
             or value.get("environment") != task.build_environment() \
             or value.get("task_exit") != observed_exit:
@@ -838,6 +914,15 @@ def validate_task_result(output: Path, path: Path, observed_exit: int,
     if value.get("source_to_binary") not in ("PARTIAL", "UNKNOWN") \
             or value.get("full_action_binding", False) is not False:
         raise ValueError("task fabricates full source-to-binary binding")
+    support = None
+    if profile == task.COMPILE_ONLY_PROFILE:
+        support = compile_support()
+        if value.get("source_to_binary") != "UNKNOWN" \
+                or value.get("thread_start_linkage") != "UNPROVEN" \
+                or value.get("full_action_binding") is not False \
+                or "stage" in value or os.path.lexists(output / "stage") \
+                or value.get("compile_support") != support[3]:
+            raise ValueError("compile-only task support, scope, or no-stage evidence differs")
     task.validate_process_errors(value.get("ubt_exit"), value.get("errors"))
     if value.get("status") in ("MISSING_DEPENDENCY", "BUILD_TASK_FAILED"):
         if observed_exit == 0 or not value.get("errors") \
@@ -876,10 +961,12 @@ def validate_task_result(output: Path, path: Path, observed_exit: int,
             raise ValueError("selected image link input identity differs")
     roots = {key: Path(source) for key, source in value_roots(path).items()}
     before = read_inventory(output / "artifacts-before.jsonl")
-    if before != prepared_inventory(path):
+    prepared = prepared_inventory(path, profile) if profile == task.COMPILE_ONLY_PROFILE else prepared_inventory(path)
+    if before != prepared:
         raise ValueError("pre-build inventory differs from sealed preparation manifest")
     after = read_inventory(output / "artifacts-after.jsonl", roots)
-    if set(after) != set(task.evidence_paths(roots)):
+    selected = task.evidence_paths(roots, profile) if profile == task.COMPILE_ONLY_PROFILE else task.evidence_paths(roots)
+    if set(after) != set(selected):
         raise ValueError("post-build artifact inventory omits or adds selected evidence")
     for name, requested in task.tool_paths(task.ROOTS).items():
         if requested.is_relative_to(task.ROOTS["ue"]) \
@@ -897,10 +984,23 @@ def validate_task_result(output: Path, path: Path, observed_exit: int,
     ubt_exit = value.get("ubt_exit")
     if type(ubt_exit) is not int:
         raise ValueError("missing UBT real exit")
-    classification = task.classify(before, after, actions, ubt_exit)
+    proof = None
+    if support is not None:
+        helper, evidence, catalog, _ = support
+        task.validate_compile_inputs(before, after, helper, catalog)
+        if value.get("compile_evidence") is not None:
+            proof = evidence.validate_selected_evidence(
+                output, roots, value["compile_evidence"], before, after,
+                task_api=task.evidence_api(), catalog=catalog)
+    classification = task.classify(before, after, actions, ubt_exit,
+                                   profile=profile, compile_evidence=proof) if support is not None \
+        else task.classify(before, after, actions, ubt_exit)
     if any(value.get(key) != wanted for key, wanted in classification.items()):
         raise ValueError("task output classification differs from host evidence")
-    if value["status"] == "BUILD_OUTPUT_PARTIAL":
+    if value["status"] == "COMPILE_ONLY_PASS_PARTIAL":
+        if profile != task.COMPILE_ONLY_PROFILE or observed_exit != 0 or ubt_exit != 0 or proof is None:
+            raise ValueError("compile proof claim with failing UBT/container exit")
+    elif value["status"] == "BUILD_OUTPUT_PARTIAL":
         if observed_exit != 0 or ubt_exit != 0:
             raise ValueError("new output claim with failing UBT/container exit")
         task.validate_target_receipt(roots["carla"] / task.RECEIPT)
@@ -935,13 +1035,16 @@ def plan(path: Path, profile: str = task.CONTROL) -> dict:
         "schema_version": 1, "status": "PLAN_ONLY", "preparation_dir": str(path),
         "profile": profile, "expected_fsize_bytes": fsize,
         "image_id": IMAGE_ID, "scope": task.SCOPE.copy(), "bridge": "NOT_IMPLEMENTED",
-        "source_to_binary": "UNKNOWN", "command": task.fixed_command(),
+        "source_to_binary": "UNKNOWN",
+        "command": task.fixed_command(profile) if profile == task.COMPILE_ONLY_PROFILE else task.fixed_command(),
+        **({"full_action_binding": False, "thread_start_linkage": "UNPROVEN"}
+           if profile == task.COMPILE_ONLY_PROFILE else {}),
         "snapshot_roots": value_roots(path),
         "limits": {"cpus": 2, "jobs": 2, "memory": MEMORY, "memory_swap": MEMORY,
                    "pids": 512, "wall_seconds": task.MAX_SECONDS,
                    "log_bytes_each": task.MAX_LOG, "file_bytes": task.MAX_FILE,
                    "process_fsize_bytes": fsize},
-        "host_disk_monitor_policy": disk_monitor_policy() if profile == task.DOTNET_FSIZE_PROFILE else None,
+        "host_disk_monitor_policy": disk_monitor_policy() if task.monitored_profile(profile) else None,
     }
 
 
@@ -961,7 +1064,7 @@ def execute(path: Path, docker_factory=DockerCLI, profile: str = task.CONTROL) -
         "report_persisted": False, "report_retained_via_fd": False,
     }
     docker = identifier = prep = receipt = seals = None
-    artifacts = monitor = None
+    artifacts = monitor = support = None
 
     def fail(stage, error):
         result["status"] = "ISOLATED_BUILD_FAILED"
@@ -975,8 +1078,8 @@ def execute(path: Path, docker_factory=DockerCLI, profile: str = task.CONTROL) -
             artifacts = AttemptDirectory(attempt, pins)
             pins.check()
             prep = preparation_module()
-            receipt = validate_receipt(path, prep.validate_prepared_snapshot(path))
-            seals = seal_preparation(path, receipt)
+            receipt = validate_receipt(path, prep.validate_prepared_snapshot(path), profile)
+            seals = seal_preparation(path, receipt, profile)
             pins.check()
             result["preparation_seals"] = seals
             result["source_identity"] = receipt["source_identity"]
@@ -988,12 +1091,22 @@ def execute(path: Path, docker_factory=DockerCLI, profile: str = task.CONTROL) -
                 raise ValueError("build requires 256 GiB reserve plus 64 GiB growth budget")
             for child in ("input", "output"):
                 artifacts.mkdir(child)
+            if profile == task.COMPILE_ONLY_PROFILE:
+                result["failure_stage"] = "compile-support"
+                support = compile_support()
+                for filename, source in compile_support_paths().items():
+                    artifacts.write_new("input/" + filename, task.read_bytes(source, task.MAX_JSON))
+                result["compile_support_seals"] = {"sources": support[3], "copies": support[3].copy()}
             data = task.read_bytes(HERE / "isolated_build_task.py", task.MAX_JSON)
             if task.file_identity(HERE / "isolated_build_task.py", task.MAX_JSON) != TASK_SOURCE_IDENTITY:
                 raise ValueError("reviewed task source changed since launcher import")
             artifacts.write_new("input/isolated_build_task.py", data)
             task_hash = task.file_identity(attempt / "input/isolated_build_task.py", task.MAX_JSON)
+            if task_hash != TASK_SOURCE_IDENTITY:
+                raise ValueError("copied task source differs from reviewed source")
             result["task_source"] = task_hash
+            if support is not None:
+                check_compile_support(attempt / "input", support[3])
             for source, _ in mount_table(path, attempt).values():
                 pins.add(source)
             pins.check()
@@ -1011,19 +1124,25 @@ def execute(path: Path, docker_factory=DockerCLI, profile: str = task.CONTROL) -
             artifacts.write_json("container-prestart.json", observed)
             validate_container(observed, identifier, name, path, attempt, profile)
             # Full source/snapshot sealing is only valid before tools modify the copy.
-            current = validate_receipt(path, prep.validate_prepared_snapshot(path))
-            if current != receipt or seal_preparation(path, current) != seals:
+            current = validate_receipt(path, prep.validate_prepared_snapshot(path), profile)
+            if current != receipt or seal_preparation(path, current, profile) != seals:
                 raise ValueError("preparation changed between validation and start")
             if task.file_identity(attempt / "input/isolated_build_task.py", task.MAX_JSON) != task_hash:
                 raise ValueError("fixed task source changed before start")
+            if support is not None:
+                check_compile_support(attempt / "input", support[3])
             pins.check()
             # Full hashing can take time; inspect effective settings again at the start boundary.
             observed = docker.inspect(identifier)
             validate_container(observed, identifier, name, path, attempt, profile)
             artifacts.write_json("container-start-boundary.json", observed)
+            if support is not None:
+                check_compile_support(attempt / "input", support[3])
+                if task.file_identity(attempt / "input/isolated_build_task.py", task.MAX_JSON) != task_hash:
+                    raise ValueError("fixed task source changed at start boundary")
             pins.check()
             result["failure_stage"] = "build"
-            if profile == task.DOTNET_FSIZE_PROFILE:
+            if task.monitored_profile(profile):
                 monitor = DiskMonitor(path, pins)
             with artifacts.open_new("container.stdout") as stdout, \
                     artifacts.open_new("container.stderr") as stderr:
@@ -1043,6 +1162,9 @@ def execute(path: Path, docker_factory=DockerCLI, profile: str = task.CONTROL) -
             artifacts.write_json("container-postbuild.json", ended)
             require_owned_container(ended, identifier, name)
             state = ended.get("State", {})
+            result["container_exit"] = state.get("ExitCode")
+            if profile == task.COMPILE_ONLY_PROFILE:
+                result["container_postbuild_state"] = state
             if state.get("Status") != "exited" or state.get("Running") is not False \
                     or state.get("Pid") != 0 or state.get("OOMKilled") is not False \
                     or state.get("Restarting") is not False or state.get("Paused") is not False \
@@ -1053,10 +1175,9 @@ def execute(path: Path, docker_factory=DockerCLI, profile: str = task.CONTROL) -
                     or state.get("StartedAt") in (None, ZERO_TIME) \
                     or state.get("FinishedAt") in (None, ZERO_TIME):
                 raise ValueError("container exit/OOM/restart evidence differs")
-            result["container_exit"] = state["ExitCode"]
             result["failure_stage"] = "original-preservation"
-            preserved = validate_receipt(path, prep.validate_original_sources(path))
-            if preserved != receipt or seal_preparation(path, preserved) != seals:
+            preserved = validate_receipt(path, prep.validate_original_sources(path), profile)
+            if preserved != receipt or seal_preparation(path, preserved, profile) != seals:
                 raise ValueError("sealed original input identities changed")
             pins.check()
             result["original_sources_preserved"] = True
@@ -1093,14 +1214,19 @@ def execute(path: Path, docker_factory=DockerCLI, profile: str = task.CONTROL) -
                     and not result.get("original_sources_preserved") \
                     and prep is not None and receipt is not None:
                 try:
-                    preserved = validate_receipt(path, prep.validate_original_sources(path))
-                    if preserved != receipt or seal_preparation(path, preserved) != seals:
+                    preserved = validate_receipt(path, prep.validate_original_sources(path), profile)
+                    if preserved != receipt or seal_preparation(path, preserved, profile) != seals:
                         raise ValueError("sealed original input identities changed")
                     pins.check()
                     result["original_sources_preserved"] = True
                 except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as error:
                     result["original_sources_preserved"] = False
                     fail("original-preservation", error)
+            if support is not None:
+                try:
+                    check_compile_support(attempt / "input", support[3])
+                except (OSError, ValueError) as error:
+                    fail("compile-support", error)
             if monitor is not None:
                 try:
                     monitor.sample(force=True)
@@ -1118,7 +1244,7 @@ def execute(path: Path, docker_factory=DockerCLI, profile: str = task.CONTROL) -
             if artifacts is not None:
                 try:
                     result["report_persisted"] = True
-                    if profile == task.DOTNET_FSIZE_PROFILE and len(
+                    if task.monitored_profile(profile) and len(
                             (json.dumps(result, indent=2, sort_keys=True) + "\n").encode()) > task.MAX_JSON:
                         raise ValueError("bounded build report exceeds JSON limit")
                     artifacts.replace_result(result)
@@ -1158,7 +1284,7 @@ def main(argv=None) -> int:
                           "scope": task.SCOPE, "source_to_binary": "UNKNOWN"}))
         return 1
     print(json.dumps(result, indent=2, sort_keys=True))
-    return 0 if result["status"] in ("PLAN_ONLY", "BUILD_OUTPUT_PARTIAL") else 1
+    return 0 if result["status"] in ("PLAN_ONLY", "BUILD_OUTPUT_PARTIAL", "COMPILE_ONLY_PASS_PARTIAL") else 1
 
 
 if __name__ == "__main__":

@@ -8,6 +8,7 @@ import io
 import json
 import os
 from pathlib import Path
+import shutil
 import stat
 import subprocess
 import sys
@@ -193,14 +194,19 @@ class Fixture:
         return -25 if mode in ("signal", "compile-signal") else 42 if mode == "failure" else 0
 
     def task_run(self, output, mode, profile=task.CONTROL):
+        command = FIXED_COMMAND + (["-NoLink"] if profile == task.COMPILE_ONLY_PROFILE else [])
+        def build(out, **kwargs):
+            self.build_options = kwargs
+            return self.build(out, mode)
         with mock.patch.object(task, "ROOTS", self.roots), \
-                mock.patch.object(task, "fixed_command", return_value=FIXED_COMMAND), \
+                mock.patch.object(task, "fixed_command", return_value=command), \
                 mock.patch.object(task, "tool_identities", return_value=fake_tools()), \
                 mock.patch.object(task, "image_link_input_identities", return_value={
                     name: {"resolved_path": name, "bytes": 7, "sha256": "a" * 64}
                     for name in task.IMAGE_LINK_INPUTS
                 }), \
-                mock.patch.object(task, "run_build", side_effect=lambda out: self.build(out, mode)), \
+                mock.patch.object(task, "run_build", side_effect=build), \
+                mock.patch.object(task, "HERE", output.parent / "input"), \
                 mock.patch.object(task.resource, "setrlimit"), \
                 mock.patch.object(task.resource, "getrlimit", return_value=(task.process_fsize(profile),) * 2), \
                 mock.patch.object(task.shutil, "disk_usage", return_value=FREE_SPACE):
@@ -315,6 +321,196 @@ class FakeDocker:
             raise ValueError("fake cleanup failure")
         self.removed = True
         return identifier
+
+
+COMPILE_TUS = tuple(("ue", "Engine/Source/Runtime/" + path) for path in (
+    "RHI/Private/DynamicRHI.cpp", "RHI/Private/PipelineStateCache.cpp",
+    "VulkanRHI/Private/VulkanRHI.cpp", "VulkanRHI/Private/VulkanDevice.cpp",
+    "VulkanRHI/Private/VulkanPipeline.cpp", "VulkanRHI/Private/VulkanDebug.cpp",
+))
+COMPILE_OVERLAY = tuple(sorted((
+    ("carla", task.PROJECT + "/Source/CarlaUnreal.Target.cs"),
+    *COMPILE_TUS,
+    *(("ue", "Engine/Source/Runtime/" + path) for path in (
+        "RHI/Public/DynamicRHI.h", "VulkanRHI/Public/VulkanDynamicRHI.h",
+        "VulkanRHI/Private/VulkanDevice.h", "VulkanRHI/Private/VulkanPipeline.h",
+    )),
+    *(("ue", "Engine/Source/" + name) for name in (
+        "carla_parent_admission.h", "carla_owner_admission.h", "carla_compute_worker.h",
+        "carla_vulkan_compute_adapter.h", "carla_ue_compute_context.h",
+        "carla_vulkan_debug_callback_state.h",
+    )),
+)))
+COMPILE_VULKAN = tuple(("ue", "Engine/Source/ThirdParty/Vulkan/Include/" + name) for name in (
+    "vulkan/vulkan_core.h", "vulkan/vk_platform.h",
+    "vk_video/vulkan_video_codec_h264std.h", "vk_video/vulkan_video_codec_h264std_encode.h",
+    "vk_video/vulkan_video_codec_h265std.h", "vk_video/vulkan_video_codec_h265std_encode.h",
+    "vk_video/vulkan_video_codec_h264std_decode.h", "vk_video/vulkan_video_codec_h265std_decode.h",
+    "vk_video/vulkan_video_codec_av1std.h", "vk_video/vulkan_video_codec_av1std_decode.h",
+    "vk_video/vulkan_video_codecs_common.h",
+))
+COMPILE_MACROS = dict.fromkeys((
+    "CARLA_UE_COMPILE_ONLY_20261205", "CARLA_RHI_PARENT_ADMISSION",
+    "CARLA_VULKAN_DEBUG_CALLBACK_STATE", "CARLA_VULKAN_OWNER_ADAPTER",
+    "CARLA_VULKAN_COMPUTE_SERVICE",
+), "1")
+
+# These explicit fixture APIs test E2 integration, never UE compilation or E3 proof logic.
+FAKE_EVIDENCE_SOURCE = b'''
+import json
+import time
+
+def collect_selected_evidence(roots, output, before, after, *,
+                              deadline, initial_free, task_api, catalog):
+    if time.monotonic() >= deadline:
+        raise ValueError("BUILD_TIMEOUT: fixture shared deadline")
+    selected = output / "selected"
+    selected.mkdir(mode=0o700)
+    task_api.write_new(selected / "replay.log", b"explicit fake E3 fixture; no compiler\\n")
+    if catalog["fixture_mode"] == "no-action":
+        raise ValueError("fixture NO_ACTION: no eligible compile response")
+    task_api.write_new(selected / "replay.o", b"explicit fake object fixture")
+    proof = {
+        "schema_version": 1, "profile": catalog["profile"],
+        "status": "SELECTED_COMPILE_PASS_PARTIAL", "source_to_binary": "UNKNOWN",
+        "full_action_binding": False, "thread_start_linkage": "UNPROVEN",
+        "tus": catalog["tus"], "actions": [{"exit": 0}],
+        "macro_scan": catalog["macros"].copy(),
+        "files": {"selected/replay.o": task_api.file_identity(selected / "replay.o")},
+        "fixture_deadline": deadline,
+    }
+    if catalog["fixture_mode"] == "macro0":
+        proof["macro_scan"]["CARLA_UE_COMPILE_ONLY_20261205"] = "0"
+    task_api.write_json(selected / "compile-evidence.json", proof)
+    return {"path": "selected/compile-evidence.json",
+            **task_api.file_identity(selected / "compile-evidence.json")}
+
+def validate_selected_evidence(output, roots, descriptor, before, after, *,
+                               task_api, catalog):
+    if type(descriptor) is not dict or set(descriptor) != {"path", "bytes", "sha256"} \\
+            or descriptor["path"] != "selected/compile-evidence.json":
+        raise ValueError("fixture selected descriptor differs")
+    path = output / descriptor["path"]
+    if task_api.file_identity(path) != {key: descriptor[key] for key in ("bytes", "sha256")}:
+        raise ValueError("fixture selected proof hash differs")
+    value = json.loads(task_api.read_bytes(path))
+    expected = {
+        "schema_version": 1, "profile": catalog["profile"],
+        "status": "SELECTED_COMPILE_PASS_PARTIAL", "source_to_binary": "UNKNOWN",
+        "full_action_binding": False, "thread_start_linkage": "UNPROVEN",
+        "tus": catalog["tus"], "actions": [{"exit": 0}], "macro_scan": catalog["macros"],
+    }
+    if any(type(value.get(key)) is not type(wanted) or value.get(key) != wanted
+           for key, wanted in expected.items()):
+        raise ValueError("fixture selected proof fields/macros/actions differ")
+    if set(value.get("files", {})) != {"selected/replay.o"}:
+        raise ValueError("fixture selected replay files missing")
+    for relative, identity in value["files"].items():
+        if task_api.file_identity(output / relative) != identity:
+            raise ValueError("fixture selected replay output changed")
+    return value
+'''
+
+
+class CompileFixture(Fixture):
+    def __init__(self, base, proof_mode="valid", cached_binary=False):
+        super().__init__(base)
+        original_rows = [
+            json.loads(line) for line in (self.run / "snapshot-manifest.jsonl").read_bytes().splitlines()
+        ]
+        for root, relative in (("carla", task.TARGET_INTERMEDIATE),
+                               ("ue", "Engine/Intermediate/Build/LinuxArm64")):
+            path = self.roots[root] / relative
+            if path.exists():
+                shutil.rmtree(path)
+            original_rows = [
+                row for row in original_rows
+                if not (row["root"] == root and row["path"].startswith(relative + "/"))
+            ]
+        if not cached_binary:
+            for relative in (task.BINARY, task.RECEIPT):
+                (self.roots["carla"] / relative).unlink()
+            original_rows = [
+                row for row in original_rows
+                if (row["root"], row["path"]) not in {("carla", task.BINARY), ("carla", task.RECEIPT)}
+            ]
+        effective_rows = copy.deepcopy(original_rows)
+        for key in (*COMPILE_OVERLAY, *COMPILE_VULKAN):
+            root, relative = key
+            data = ("effective fixture: " + relative).encode()
+            put(self.roots[root] / relative, data)
+            identity = task.file_identity(self.roots[root] / relative)
+            is_header = relative.startswith("Engine/Source/carla_")
+            effective_rows.append({
+                "root": root, "path": relative, "type": "file", **identity,
+                "origin": "PINNED_HEADER" if is_header else
+                "FIXED_TREATMENT" if key in COMPILE_OVERLAY else "ORIGINAL_COPY",
+            })
+            if not is_header:
+                original = b"base fixture" if key in COMPILE_OVERLAY else data
+                original_rows.append({
+                    "root": root, "path": relative, "type": "file",
+                    "bytes": len(original), "sha256": hashlib.sha256(original).hexdigest(),
+                })
+        for row in effective_rows:
+            if row["type"] == "file":
+                row.setdefault("origin", "ORIGINAL_COPY")
+        for filename, rows in (("snapshot-manifest.jsonl", original_rows),
+                               ("compile-input-manifest.jsonl", effective_rows)):
+            rows.sort(key=lambda row: (row["root"], row["path"]))
+            put(self.run / filename, b"".join((json.dumps(row) + "\n").encode() for row in rows))
+        self.receipt.update(
+            schema_version=2, profile=task.COMPILE_ONLY_PROFILE,
+            snapshot_manifest={
+                "path": "snapshot-manifest.jsonl", "entries": len(original_rows),
+                **task.file_identity(self.run / "snapshot-manifest.jsonl"),
+            },
+            compile_input_manifest={
+                "path": "compile-input-manifest.jsonl", "entries": len(effective_rows),
+                **task.file_identity(self.run / "compile-input-manifest.jsonl"),
+            },
+        )
+        put(self.run / "compile-overlay.json", b'{"fixture":"sealed overlay metadata"}\n')
+        self.receipt["compile_overlay"] = {
+            "path": "compile-overlay.json", **task.file_identity(self.run / "compile-overlay.json"),
+        }
+        put(self.run / "preparation.json", json.dumps(self.receipt).encode())
+        self.support = base / "fixture-support/scripts/carla"
+        self.catalog_path = self.support.parent.parent / "config/carla" / task.COMPILE_CATALOG
+        catalog = {
+            "profile": task.COMPILE_ONLY_PROFILE, "fixture_mode": proof_mode,
+            "tus": [{"root": root, "path": relative} for root, relative in COMPILE_TUS],
+            "macros": COMPILE_MACROS,
+            "effective": [{"root": root, "path": relative, **task.file_identity(self.roots[root] / relative)}
+                          for root, relative in COMPILE_OVERLAY],
+            "vulkan": [{"root": root, "path": relative, **task.file_identity(self.roots[root] / relative)}
+                       for root, relative in COMPILE_VULKAN],
+        }
+        catalog_data = json.dumps(catalog, sort_keys=True).encode()
+        put(self.catalog_path, catalog_data)
+        profile_source = (
+            "import hashlib, json\n"
+            f"PROFILE = {task.COMPILE_ONLY_PROFILE!r}\n"
+            f"CATALOG_NAME = {task.COMPILE_CATALOG!r}\n"
+            "EFFECTIVE_MANIFEST_PATH = 'compile-input-manifest.jsonl'\n"
+            "OVERLAY_PATH = 'compile-overlay.json'\n"
+            f"SELECTED_TUS = {COMPILE_TUS!r}\n"
+            f"FIXED_EVIDENCE_PATHS = {tuple(sorted((*COMPILE_OVERLAY, *COMPILE_VULKAN)))!r}\n"
+            "def load_catalog(path):\n"
+            "    data = path.read_bytes()\n"
+            f"    if hashlib.sha256(data).hexdigest() != {hashlib.sha256(catalog_data).hexdigest()!r}:\n"
+            "        raise ValueError('fixture pinned catalog changed')\n"
+            "    return json.loads(data)\n"
+            "def effective_identities(catalog):\n"
+            "    return {(row['root'], row['path']): {key: row[key] for key in ('bytes', 'sha256')}\n"
+            "            for row in catalog['effective']}\n"
+            "def vulkan_identities(catalog):\n"
+            "    return {(row['root'], row['path']): {key: row[key] for key in ('bytes', 'sha256')}\n"
+            "            for row in catalog['vulkan']}\n"
+        ).encode()
+        put(self.support / task.COMPILE_HELPERS[0], profile_source)
+        put(self.support / task.COMPILE_HELPERS[1], FAKE_EVIDENCE_SOURCE)
+        put(self.support / "isolated_build_task.py", (ROOT / "scripts/carla/isolated_build_task.py").read_bytes())
 
 
 class IsolatedBuildTests(unittest.TestCase):
@@ -509,7 +705,7 @@ class IsolatedBuildTests(unittest.TestCase):
                 self.assertNotIn("UE_SDKS_ROOT", observed)
 
     def test_host_rejects_reintroduced_sdk_root_in_build_environment(self):
-        for profile in task.PROFILES:
+        for profile in (task.CONTROL, task.DOTNET_FSIZE_PROFILE):
             for root in ("", "/host/sdk-sentinel"):
                 with self.subTest(profile=profile, root=root), self.fresh_fixture():
                     result = self.run_fixture(
@@ -1755,6 +1951,459 @@ class IsolatedBuildTests(unittest.TestCase):
         result = self.run_fixture(result_mutation=omit)
         self.assertEqual(result["status"], "ISOLATED_BUILD_FAILED")
         self.assertIn("omits or adds", result["errors"][0]["error"])
+
+
+class CompileOnlyRunnerTests(unittest.TestCase):
+    setUp = IsolatedBuildTests.setUp
+    run_fixture = IsolatedBuildTests.run_fixture
+
+    @contextmanager
+    def compile_case(self, **kwargs):
+        previous = self.fixture
+        self.scenario = getattr(self, "scenario", 0) + 1
+        base = self.base / ("compile-case-" + str(self.scenario))
+        base.mkdir(mode=0o700)
+        self.fixture = CompileFixture(base, **kwargs)
+        try:
+            with mock.patch.object(launcher, "OUTPUT_ROOT", base), \
+                    mock.patch.object(launcher, "HERE", self.fixture.support), \
+                    mock.patch.object(launcher, "preparation_module", return_value=self.fixture.prep), \
+                    mock.patch.object(task, "_compile_profile", None):
+                yield self.fixture
+        finally:
+            self.fixture = previous
+
+    def run_compile(self, **kwargs):
+        return self.run_fixture(profile=task.COMPILE_ONLY_PROFILE, **kwargs)
+
+    def test_fixed_compile_profile_plan_and_no_argument_compatibility(self):
+        missing = self.base / "baseline-plan-only"
+        self.assertEqual(task.fixed_command(), FIXED_COMMAND)
+        self.assertEqual(task.fixed_command(task.DOTNET_FSIZE_PROFILE), FIXED_COMMAND)
+        self.assertEqual(task.fixed_command(task.COMPILE_ONLY_PROFILE), FIXED_COMMAND + ["-NoLink"])
+        with mock.patch("sys.stdout", new=io.StringIO()) as stream:
+            self.assertEqual(launcher.main([
+                "--preparation-dir", str(missing), "--profile", task.COMPILE_ONLY_PROFILE,
+            ]), 0)
+        value = json.loads(stream.getvalue())
+        self.assertEqual(value["command"], FIXED_COMMAND + ["-NoLink"])
+        self.assertEqual(value["expected_fsize_bytes"], 2199023255552)
+        self.assertEqual(value["host_disk_monitor_policy"], launcher.disk_monitor_policy())
+        self.assertEqual(value["limits"]["memory"], 32 * task.GIB)
+        self.assertEqual(value["limits"]["memory_swap"], 32 * task.GIB)
+        self.assertEqual(value["limits"]["wall_seconds"], 4 * 60 * 60)
+        self.assertFalse(missing.exists())
+
+    def test_profile_preparation_pairing_never_infers_or_downgrades(self):
+        result = self.run_compile(mode="noop")
+        self.assertEqual(result["status"], "ISOLATED_BUILD_FAILED")
+        self.assertFalse(result["container_started"])
+        self.assertIsNone(self.docker)
+        with self.compile_case() as fixture:
+            for profile in (task.CONTROL, task.DOTNET_FSIZE_PROFILE):
+                with self.subTest(profile=profile), self.assertRaises(ValueError):
+                    launcher.validate_receipt(fixture.run, fixture.receipt, profile)
+            launcher.validate_receipt(fixture.run, fixture.receipt, task.COMPILE_ONLY_PROFILE)
+            for change in (
+                {"profile": task.CONTROL}, {"schema_version": 1}, {"extra": "unreviewed"},
+                {"compile_input_manifest": dict(fixture.receipt["compile_input_manifest"], path="other.jsonl")},
+                {"compile_overlay": dict(fixture.receipt["compile_overlay"], bytes=True)},
+            ):
+                with self.subTest(change=change), self.assertRaises(ValueError):
+                    launcher.validate_receipt(fixture.run, dict(fixture.receipt, **change),
+                                              task.COMPILE_ONLY_PROFILE)
+
+    def test_success_requires_proof_but_needs_no_binary_or_stage(self):
+        with self.compile_case() as fixture, \
+                mock.patch.object(task, "copy_stage", side_effect=AssertionError("NoLink stage copy")):
+            original_base = (fixture.run / "snapshot-manifest.jsonl").read_bytes()
+            original_source_identity = copy.deepcopy(fixture.receipt["source_identity"])
+            result = self.run_compile(mode="noop")
+            self.assertEqual(result["status"], "COMPILE_ONLY_PASS_PARTIAL", result["errors"])
+            self.assertEqual(result["container_exit"], 0)
+            built = result["task_result"]
+            self.assertEqual(built["task_exit"], 0)
+            self.assertEqual(built["ubt_exit"], 0)
+            self.assertEqual(built["source_to_binary"], "UNKNOWN")
+            self.assertFalse(built["full_action_binding"])
+            self.assertEqual(built["thread_start_linkage"], "UNPROVEN")
+            self.assertEqual(built["scope"], task.SCOPE)
+            self.assertEqual(built["bridge"], "NOT_IMPLEMENTED")
+            self.assertEqual(built["command"], FIXED_COMMAND + ["-NoLink"])
+            self.assertEqual(built["observed_actions"]["compile"], 0)
+            self.assertNotIn("stage", built)
+            self.assertFalse((fixture.roots["carla"] / task.BINARY).exists())
+            self.assertFalse((Path(result["attempt_dir"]) / "output/stage").exists())
+            self.assertTrue(result["original_sources_preserved"])
+            self.assertEqual(fixture.prep.validate_prepared_snapshot.call_count, 2)
+            fixture.prep.validate_original_sources.assert_called_once_with(fixture.run)
+            self.assertEqual((fixture.run / "snapshot-manifest.jsonl").read_bytes(), original_base)
+            self.assertEqual(result["source_identity"], original_source_identity)
+            self.assertTrue(result["cleaned"])
+            self.assertEqual(built["effective_fsize"], [2199023255552] * 2)
+            launcher.validate_disk_monitor(result["host_disk_monitor"], fixture.run,
+                                           launcher.BindPins.identity(fixture.run.stat()))
+            self.assertIn("fsize=2199023255552:2199023255552", self.docker.arguments)
+            self.assertEqual(self.docker.arguments[-2:], ["--profile", task.COMPILE_ONLY_PROFILE])
+
+    def test_fixed_inputs_are_bound_to_effective_manifest_and_host_hashes(self):
+        with self.compile_case() as fixture:
+            result = self.run_compile(mode="noop")
+            self.assertEqual(result["status"], "COMPILE_ONLY_PASS_PARTIAL", result["errors"])
+            output = Path(result["attempt_dir"]) / "output"
+            before = launcher.read_inventory(output / "artifacts-before.jsonl")
+            after = launcher.read_inventory(output / "artifacts-after.jsonl", fixture.roots)
+            self.assertEqual(before, launcher.prepared_inventory(fixture.run, task.COMPILE_ONLY_PROFILE))
+            self.assertNotEqual(before, launcher.prepared_inventory(fixture.run))
+            self.assertEqual(len(COMPILE_OVERLAY), 17)
+            self.assertEqual(len(COMPILE_VULKAN), 11)
+            for key in (*COMPILE_OVERLAY, *COMPILE_VULKAN):
+                self.assertEqual(before[key], after[key])
+                self.assertTrue(task.selected_evidence(*key, task.COMPILE_ONLY_PROFILE))
+                self.assertFalse(task.selected_evidence(*key))
+
+    def test_fixed_task_package_records_source_and_copied_identities(self):
+        with self.compile_case():
+            result = self.run_compile(mode="noop")
+            self.assertEqual(result["status"], "COMPILE_ONLY_PASS_PARTIAL", result["errors"])
+            input_dir = Path(result["attempt_dir"]) / "input"
+            expected_names = {*task.COMPILE_HELPERS, task.COMPILE_CATALOG}
+            seals = result["compile_support_seals"]
+            self.assertEqual(set(seals["sources"]), expected_names)
+            self.assertEqual(seals["sources"], seals["copies"])
+            self.assertEqual(seals["copies"], result["task_result"]["compile_support"])
+            self.assertEqual({path.name for path in input_dir.iterdir()},
+                             expected_names | {"isolated_build_task.py"})
+            for name in expected_names:
+                self.assertEqual(task.file_identity(input_dir / name), seals["copies"][name])
+            mounts = launcher.mount_table(self.fixture.run, Path(result["attempt_dir"]))
+            self.assertEqual(mounts["/task"], (input_dir, True))
+
+    def test_explicit_adjacent_imports_work_with_isolated_python_and_poisoned_pythonpath(self):
+        with self.compile_case() as fixture:
+            result = self.run_compile(mode="noop")
+            input_dir = Path(result["attempt_dir"]) / "input"
+            program = (
+                "import importlib.util,json,sys; "
+                "s=importlib.util.spec_from_file_location('task_fixture',sys.argv[1]); "
+                "m=importlib.util.module_from_spec(s); s.loader.exec_module(m); "
+                "h,e,c,ids=m.compile_support(); "
+                "print(json.dumps({'profile':h.PROFILE,'files':sorted(ids)}))"
+            )
+            with mock.patch.dict(os.environ, {"PYTHONPATH": "/untrusted/site"}):
+                process = subprocess.run(
+                    [sys.executable, "-I", "-B", "-S", "-c", program,
+                     str(input_dir / "isolated_build_task.py")],
+                    check=True, capture_output=True, timeout=5,
+                )
+            self.assertEqual(json.loads(process.stdout)["profile"], task.COMPILE_ONLY_PROFILE)
+            self.assertEqual(json.loads(process.stdout)["files"],
+                             sorted((*task.COMPILE_HELPERS, task.COMPILE_CATALOG)))
+            self.assertFalse(list(input_dir.glob("__pycache__")))
+
+    def test_missing_helper_or_catalog_fails_before_container_creation(self):
+        for filename in (*task.COMPILE_HELPERS, task.COMPILE_CATALOG):
+            with self.subTest(filename=filename), self.compile_case() as fixture:
+                source = fixture.catalog_path if filename == task.COMPILE_CATALOG else fixture.support / filename
+                source.unlink()
+                result = self.run_compile(mode="noop")
+                self.assertEqual(result["status"], "ISOLATED_BUILD_FAILED")
+                self.assertEqual(result["failure_stage"], "compile-support")
+                self.assertFalse(result["container_started"])
+                self.assertIsNone(self.docker)
+
+    def test_changed_or_symlink_catalog_fails_before_container_creation(self):
+        for mode in ("changed", "symlink"):
+            with self.subTest(mode=mode), self.compile_case() as fixture:
+                if mode == "changed":
+                    put(fixture.catalog_path, b"{}")
+                else:
+                    other = fixture.catalog_path.with_name("other.json")
+                    fixture.catalog_path.rename(other)
+                    fixture.catalog_path.symlink_to(other)
+                result = self.run_compile(mode="noop")
+                self.assertEqual(result["status"], "ISOLATED_BUILD_FAILED")
+                self.assertFalse(result["container_started"])
+
+    def test_malformed_helper_or_missing_api_has_structured_failure(self):
+        for source in (b"syntax error :\n", b"PROFILE = 'unreviewed'\n"):
+            with self.subTest(source=source), self.compile_case() as fixture:
+                put(fixture.support / task.COMPILE_HELPERS[0], source)
+                result = self.run_compile(mode="noop")
+                self.assertEqual(result["status"], "ISOLATED_BUILD_FAILED")
+                self.assertEqual(result["failure_stage"], "compile-support")
+                self.assertFalse(result["container_started"])
+                self.assertTrue(result["report_persisted"])
+
+    def test_effective_metadata_is_sealed_before_any_container_creation(self):
+        for filename in ("compile-input-manifest.jsonl", "compile-overlay.json"):
+            for mode in ("missing", "changed"):
+                with self.subTest(filename=filename, mode=mode), self.compile_case() as fixture:
+                    path = fixture.run / filename
+                    if mode == "missing":
+                        path.unlink()
+                    else:
+                        put(path, path.read_bytes() + b"\n")
+                    result = self.run_compile(mode="noop")
+                    self.assertEqual(result["status"], "ISOLATED_BUILD_FAILED")
+                    self.assertFalse(result["container_started"])
+                    self.assertIsNone(self.docker)
+
+    def test_host_and_copied_helper_drift_at_start_are_rejected(self):
+        for filename in (*task.COMPILE_HELPERS, task.COMPILE_CATALOG):
+            for which in ("source", "copy"):
+                for phase in (1, 2):
+                    with self.subTest(filename=filename, which=which, phase=phase), self.compile_case():
+                        def mutate(value, docker):
+                            if docker.calls.count("inspect") == phase:
+                                source = launcher.compile_support_paths()[filename] if which == "source" \
+                                    else docker.attempt / "input" / filename
+                                put(source, source.read_bytes() + b"\n")
+                        result = self.run_compile(mode="noop", mutate=mutate)
+                        self.assertEqual(result["status"], "ISOLATED_BUILD_FAILED")
+                        self.assertFalse(result["container_started"])
+                        self.assertNotIn("start", self.docker.calls)
+                        self.assertTrue(result["cleaned"])
+
+    def test_host_rechecks_helper_seals_after_container_completion(self):
+        with self.compile_case():
+            def mutate(value, docker):
+                source = docker.attempt / "input" / task.COMPILE_HELPERS[1]
+                put(source, source.read_bytes() + b"\n")
+            result = self.run_compile(mode="noop", result_mutation=mutate)
+            self.assertEqual(result["status"], "ISOLATED_BUILD_FAILED")
+            self.assertEqual(result["failure_stage"], "compile-support")
+            self.assertTrue(result["cleaned"])
+            self.assertTrue(result["original_sources_preserved"])
+
+    def test_effective_manifest_missing_changed_or_resealed_after_start_cannot_pass(self):
+        for mode in ("missing", "changed", "resealed"):
+            with self.subTest(mode=mode), self.compile_case() as fixture:
+                def mutate(value, docker):
+                    path = fixture.run / "compile-input-manifest.jsonl"
+                    if mode == "missing":
+                        path.unlink()
+                    else:
+                        put(path, path.read_bytes() + b"\n")
+                        if mode == "resealed":
+                            fixture.receipt["compile_input_manifest"].update(task.file_identity(path))
+                            put(fixture.run / "preparation.json", json.dumps(fixture.receipt).encode())
+                result = self.run_compile(mode="noop", result_mutation=mutate)
+                self.assertEqual(result["status"], "ISOLATED_BUILD_FAILED")
+                self.assertFalse(result["original_sources_preserved"])
+                self.assertTrue(result["cleaned"])
+
+    def test_fixed_input_drift_and_omitted_before_records_are_rejected(self):
+        for mode in ("changed-input", "omitted-before"):
+            with self.subTest(mode=mode), self.compile_case() as fixture:
+                def mutate(value, docker):
+                    root, relative = COMPILE_VULKAN[0]
+                    if mode == "changed-input":
+                        put(fixture.roots[root] / relative, b"changed Vulkan input")
+                    else:
+                        path = docker.attempt / "output/artifacts-before.jsonl"
+                        rows = [json.loads(line) for line in path.read_bytes().splitlines()]
+                        rows = [row for row in rows if (row["root"], row["path"]) != (root, relative)]
+                        put(path, b"".join((json.dumps(row) + "\n").encode() for row in rows))
+                        value["inventory"]["artifacts-before.jsonl"] = task.file_identity(path)
+                result = self.run_compile(mode="noop", result_mutation=mutate)
+                self.assertEqual(result["status"], "ISOLATED_BUILD_FAILED")
+                self.assertEqual(result["failure_stage"], "output-validation")
+                self.assertTrue(result["cleaned"])
+
+    def test_forged_selected_proof_or_changed_replay_output_is_rejected_by_host(self):
+        for mode in ("missing", "macro0", "output", "descriptor"):
+            with self.subTest(mode=mode), self.compile_case():
+                def mutate(value, docker):
+                    output = docker.attempt / "output"
+                    path = output / "selected/compile-evidence.json"
+                    if mode == "missing":
+                        path.unlink()
+                    elif mode == "output":
+                        put(output / "selected/replay.o", b"tampered replay")
+                    elif mode == "descriptor":
+                        value["compile_evidence"]["path"] = "../proof.json"
+                    else:
+                        proof = json.loads(path.read_bytes())
+                        proof["macro_scan"]["CARLA_UE_COMPILE_ONLY_20261205"] = "0"
+                        put(path, json.dumps(proof).encode())
+                        value["compile_evidence"].update(task.file_identity(path))
+                result = self.run_compile(mode="noop", result_mutation=mutate)
+                self.assertEqual(result["status"], "ISOLATED_BUILD_FAILED")
+                self.assertEqual(result["failure_stage"], "output-validation")
+                self.assertTrue(result["original_sources_preserved"])
+                self.assertTrue(result["cleaned"])
+
+    def test_cached_binary_compile_labels_and_macro_zero_cannot_replace_proof(self):
+        for proof_mode in ("no-action", "macro0"):
+            with self.subTest(proof_mode=proof_mode), \
+                    self.compile_case(proof_mode=proof_mode, cached_binary=True):
+                result = self.run_compile(mode="compile")
+                self.assertEqual(result["status"], "BUILD_TASK_FAILED", result["errors"])
+                built = result["task_result"]
+                self.assertEqual(built["ubt_exit"], 0)
+                self.assertEqual(built["task_exit"], 1)
+                self.assertEqual(built["failure_stage"], "selected-compile-evidence")
+                self.assertEqual(built["source_to_binary"], "UNKNOWN")
+                output = Path(result["attempt_dir"]) / "output"
+                self.assertTrue((output / "selected/replay.log").exists())
+                self.assertTrue((output / "ubt.stdout").exists())
+                self.assertFalse((output / "stage").exists())
+                self.assertTrue(result["cleaned"])
+
+    def test_classification_never_promotes_binary_or_log_observations_without_proof(self):
+        before = {("carla", task.BINARY): {"bytes": 1, "sha256": "a" * 64}}
+        after = {("carla", task.BINARY): {"bytes": 2, "sha256": "b" * 64}}
+        for proof in (None, {}, {"status": "SELECTED_COMPILE_PASS_PARTIAL"}):
+            value = task.classify(before, after, {"compile": 6, "link": 1, "other": 0}, 0,
+                                  profile=task.COMPILE_ONLY_PROFILE, compile_evidence=proof)
+            self.assertEqual(value["status"], "BUILD_NO_NEW_OUTPUT")
+            self.assertEqual(value["source_to_binary"], "UNKNOWN")
+
+    def test_real_failed_exit_and_signal_remain_raw_and_skip_selected_collection(self):
+        for mode, raw, observed in (("failure", 42, 42), ("signal", -25, 1)):
+            with self.subTest(mode=mode), self.compile_case():
+                result = self.run_compile(mode=mode)
+                self.assertEqual(result["status"], "BUILD_FAILED", result["errors"])
+                built = result["task_result"]
+                self.assertEqual(built["ubt_exit"], raw)
+                self.assertEqual(result["container_exit"], observed)
+                self.assertEqual(built["errors"], task.process_errors(raw))
+                self.assertNotIn("compile_evidence", built)
+                self.assertFalse((Path(result["attempt_dir"]) / "output/selected").exists())
+                self.assertTrue(result["original_sources_preserved"])
+                self.assertTrue(result["cleaned"])
+
+    def test_timeout_oom_and_monitor_failures_cannot_promote_compile_evidence(self):
+        for mode in ("timeout", "oom", "monitor"):
+            with self.subTest(mode=mode), self.compile_case():
+                def mutate(value, docker):
+                    if mode == "oom" and docker.started and not docker.running:
+                        value["State"]["OOMKilled"] = True
+                patcher = mock.patch.object(launcher.DiskMonitor, "sample",
+                                           side_effect=ValueError("fixture monitor failure")) \
+                    if mode == "monitor" else nullcontext()
+                with patcher:
+                    result = self.run_compile(mode="noop", timeout=mode == "timeout", mutate=mutate)
+                self.assertEqual(result["status"], "ISOLATED_BUILD_FAILED")
+                self.assertTrue(result["cleaned"])
+                self.assertEqual(result["source_to_binary"], "UNKNOWN")
+                if mode == "oom":
+                    self.assertTrue(result["container_postbuild_state"]["OOMKilled"])
+                    self.assertEqual(result["container_exit"], 0)
+                if mode == "timeout":
+                    self.assertIn("stop", self.docker.calls)
+
+    def test_original_drift_and_stage_forgery_remain_failures(self):
+        for mode in ("original", "stage", "scope", "sdk", "tracked-patch", "bounded-source", "base", "overlay"):
+            with self.subTest(mode=mode), self.compile_case():
+                def mutate(value, docker):
+                    if mode == "stage":
+                        (docker.attempt / "output/stage").mkdir()
+                    elif mode == "scope":
+                        value["scope"]["profile_enabled"] = True
+                    elif mode == "sdk":
+                        value["environment"]["UE_SDKS_ROOT"] = ""
+                    elif mode in ("tracked-patch", "bounded-source", "base", "overlay"):
+                        filename = {
+                            "tracked-patch": "source-identity/ue-tracked.patch",
+                            "bounded-source": "source-identity/ue-bounded.jsonl",
+                            "base": "snapshot-manifest.jsonl", "overlay": "compile-overlay.json",
+                        }[mode]
+                        path = self.fixture.run / filename
+                        put(path, path.read_bytes() + b"\n")
+                result = self.run_compile(mode="noop", original_drift=mode == "original",
+                                          result_mutation=mutate)
+                self.assertEqual(result["status"], "ISOLATED_BUILD_FAILED")
+                self.assertTrue(result["cleaned"])
+                if mode in ("original", "tracked-patch", "bounded-source", "base", "overlay"):
+                    self.assertFalse(result["original_sources_preserved"])
+
+    def test_total_deadline_is_shared_by_inventories_build_and_selected_actions(self):
+        with self.compile_case() as fixture:
+            seen = []
+            original_inventory = task.inventory
+            original_build = fixture.build
+            def inventory(*args, **kwargs):
+                seen.append(("inventory", kwargs["deadline"]))
+                return original_inventory(*args, **kwargs)
+            def build(output, mode):
+                return original_build(output, mode)
+            with mock.patch.object(task, "inventory", side_effect=inventory), \
+                    mock.patch.object(fixture, "build", side_effect=build):
+                result = self.run_compile(mode="noop")
+            self.assertEqual(result["status"], "COMPILE_ONLY_PASS_PARTIAL", result["errors"])
+            output = Path(result["attempt_dir"]) / "output"
+            proof = json.loads((output / "selected/compile-evidence.json").read_bytes())
+            self.assertEqual(len(seen), 2)
+            self.assertEqual(seen[0][1], seen[1][1])
+            self.assertEqual(seen[0][1], proof["fixture_deadline"])
+            self.assertEqual(seen[0][1], fixture.build_options["deadline"])
+            self.assertEqual(fixture.build_options["initial_free"], FREE_SPACE.free)
+            empty_output = self.base / "expired-build"
+            empty_output.mkdir()
+            with mock.patch.object(task.subprocess, "Popen") as process, \
+                    self.assertRaisesRegex(ValueError, "BUILD_TIMEOUT"):
+                task.run_build(empty_output, profile=task.COMPILE_ONLY_PROFILE,
+                               deadline=0, initial_free=FREE_SPACE.free)
+            process.assert_not_called()
+
+    def test_task_deadline_starts_before_preflight_and_prevents_inventory(self):
+        with self.compile_case() as fixture:
+            output = self.base / "deadline-task"
+            output.mkdir()
+            clock = [100.0]
+            def dependencies(roots, **kwargs):
+                clock[0] += task.MAX_SECONDS + 1
+            with mock.patch.object(task.time, "monotonic", side_effect=lambda: clock[0]), \
+                    mock.patch.object(task, "compile_support", return_value=(None, None, None, {})), \
+                    mock.patch.object(task, "fixed_compile_identities"), \
+                    mock.patch.object(task, "require_dependencies", side_effect=dependencies), \
+                    mock.patch.object(task, "tool_identities", return_value={}), \
+                    mock.patch.object(task, "image_link_input_identities", return_value={}), \
+                    mock.patch.object(task.resource, "setrlimit"), \
+                    mock.patch.object(task.resource, "getrlimit", return_value=(2199023255552,) * 2), \
+                    mock.patch.object(task, "inventory") as inventory:
+                value, code = task.execute_task(output, task.COMPILE_ONLY_PROFILE)
+            self.assertEqual(code, 1)
+            self.assertIn("total task deadline", value["errors"][0]["error"])
+            inventory.assert_not_called()
+
+    def test_real_python_child_timeout_retains_reaped_raw_exit(self):
+        with self.compile_case() as fixture:
+            output = self.base / "bounded-python-child"
+            output.mkdir()
+            command = [sys.executable, "-I", "-B", "-S", "-c", "import time; time.sleep(2)"]
+            with mock.patch.object(task, "ROOTS", fixture.roots), \
+                    mock.patch.object(task, "fixed_command", return_value=command), \
+                    self.assertRaisesRegex(task.BuildFailure, "BUILD_TIMEOUT") as failure:
+                task.run_build(output, profile=task.COMPILE_ONLY_PROFILE,
+                               deadline=task.time.monotonic() + 0.03, initial_free=FREE_SPACE.free)
+            self.assertEqual(failure.exception.raw_returncode, -9)
+            self.assertTrue((output / "ubt.stdout").exists())
+            self.assertTrue((output / "ubt.stderr").exists())
+
+    def test_task_timeout_failure_retains_raw_signal_partial_logs_and_before_inventory(self):
+        with self.compile_case() as fixture:
+            original_build = fixture.build
+            def timeout(output, mode):
+                original_build(output, mode)
+                raise task.BuildFailure("BUILD_TIMEOUT: bounded fixture child reaped", -9)
+            with mock.patch.object(fixture, "build", side_effect=timeout):
+                result = self.run_compile(mode="noop")
+            self.assertEqual(result["status"], "BUILD_TASK_FAILED", result["errors"])
+            built = result["task_result"]
+            self.assertEqual(built["failure_stage"], "ubt")
+            self.assertEqual(built["ubt_exit"], -9)
+            self.assertEqual(built["task_exit"], 1)
+            self.assertIn(task.process_errors(-9)[0], built["errors"])
+            self.assertIn("BUILD_TIMEOUT", built["errors"][-1]["error"])
+            output = Path(result["attempt_dir"]) / "output"
+            self.assertTrue((output / "artifacts-before.jsonl").exists())
+            self.assertTrue((output / "ubt.stdout").exists())
+            self.assertNotIn("compile_evidence", built)
+            self.assertTrue(result["original_sources_preserved"])
+            self.assertTrue(result["cleaned"])
 
 
 if __name__ == "__main__":

@@ -5,6 +5,7 @@ from __future__ import annotations
 
 from contextlib import contextmanager, ExitStack
 import hashlib
+import importlib.util
 import json
 import os
 from pathlib import Path, PurePosixPath
@@ -15,14 +16,21 @@ import shutil
 import signal
 import stat
 import subprocess
+import sys
 import time
+from types import SimpleNamespace
 
 
 GIB = 1024**3
 MAX_FILE = 8 * GIB
 CONTROL = "control"
 DOTNET_FSIZE_PROFILE = "dotnet-fsize-2tib"
-PROFILES = (CONTROL, DOTNET_FSIZE_PROFILE)
+COMPILE_ONLY_PROFILE = "ue-gbh-compile-only-20261205"
+PROFILES = (CONTROL, DOTNET_FSIZE_PROFILE, COMPILE_ONLY_PROFILE)
+COMPILE_HELPERS = ("ue_compile_profile.py", "ue_compile_evidence.py")
+COMPILE_CATALOG = "ue-compile-only-20261205.json"
+HERE = Path(__file__).absolute().parent
+_compile_profile = None
 DOTNET_PROCESS_FSIZE = 2199023255552
 MAX_LOG = 128 * 1024**2
 MAX_JSON = 4 * 1024**2
@@ -87,7 +95,12 @@ EVIDENCE_SUFFIXES = {
 def process_fsize(profile: str = CONTROL) -> int:
     if type(profile) is not str or profile not in PROFILES:
         raise ValueError("unknown fixed build profile")
-    return DOTNET_PROCESS_FSIZE if profile == DOTNET_FSIZE_PROFILE else MAX_FILE
+    return DOTNET_PROCESS_FSIZE if profile in (DOTNET_FSIZE_PROFILE, COMPILE_ONLY_PROFILE) else MAX_FILE
+
+
+def monitored_profile(profile: str) -> bool:
+    process_fsize(profile)
+    return profile in (DOTNET_FSIZE_PROFILE, COMPILE_ONLY_PROFILE)
 
 
 def task_limits(profile: str = CONTROL) -> dict:
@@ -195,8 +208,9 @@ def write_json(path: Path, value: dict) -> None:
     write_new(path, (json.dumps(value, indent=2, sort_keys=True) + "\n").encode())
 
 
-def fixed_command() -> list[str]:
-    return [
+def fixed_command(profile: str = CONTROL) -> list[str]:
+    process_fsize(profile)
+    command = [
         str(DOTNET), str(ROOTS["ue"] / UBT),
         "CarlaUnreal", "LinuxArm64", "Development", "-architecture=arm64",
         f"-project={ROOTS['carla'] / PROJECT}/CarlaUnreal.uproject",
@@ -204,6 +218,91 @@ def fixed_command() -> list[str]:
         "-NoUBA", "-NoUBALocal", "-NoXGE", "-NoFASTBuild", "-NoSNDBS",
         "-Verbose", "-Log=/output/ubt.log",
     ]
+    return command + (["-NoLink"] if profile == COMPILE_ONLY_PROFILE else [])
+
+
+def load_fixed_module(path: Path, name: str):
+    """Use explicit reviewed neighbors, including under python -I -B -S."""
+    identity = file_identity(path, MAX_JSON)
+    data = read_bytes(path, MAX_JSON)
+    if {"bytes": len(data), "sha256": hashlib.sha256(data).hexdigest()} != identity:
+        raise ValueError(f"fixed compile helper changed before loading: {path.name}")
+    spec = importlib.util.spec_from_file_location(name, path)
+    if spec is None or spec.loader is None:
+        raise ValueError(f"cannot load fixed compile helper: {path.name}")
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[name] = module
+    # Compile the sealed source bytes directly; do not read or write adjacent pyc files.
+    try:
+        exec(compile(data, str(path), "exec"), module.__dict__)
+    except Exception as error:
+        sys.modules.pop(name, None)
+        raise ValueError(f"cannot load fixed compile helper {path.name}: {error}") from error
+    if file_identity(path, MAX_JSON) != identity:
+        raise ValueError(f"fixed compile helper changed while loading: {path.name}")
+    return module, identity
+
+
+def compile_profile():
+    global _compile_profile
+    if _compile_profile is None:
+        _compile_profile, _ = load_fixed_module(HERE / COMPILE_HELPERS[0], "ue_compile_profile")
+    if getattr(_compile_profile, "PROFILE", None) != COMPILE_ONLY_PROFILE:
+        raise ValueError("fixed compile helper profile differs")
+    return _compile_profile
+
+
+def compile_support():
+    global _compile_profile
+    _compile_profile, profile_identity = load_fixed_module(
+        HERE / COMPILE_HELPERS[0], "ue_compile_profile")
+    helper = compile_profile()
+    evidence, evidence_identity = load_fixed_module(
+        HERE / COMPILE_HELPERS[1], "ue_compile_evidence")
+    if getattr(helper, "CATALOG_NAME", None) != COMPILE_CATALOG \
+            or not all(callable(getattr(helper, name, None)) for name in (
+                "load_catalog", "effective_identities", "vulkan_identities")) \
+            or not all(callable(getattr(evidence, name, None)) for name in (
+                "collect_selected_evidence", "validate_selected_evidence")):
+        raise ValueError("fixed compile catalog name differs")
+    catalog = helper.load_catalog(HERE / COMPILE_CATALOG)
+    return helper, evidence, catalog, {
+        COMPILE_HELPERS[0]: profile_identity,
+        COMPILE_HELPERS[1]: evidence_identity,
+        COMPILE_CATALOG: file_identity(HERE / COMPILE_CATALOG, MAX_JSON),
+    }
+
+
+def fixed_compile_identities(helper, catalog) -> dict:
+    effective, vulkan = helper.effective_identities(catalog), helper.vulkan_identities(catalog)
+    paths = tuple(helper.FIXED_EVIDENCE_PATHS)
+    if len(effective) != 17 or len(vulkan) != 11 or set(effective) & set(vulkan) \
+            or len(paths) != 28 or len(set(paths)) != 28 \
+            or set(paths) != set(effective) | set(vulkan):
+        raise ValueError("fixed compile evidence path set differs")
+    identities = {**effective, **vulkan}
+    for (root, relative), identity in identities.items():
+        if root not in ROOTS or relative_path(relative) != relative \
+                or type(identity) is not dict or set(identity) != {"bytes", "sha256"} \
+                or type(identity["bytes"]) is not int or not 0 < identity["bytes"] <= MAX_FILE \
+                or not re.fullmatch(r"[0-9a-f]{64}", str(identity["sha256"])):
+            raise ValueError("fixed compile evidence identity differs")
+    return identities
+
+
+def validate_compile_inputs(before: dict, after: dict, helper, catalog) -> None:
+    for key, identity in fixed_compile_identities(helper, catalog).items():
+        if before.get(key) != identity or after.get(key) != identity:
+            raise ValueError("fixed compile input differs from catalog before/after")
+
+
+def evidence_api():
+    names = (
+        "regular_file", "directory_fd", "file_identity", "read_bytes", "write_new",
+        "write_json", "check_disk_budget", "build_environment", "tool_paths", "SCOPE",
+        "ROOTS", "MAX_FILE", "MAX_JSON", "MAX_LOG", "MAX_HASH_BYTES", "MAX_ENTRIES",
+    )
+    return SimpleNamespace(**{name: globals()[name] for name in names})
 
 
 def build_environment() -> dict[str, str]:
@@ -237,7 +336,7 @@ def tool_paths(roots: dict[str, Path]) -> dict[str, Path]:
     return candidates
 
 
-def tool_identities(roots: dict[str, Path]) -> dict:
+def tool_identities(roots: dict[str, Path], *, deadline=None) -> dict:
     result = {}
     for name, path in tool_paths(roots).items():
         relative = path.relative_to(roots["ue"]).as_posix() if path.is_relative_to(roots["ue"]) else None
@@ -255,14 +354,15 @@ def tool_identities(roots: dict[str, Path]) -> dict:
             raise ValueError(f"MISSING_DEPENDENCY: non-executable tool {path}")
         result[name] = {
             "path": str(path), "resolved_path": str(resolved),
-            **file_identity(resolved, owned=resolved.is_relative_to(roots["ue"])),
+            **file_identity(resolved, owned=resolved.is_relative_to(roots["ue"]),
+                            **({"deadline": deadline} if deadline is not None else {})),
         }
         if expected_target is not None:
             result[name]["link_target"] = expected_target
     return result
 
 
-def image_link_input_identities() -> dict:
+def image_link_input_identities(*, deadline=None) -> dict:
     result = {}
     for name in IMAGE_LINK_INPUTS:
         path = Path(name)
@@ -270,13 +370,15 @@ def image_link_input_identities() -> dict:
             resolved = path.resolve(strict=True)
             if not resolved.is_relative_to("/usr"):
                 raise ValueError("image link input escapes /usr")
-            result[name] = {"resolved_path": str(resolved), **file_identity(resolved, owned=False)}
+            result[name] = {"resolved_path": str(resolved),
+                            **file_identity(resolved, owned=False,
+                                            **({"deadline": deadline} if deadline is not None else {}))}
         except (OSError, ValueError) as error:
             raise ValueError(f"MISSING_DEPENDENCY: image link input {name}: {error}") from error
     return result
 
 
-def require_dependencies(roots: dict[str, Path]) -> None:
+def require_dependencies(roots: dict[str, Path], *, deadline=None) -> None:
     for root, relative in (
         ("carla", f"{PROJECT}/CarlaUnreal.uproject"),
         ("ue", UBT.replace(".dll", ".runtimeconfig.json")),
@@ -285,7 +387,8 @@ def require_dependencies(roots: dict[str, Path]) -> None:
         *(("cmake_cache", name) for name in CACHE_LIBRARIES),
     ):
         try:
-            file_identity(roots[root] / relative)
+            file_identity(roots[root] / relative,
+                          **({"deadline": deadline} if deadline is not None else {}))
         except (OSError, ValueError) as error:
             raise ValueError(f"MISSING_DEPENDENCY: {root}/{relative}: {error}") from error
     for name in DEFINITIONS:
@@ -295,7 +398,10 @@ def require_dependencies(roots: dict[str, Path]) -> None:
             raise ValueError(f"MISSING_DEPENDENCY: invalid isolated {name}.def link")
 
 
-def selected_evidence(root: str, relative: str) -> bool:
+def selected_evidence(root: str, relative: str, profile: str = CONTROL) -> bool:
+    process_fsize(profile)
+    if profile == COMPILE_ONLY_PROFILE and (root, relative) in compile_profile().FIXED_EVIDENCE_PATHS:
+        return True
     if root == "ue" and relative in IMAGE_TOOL_LINKS:
         return False
     fixed = (root == "carla" and relative in (BINARY, RECEIPT)) \
@@ -306,8 +412,11 @@ def selected_evidence(root: str, relative: str) -> bool:
         and Path(relative).suffix in EVIDENCE_SUFFIXES
 
 
-def evidence_paths(roots: dict[str, Path]):
-    count, deadline = 0, time.monotonic() + SCAN_SECONDS
+def evidence_paths(roots: dict[str, Path], profile: str = CONTROL, *, deadline=None):
+    process_fsize(profile)
+    count, scan_deadline = 0, time.monotonic() + SCAN_SECONDS
+    deadline = min(scan_deadline, deadline) if deadline is not None else scan_deadline
+    compile_paths = compile_profile().FIXED_EVIDENCE_PATHS if profile == COMPILE_ONLY_PROFILE else ()
     cache_links = {
         f"{PROJECT}/Plugins/Carla/{name}.def": roots["cmake_cache"] / "Unreal" / f"{name}.def"
         for name in DEFINITIONS
@@ -316,6 +425,7 @@ def evidence_paths(roots: dict[str, Path]):
         seen = set()
         fixed = [BINARY, RECEIPT] if root == "carla" else list(CACHE_LIBRARIES) \
             if root == "cmake_cache" else []
+        fixed += [relative for key, relative in compile_paths if key == root]
         for relative in fixed:
             path = roots[root] / relative
             if time.monotonic() > deadline:
@@ -324,6 +434,8 @@ def evidence_paths(roots: dict[str, Path]):
                 with directory_fd(path.parent) as parent:
                     metadata = os.stat(path.name, dir_fd=parent, follow_symlinks=False)
             except FileNotFoundError:
+                if (root, relative) in compile_paths:
+                    raise ValueError("missing fixed compile evidence input")
                 continue
             if not stat.S_ISREG(metadata.st_mode):
                 raise ValueError("fixed evidence is not a regular file")
@@ -375,20 +487,27 @@ def evidence_paths(roots: dict[str, Path]):
                                 raise ValueError("unexpected symlink in selected evidence")
                         elif not stat.S_ISREG(metadata.st_mode):
                             raise ValueError("special file in selected evidence")
-                        elif key not in seen and selected_evidence(root, key):
+                        elif key not in seen and (
+                            selected_evidence(root, key, profile) if profile == COMPILE_ONLY_PROFILE
+                            else selected_evidence(root, key)
+                        ):
                             seen.add(key)
                             yield root, key
                     pending.extend(reversed(children))
 
 
-def inventory(roots: dict[str, Path], destination: Path) -> dict:
+def inventory(roots: dict[str, Path], destination: Path, profile: str = CONTROL, *, deadline=None) -> dict:
     result, total, written = {}, 0, 0
-    deadline = time.monotonic() + SCAN_SECONDS
+    process_fsize(profile)
+    scan_deadline = time.monotonic() + SCAN_SECONDS
+    deadline = min(scan_deadline, deadline) if deadline is not None else scan_deadline
     with directory_fd(destination.parent) as parent:
         fd = os.open(destination.name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
                      0o600, dir_fd=parent)
         with os.fdopen(fd, "wb") as stream:
-            for root, relative in evidence_paths(roots):
+            paths = evidence_paths(roots, profile, deadline=deadline) \
+                if profile == COMPILE_ONLY_PROFILE else evidence_paths(roots)
+            for root, relative in paths:
                 if time.monotonic() > deadline or len(result) >= MAX_ENTRIES:
                     raise ValueError("evidence hash time/count bound exceeded")
                 identity = file_identity(roots[root] / relative, deadline=deadline)
@@ -418,11 +537,20 @@ def log_actions(path: Path) -> dict[str, int]:
     return counts
 
 
-def run_build(output: Path) -> int:
-    deadline = time.monotonic() + MAX_SECONDS
-    initial_free = shutil.disk_usage(output).free
+class BuildFailure(ValueError):
+    def __init__(self, message: str, raw_returncode: int):
+        super().__init__(message)
+        self.raw_returncode = raw_returncode
+
+
+def run_build(output: Path, *, profile: str = CONTROL, deadline=None, initial_free=None) -> int:
+    process_fsize(profile)
+    deadline = deadline if deadline is not None else time.monotonic() + MAX_SECONDS
+    initial_free = initial_free if initial_free is not None else shutil.disk_usage(output).free
     if initial_free < 320 * GIB:
         raise ValueError("BUILD_RESERVE: 256 GiB reserve plus 64 GiB growth required")
+    if time.monotonic() >= deadline:
+        raise ValueError("BUILD_TIMEOUT")
     next_reserve_check = time.monotonic()
     sizes = [0, 0]
     with ExitStack() as stack:
@@ -432,7 +560,8 @@ def run_build(output: Path) -> int:
                          0o600)
             logs.append(stack.enter_context(os.fdopen(fd, "wb")))
         process = subprocess.Popen(
-            fixed_command(), cwd=ROOTS["ue"] / "Engine/Source",
+            fixed_command(profile) if profile == COMPILE_ONLY_PROFILE else fixed_command(),
+            cwd=ROOTS["ue"] / "Engine/Source",
             env=build_environment(), stdin=subprocess.DEVNULL,
             stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True,
         )
@@ -462,6 +591,13 @@ def run_build(output: Path) -> int:
                             raise ValueError("BUILD_LOG_LIMIT")
                         logs[index].write(block)
             return process.wait(timeout=max(0.1, deadline - time.monotonic()))
+        except (OSError, ValueError, subprocess.SubprocessError) as error:
+            if profile != COMPILE_ONLY_PROFILE:
+                raise
+            if process.poll() is None:
+                os.killpg(process.pid, signal.SIGKILL)
+            process.wait(timeout=10)
+            raise BuildFailure(str(error), process.returncode) from error
         finally:
             if process.poll() is None:
                 os.killpg(process.pid, signal.SIGKILL)
@@ -481,7 +617,10 @@ def run_build(output: Path) -> int:
                         os.ftruncate(fd, MAX_LOG)
                     finally:
                         os.close(fd)
-                raise ValueError("BUILD_LOG_LIMIT: ubt.log truncated at 128 MiB")
+                message = "BUILD_LOG_LIMIT: ubt.log truncated at 128 MiB"
+                if profile == COMPILE_ONLY_PROFILE:
+                    raise BuildFailure(message, process.returncode)
+                raise ValueError(message)
 
 
 def validate_target_receipt(path: Path) -> None:
@@ -545,14 +684,16 @@ def validate_process_errors(returncode: int | None, errors: object) -> None:
             raise ValueError("UBT process diagnostics differ from raw returncode")
 
 
-def classify(before: dict, after: dict, actions: dict, exit_code: int) -> dict:
+def classify(before: dict, after: dict, actions: dict, exit_code: int, *,
+             profile: str = CONTROL, compile_evidence=None) -> dict:
+    process_fsize(profile)
     changed = [dict(root=root, path=path, identity=identity)
                for (root, path), identity in after.items() if before.get((root, path)) != identity]
     binary_new = any(row["root"] == "carla" and row["path"] == BINARY for row in changed)
     observed = "COMPILATION" if actions["compile"] else "RELINK" if actions["link"] else "NO_ACTION"
     status = "BUILD_FAILED" if exit_code else "BUILD_OUTPUT_PARTIAL" \
         if binary_new and actions["link"] else "BUILD_NO_NEW_OUTPUT"
-    return {
+    result = {
         "status": status, "action_kind": observed, "new_binary": binary_new,
         "receipt_origin": "NEW_CONTENT" if any(
             row["root"] == "carla" and row["path"] == RECEIPT for row in changed
@@ -565,6 +706,19 @@ def classify(before: dict, after: dict, actions: dict, exit_code: int) -> dict:
         "full_action_binding": False,
         "errors": process_errors(exit_code),
     }
+    if profile == COMPILE_ONLY_PROFILE:
+        proof = isinstance(compile_evidence, dict) and all(
+            type(compile_evidence.get(key)) is type(wanted) and compile_evidence.get(key) == wanted
+            for key, wanted in {
+                "schema_version": 1, "profile": profile, "status": "SELECTED_COMPILE_PASS_PARTIAL",
+                "source_to_binary": "UNKNOWN", "full_action_binding": False,
+                "thread_start_linkage": "UNPROVEN",
+            }.items())
+        result.update(
+            status="BUILD_FAILED" if exit_code else "COMPILE_ONLY_PASS_PARTIAL"
+            if proof else "BUILD_NO_NEW_OUTPUT",
+            source_to_binary="UNKNOWN", thread_start_linkage="UNPROVEN")
+    return result
 
 
 def check_disk_budget(output: Path, initial_free: int, additional: int = 0) -> None:
@@ -589,12 +743,14 @@ def copy_stage(source: Path, destination: Path, initial_free: int) -> dict:
 
 
 def execute_task(output: Path = Path("/output"), profile: str = CONTROL) -> tuple[dict, int]:
+    deadline = time.monotonic() + MAX_SECONDS if profile == COMPILE_ONLY_PROFILE else None
     fsize = process_fsize(profile)
     result = {
         "schema_version": 1, "status": "BUILD_TASK_FAILED", "failure_stage": "preflight",
         "profile": profile, "expected_fsize_bytes": fsize,
         "scope": SCOPE.copy(), "bridge": "NOT_IMPLEMENTED", "source_to_binary": "UNKNOWN",
-        "command": fixed_command(), "cwd": "/workspace/unreal-engine/Engine/Source",
+        "command": fixed_command(profile) if profile == COMPILE_ONLY_PROFILE else fixed_command(),
+        "cwd": "/workspace/unreal-engine/Engine/Source",
         "environment": build_environment(), "ubt_exit": None, "errors": [],
         "limits": task_limits(profile),
         "evidence_limitations": [
@@ -603,11 +759,19 @@ def execute_task(output: Path = Path("/output"), profile: str = CONTROL) -> tupl
             "Selected evidence and changed hashes do not establish full source-to-binary binding.",
         ],
     }
-    if profile == DOTNET_FSIZE_PROFILE:
+    if monitored_profile(profile):
         result["evidence_limitations"].append(
             "UBT descendants inherit 2 TiB process fsize, including regular files; "
             "8 GiB remains evidence/hash/staging acceptance, not a native-child generation cap.")
+    if profile == COMPILE_ONLY_PROFILE:
+        result.update(thread_start_linkage="UNPROVEN", full_action_binding=False)
     code = 1
+    helper = evidence = catalog = None
+
+    def check_deadline():
+        if deadline is not None and time.monotonic() >= deadline:
+            raise ValueError("BUILD_TIMEOUT: total task deadline exhausted")
+
     try:
         if os.geteuid() != 1000 or os.getegid() != 1000:
             raise ValueError("build task requires 1000:1000")
@@ -619,9 +783,17 @@ def execute_task(output: Path = Path("/output"), profile: str = CONTROL) -> tupl
             raise ValueError("effective task process fsize differs from fixed profile")
         if list(output.iterdir()):
             raise ValueError("build output directory must be empty")
-        require_dependencies(ROOTS)
-        result["tools"] = tool_identities(ROOTS)
-        result["image_link_inputs"] = image_link_input_identities()
+        if profile == COMPILE_ONLY_PROFILE:
+            helper, evidence, catalog, result["compile_support"] = compile_support()
+            fixed_compile_identities(helper, catalog)
+        if deadline is not None:
+            require_dependencies(ROOTS, deadline=deadline)
+            result["tools"] = tool_identities(ROOTS, deadline=deadline)
+            result["image_link_inputs"] = image_link_input_identities(deadline=deadline)
+        else:
+            require_dependencies(ROOTS)
+            result["tools"] = tool_identities(ROOTS)
+            result["image_link_inputs"] = image_link_input_identities()
         initial_free = shutil.disk_usage(output).free
         if initial_free < 320 * GIB:
             raise ValueError("BUILD_RESERVE: 256 GiB reserve plus 64 GiB growth required")
@@ -629,23 +801,48 @@ def execute_task(output: Path = Path("/output"), profile: str = CONTROL) -> tupl
             "initial_free": initial_free, "reserve_bytes": 256 * GIB,
             "build_growth_bytes": 64 * GIB,
         }
+        check_deadline()
         result["failure_stage"] = "inventory-before"
-        before = inventory(ROOTS, output / "artifacts-before.jsonl")
+        before = inventory(ROOTS, output / "artifacts-before.jsonl", profile, deadline=deadline) \
+            if deadline is not None else inventory(ROOTS, output / "artifacts-before.jsonl")
+        if helper is not None:
+            validate_compile_inputs(before, before, helper, catalog)
         check_disk_budget(output, initial_free)
+        check_deadline()
         result["failure_stage"] = "ubt"
-        result["ubt_exit"] = run_build(output)
+        result["ubt_exit"] = run_build(output, profile=profile, deadline=deadline,
+                                       initial_free=initial_free) if deadline is not None else run_build(output)
         result["errors"].extend(process_errors(result["ubt_exit"]))
         result["failure_stage"] = "inventory-after"
-        after = inventory(ROOTS, output / "artifacts-after.jsonl")
+        after = inventory(ROOTS, output / "artifacts-after.jsonl", profile, deadline=deadline) \
+            if deadline is not None else inventory(ROOTS, output / "artifacts-after.jsonl")
         check_disk_budget(output, initial_free)
+        check_deadline()
         actions = log_actions(output / "ubt.stdout")
         result["observed_actions"] = actions
-        classification = classify(before, after, actions, result["ubt_exit"])
-        result.update({key: value for key, value in classification.items() if key != "errors"})
         result["inventory"] = {
-            name: file_identity(output / name, MAX_INVENTORY)
+            name: file_identity(output / name, MAX_INVENTORY, deadline=deadline) if deadline is not None
+            else file_identity(output / name, MAX_INVENTORY)
             for name in ("artifacts-before.jsonl", "artifacts-after.jsonl")
         }
+        proof = None
+        if helper is not None:
+            validate_compile_inputs(before, after, helper, catalog)
+            if result["ubt_exit"] == 0:
+                result["failure_stage"] = "selected-compile-evidence"
+                result["compile_evidence"] = evidence.collect_selected_evidence(
+                    ROOTS, output, before, after, deadline=deadline,
+                    initial_free=initial_free, task_api=evidence_api(), catalog=catalog)
+                check_deadline()
+                proof = evidence.validate_selected_evidence(
+                    output, ROOTS, result["compile_evidence"], before, after,
+                    task_api=evidence_api(), catalog=catalog)
+                check_disk_budget(output, initial_free)
+                check_deadline()
+        classification = classify(before, after, actions, result["ubt_exit"],
+                                  profile=profile, compile_evidence=proof) if helper is not None \
+            else classify(before, after, actions, result["ubt_exit"])
+        result.update({key: value for key, value in classification.items() if key != "errors"})
         if result["status"] == "BUILD_OUTPUT_PARTIAL":
             result["failure_stage"] = "stage"
             validate_target_receipt(ROOTS["carla"] / RECEIPT)
@@ -657,10 +854,13 @@ def execute_task(output: Path = Path("/output"), profile: str = CONTROL) -> tupl
                 for name, relative in (("CarlaUnreal", BINARY), ("CarlaUnreal.target", RECEIPT))
             }
         code = result["ubt_exit"] if result["ubt_exit"] else \
-            0 if result["status"] == "BUILD_OUTPUT_PARTIAL" else 3
+            0 if result["status"] in ("BUILD_OUTPUT_PARTIAL", "COMPILE_ONLY_PASS_PARTIAL") else 3
         result["failure_stage"] = "complete" if code == 0 else "ubt" \
             if result["ubt_exit"] else "new-output-proof"
     except (OSError, ValueError, subprocess.SubprocessError, RecursionError) as error:
+        if isinstance(error, BuildFailure):
+            result["ubt_exit"] = error.raw_returncode
+            result["errors"].extend(process_errors(error.raw_returncode))
         result["status"] = "MISSING_DEPENDENCY" if "MISSING_DEPENDENCY" in str(error) \
             else "BUILD_TASK_FAILED"
         result["errors"].append({"stage": result["failure_stage"], "error": str(error)})
