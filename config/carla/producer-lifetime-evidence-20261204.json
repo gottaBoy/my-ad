@@ -1,0 +1,1066 @@
+{
+  "schema_version": 1,
+  "audit_kind": "producer-lifetime-20261204",
+  "coverage": "PARTIAL",
+  "bridge": "NOT_IMPLEMENTED",
+  "scope": {
+    "read_only": true,
+    "default_off": true,
+    "full_program_producer_coverage": false,
+    "profile_enabled": false,
+    "engine_integration": false,
+    "engine_runtime_tested": false,
+    "gpu_runtime_tested": false,
+    "carla_runtime_accepted": false,
+    "fault_reproduced": false
+  },
+  "source_files": [
+    {
+      "path": "Engine/Source/Runtime/RHI/Private/PipelineStateCache.cpp",
+      "bytes": 149906,
+      "sha256": "c79572ec0223dfb780426217bb879a02783deec8b7b4578c16a8997e19a8e5a3"
+    },
+    {
+      "path": "Engine/Source/Runtime/RHI/Private/DynamicRHI.cpp",
+      "bytes": 34272,
+      "sha256": "bbae01d79f0474b1eac43b7164b94b8c062e19b9492c1305263b59d1850a5b5f"
+    },
+    {
+      "path": "Engine/Source/Runtime/RHI/Public/DynamicRHI.h",
+      "bytes": 67725,
+      "sha256": "9e47fb56ce09392c6de43059439f90396bd912f994fb7af342c0d95f7bf1d2a9"
+    },
+    {
+      "path": "Engine/Source/Runtime/RHI/Private/RHICommandList.cpp",
+      "bytes": 79966,
+      "sha256": "8573b96b8f4a9c80b20722d0c2c07581717368f5fd72b914cb748c6baf6c2a99"
+    },
+    {
+      "path": "Engine/Source/Runtime/RenderCore/Private/RenderingThread.cpp",
+      "bytes": 58759,
+      "sha256": "81641b4892332caa22ecee27860f07b28824b97600c666396f437dba4ab1da4f"
+    },
+    {
+      "path": "Engine/Source/Runtime/RenderCore/Private/ShaderPipelineCache.cpp",
+      "bytes": 82498,
+      "sha256": "02c8e14fff7f2d20237e9e736f11d28e6f6b3cc5078612d950cbfd3ca9476b5c"
+    },
+    {
+      "path": "Engine/Source/Runtime/Launch/Private/LaunchEngineLoop.cpp",
+      "bytes": 230260,
+      "sha256": "1f3908190c3ce0d3f2676a21c9dece081716a06fb0a74da7b78d4a1a8b371129"
+    },
+    {
+      "path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanPipeline.cpp",
+      "bytes": 139283,
+      "sha256": "63500c0b2c096ba808cce1de0ca527cb4510b5e81b962b87762bcc58b0570952"
+    },
+    {
+      "path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanDevice.cpp",
+      "bytes": 64358,
+      "sha256": "1e5fd5522e7ba12eeeac6ad5ea7a13bbe25859756701927a0102e2e0a2eaf3b7"
+    },
+    {
+      "path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanRHI.cpp",
+      "bytes": 88265,
+      "sha256": "4f8725d209b81d479d8d8e60e2655710f3e6afb6f7ca840c414bac8f9a5474fd"
+    },
+    {
+      "path": "Engine/Source/Runtime/Core/Public/Async/TaskGraphInterfaces.h",
+      "bytes": 66488,
+      "sha256": "ca04a1de3ba7093e51faa5fb9b339512b36dcb2e5b786fba6295165ffeda4a56"
+    },
+    {
+      "path": "Engine/Source/Runtime/Core/Public/Async/AsyncWork.h",
+      "bytes": 16548,
+      "sha256": "e4c3f74412754cefc7fcdeeb3693a728c6fb2ce26487d8c950f0410f4c83f439"
+    },
+    {
+      "path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanDevice.h",
+      "bytes": 17895,
+      "sha256": "5583d145d9d677d98b3b244f88cc03d019afd81dccb9f1594dd0c9ed5eff7bc1"
+    },
+    {
+      "path": "Engine/Source/Runtime/VulkanRHI/Public/VulkanDynamicRHI.h",
+      "bytes": 24591,
+      "sha256": "05628e683a745a39cd6910dd797ed87cb5c1f0a4687f8d73de114d01ec4bfde1"
+    },
+    {
+      "path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanResources.h",
+      "bytes": 41105,
+      "sha256": "0656ea5a4a74717bd1f20996e540cc04aad56ab443d3ea3e193dbf88823c65d9"
+    },
+    {
+      "path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanShaders.cpp",
+      "bytes": 31490,
+      "sha256": "0f6b4c9e84775266a6a88768ee88936b37c13b674892465a308ec4d944a3fd01"
+    },
+    {
+      "path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanPipeline.h",
+      "bytes": 22959,
+      "sha256": "b522f53f92ac8d858958f34f9a3fb3a52c4900a6a2a1a7629c072a83f184d593"
+    },
+    {
+      "path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanCommands.cpp",
+      "bytes": 40780,
+      "sha256": "d38daac1209e78bc287735be538d22906e807a1e09865a04dc3e56e11525af64"
+    },
+    {
+      "path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanPipelineState.cpp",
+      "bytes": 29652,
+      "sha256": "4d47688aebd7f1df327ef010fafbf859fe562a00aa324c59e9fdaffcf8f48187"
+    },
+    {
+      "path": "Engine/Source/Runtime/RHI/Public/RHIResources.h",
+      "bytes": 178441,
+      "sha256": "93f58630e86d71662ff7b55e7dde2785c83396a6e951a4a329d8695e62cfaf1a"
+    },
+    {
+      "path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanMemory.cpp",
+      "bytes": 192128,
+      "sha256": "bf985e30f46377d8693f49aabf1fe82ba6f95f24bcd4c5428e143f47fd7d93a9"
+    },
+    {
+      "path": "Engine/Source/Runtime/Core/Private/HAL/ThreadingBase.cpp",
+      "bytes": 53245,
+      "sha256": "0f8d0ce765a9a77e82c07e3b1e553dab31a38df265b907dcc0ab1195baac2902"
+    }
+  ],
+  "receipts": {
+    "pool": {
+      "path": "Engine/Source/Runtime/RHI/Private/PipelineStateCache.cpp",
+      "line_start": 374,
+      "line_end": 409,
+      "sha256": "fa6643eddaaa0f5470912b426cd13fd1ee6f82f1d34420c0f6a28fff65d9e572"
+    },
+    "pool_work": {
+      "path": "Engine/Source/Runtime/RHI/Private/PipelineStateCache.cpp",
+      "line_start": 600,
+      "line_end": 638,
+      "sha256": "d7e5250cc56b03a468bc17f47490b7f50b67e41d0688e949d98f924ac34567ca"
+    },
+    "pso_wait": {
+      "path": "Engine/Source/Runtime/RHI/Private/PipelineStateCache.cpp",
+      "line_start": 778,
+      "line_end": 836,
+      "sha256": "af9ac446736a6c5f8cc65a67fa2d969a414814fbec6f7ab43f8b9cd1517c034f"
+    },
+    "shader_ref": {
+      "path": "Engine/Source/Runtime/RHI/Private/PipelineStateCache.cpp",
+      "line_start": 890,
+      "line_end": 902,
+      "sha256": "f380e6a481763a2d5fd1ab12138678bceb62a29ae068651ec69c248c79d2f689"
+    },
+    "cache_wait": {
+      "path": "Engine/Source/Runtime/RHI/Private/PipelineStateCache.cpp",
+      "line_start": 1491,
+      "line_end": 1557,
+      "sha256": "094b3b033788105b396ec1a7501709e8c6bdf079ba3723ddcf686527ce4bca92"
+    },
+    "precache_register": {
+      "path": "Engine/Source/Runtime/RHI/Private/PipelineStateCache.cpp",
+      "line_start": 2018,
+      "line_end": 2063,
+      "sha256": "0dd62fa579b18a2c38be325c6e192b0f6144f0161e989f0d76e8141e75d531a8"
+    },
+    "precache_launch": {
+      "path": "Engine/Source/Runtime/RHI/Private/PipelineStateCache.cpp",
+      "line_start": 2087,
+      "line_end": 2110,
+      "sha256": "4c5c6f742eed9f5d3336b07cc785b41ee75227adec11ca73b608edb46334ca22"
+    },
+    "precache_wait": {
+      "path": "Engine/Source/Runtime/RHI/Private/PipelineStateCache.cpp",
+      "line_start": 2114,
+      "line_end": 2151,
+      "sha256": "0fdb50995c484cd32726e0ee42f993d1070832c2f086c83952b2d39f806d287f"
+    },
+    "compile_parent": {
+      "path": "Engine/Source/Runtime/RHI/Private/PipelineStateCache.cpp",
+      "line_start": 2884,
+      "line_end": 2897,
+      "sha256": "30b4ccc7612a14690da2a8c7a35ea5d24d0300aa5a59de6e3ad1c5b21204a2b7"
+    },
+    "compile_result": {
+      "path": "Engine/Source/Runtime/RHI/Private/PipelineStateCache.cpp",
+      "line_start": 2937,
+      "line_end": 2964,
+      "sha256": "79b6e27a487d6ab05cacbf00319dbbaf119173d41c76a91a6cdaaa504225fcb3"
+    },
+    "compile_signal": {
+      "path": "Engine/Source/Runtime/RHI/Private/PipelineStateCache.cpp",
+      "line_start": 3089,
+      "line_end": 3119,
+      "sha256": "ff7154d33d0f31330eefef5b96cfdd4d693eb320da24c954ebfb025dc865337a"
+    },
+    "sync_create": {
+      "path": "Engine/Source/Runtime/RHI/Private/PipelineStateCache.cpp",
+      "line_start": 3214,
+      "line_end": 3259,
+      "sha256": "0a67aef78878c45469930a729afaf88f6249a32d83463cf3bc0e215f3d816e77"
+    },
+    "normal_register": {
+      "path": "Engine/Source/Runtime/RHI/Private/PipelineStateCache.cpp",
+      "line_start": 3261,
+      "line_end": 3327,
+      "sha256": "c664797a14b86b83b5462575ce3a3b437f556fdcb6fe7f7283f29a84e50ddb5f"
+    },
+    "precache_create": {
+      "path": "Engine/Source/Runtime/RHI/Private/PipelineStateCache.cpp",
+      "line_start": 3940,
+      "line_end": 4000,
+      "sha256": "1a8cb65ce544a1103bd43cbf521c2b3bec2cf5fa5fe9da47a97b2238d1960350"
+    },
+    "pso_shutdown": {
+      "path": "Engine/Source/Runtime/RHI/Private/PipelineStateCache.cpp",
+      "line_start": 4256,
+      "line_end": 4302,
+      "sha256": "624587107d93ddb0ff62cbaaa0970880a093bb9d8e2a63c1dd5e73446dc574bc"
+    },
+    "rhi_exit": {
+      "path": "Engine/Source/Runtime/RHI/Private/DynamicRHI.cpp",
+      "line_start": 423,
+      "line_end": 450,
+      "sha256": "4449e816a6ccc006e0b23da65bd6f45411216cc9498947e66a6fb31e5b8744ba"
+    },
+    "global_dispatch": {
+      "path": "Engine/Source/Runtime/RHI/Public/DynamicRHI.h",
+      "line_start": 1136,
+      "line_end": 1140,
+      "sha256": "559cee9f4f617138340ce90b86682d024ed334416cd63879563b62e8414ce8eb"
+    },
+    "submit_chain": {
+      "path": "Engine/Source/Runtime/RHI/Private/RHICommandList.cpp",
+      "line_start": 1148,
+      "line_end": 1160,
+      "sha256": "d0c6d86bb53672d77271b0490d609f1da168ff09cd880d545b20cf43798e2b57"
+    },
+    "submit_wait": {
+      "path": "Engine/Source/Runtime/RHI/Private/RHICommandList.cpp",
+      "line_start": 1254,
+      "line_end": 1274,
+      "sha256": "906c004b4294768350bbba4b45562750733e521c4ed6fc3db91bb6e82f14171b"
+    },
+    "immediate_flush": {
+      "path": "Engine/Source/Runtime/RHI/Private/RHICommandList.cpp",
+      "line_start": 1329,
+      "line_end": 1351,
+      "sha256": "0e7d0820bc7249d024d3c270aa9dd6e686c89a40dd8b5a6c131d98997405d28d"
+    },
+    "outstanding_wait": {
+      "path": "Engine/Source/Runtime/RHI/Private/RHICommandList.cpp",
+      "line_start": 1545,
+      "line_end": 1571,
+      "sha256": "3fc72c9ad0e8e375c2cd424526f7622f3cfb06f1877cf57f56fc4c47e7d4048d"
+    },
+    "rhi_thread_join": {
+      "path": "Engine/Source/Runtime/RenderCore/Private/RenderingThread.cpp",
+      "line_start": 243,
+      "line_end": 252,
+      "sha256": "553085b3ee4156493081292c97f1c1395379e678c3f7b4ba9e89c2501f40dfef"
+    },
+    "stop_begin": {
+      "path": "Engine/Source/Runtime/RenderCore/Private/RenderingThread.cpp",
+      "line_start": 709,
+      "line_end": 758,
+      "sha256": "a255a5a0fdfacd7ce7af1e4b8729d202810018094a807d9cfc5cc13671f3f8b6"
+    },
+    "render_thread_join": {
+      "path": "Engine/Source/Runtime/RenderCore/Private/RenderingThread.cpp",
+      "line_start": 759,
+      "line_end": 801,
+      "sha256": "23520c81a9cb3045805ac58a420dbfa770ebb39e82dde74b2ce7fef1d02807a7"
+    },
+    "config_switch": {
+      "path": "Engine/Source/Runtime/RenderCore/Private/RenderingThread.cpp",
+      "line_start": 803,
+      "line_end": 855,
+      "sha256": "1e1c28fd489c0c28314bef736efc74c860c9def06cd80d20ac7bd7f33e446bb8"
+    },
+    "render_flush": {
+      "path": "Engine/Source/Runtime/RenderCore/Private/RenderingThread.cpp",
+      "line_start": 1314,
+      "line_end": 1356,
+      "sha256": "eabd718423e72971f303a47d184db08fabf600a38339b9bbe10cc1073903aa78"
+    },
+    "shader_io_wait": {
+      "path": "Engine/Source/Runtime/RenderCore/Private/ShaderPipelineCache.cpp",
+      "line_start": 594,
+      "line_end": 619,
+      "sha256": "de6b5db0b6418327359a7f10a73b70196b539308a1ea8d217aa3ed2a68d1188b"
+    },
+    "shader_shutdown": {
+      "path": "Engine/Source/Runtime/RenderCore/Private/ShaderPipelineCache.cpp",
+      "line_start": 746,
+      "line_end": 753,
+      "sha256": "d028ece4672151f5ca25d26a8f2a81f83f266a51be6b73a826b0ceba36eab3ff"
+    },
+    "file_compute": {
+      "path": "Engine/Source/Runtime/RenderCore/Private/ShaderPipelineCache.cpp",
+      "line_start": 1121,
+      "line_end": 1137,
+      "sha256": "ad6aa66e8dfe5759c05470b84f5480a1572295b411958528d674dbe6556052df"
+    },
+    "file_batch": {
+      "path": "Engine/Source/Runtime/RenderCore/Private/ShaderPipelineCache.cpp",
+      "line_start": 1486,
+      "line_end": 1510,
+      "sha256": "0c16899ba1388ede7a80251811cc76efaee0eab2b9bc36ce2c4ad59ae528a50d"
+    },
+    "shader_flush": {
+      "path": "Engine/Source/Runtime/RenderCore/Private/ShaderPipelineCache.cpp",
+      "line_start": 1550,
+      "line_end": 1572,
+      "sha256": "d783c2e3be844c4a71dc1f6c460a5b1bc84905683ebdbcac25edff3fcdf68309"
+    },
+    "shader_destructor": {
+      "path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanShaders.cpp",
+      "line_start": 559,
+      "line_end": 583,
+      "sha256": "0ce3679329a25e7116597691dd0ed75f4660674e38bfa563682befa124705c5c"
+    },
+    "next_precompile": {
+      "path": "Engine/Source/Runtime/RenderCore/Private/ShaderPipelineCache.cpp",
+      "line_start": 1681,
+      "line_end": 1705,
+      "sha256": "01d2d290095007f3541445420164c8bc440bbcbb8c16a3ef58784383ebc9e8dc"
+    },
+    "launch_entry": {
+      "path": "Engine/Source/Runtime/Launch/Private/LaunchEngineLoop.cpp",
+      "line_start": 5003,
+      "line_end": 5012,
+      "sha256": "4a0a9ae37499c178fd653486732bb9b9f92972448a0ad5fda2987a852864e8df"
+    },
+    "launch_predrain": {
+      "path": "Engine/Source/Runtime/Launch/Private/LaunchEngineLoop.cpp",
+      "line_start": 5126,
+      "line_end": 5136,
+      "sha256": "d2e7aa9f5b9613b29c57b1695141ae6db98bceca91ff791d4e0447703dbcfd1a"
+    },
+    "launch_render_shader": {
+      "path": "Engine/Source/Runtime/Launch/Private/LaunchEngineLoop.cpp",
+      "line_start": 5148,
+      "line_end": 5159,
+      "sha256": "f508fe973164d5b7d4b81bcf1b5809be612f22280e61213c965d5747be741232"
+    },
+    "launch_modules_pools": {
+      "path": "Engine/Source/Runtime/Launch/Private/LaunchEngineLoop.cpp",
+      "line_start": 5184,
+      "line_end": 5226,
+      "sha256": "b7f57aad07cc3c0526b75bbb9fe9d4d2d0bee09abff898eb0ce69653f6512a19"
+    },
+    "compute_wrapper": {
+      "path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanPipeline.cpp",
+      "line_start": 423,
+      "line_end": 478,
+      "sha256": "be3ce60b576a5a55f8998b3b48ace385af93ce161e4926ced520043893db085a"
+    },
+    "shipping_wrapper": {
+      "path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanPipeline.cpp",
+      "line_start": 817,
+      "line_end": 839,
+      "sha256": "ab39f9d53364ee11d704e9012ac287bf891876baef800f67f95fd29918d47484"
+    },
+    "pipeline_refs": {
+      "path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanPipeline.cpp",
+      "line_start": 1094,
+      "line_end": 1129,
+      "sha256": "28c9fb4b0d5bdd35d080a6aca3d08b6f849c57d64d64acc6b01427c053d6568b"
+    },
+    "manager_destructor": {
+      "path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanPipeline.cpp",
+      "line_start": 1190,
+      "line_end": 1227,
+      "sha256": "c2e43516309e80dab47f52d7e0e56d06114c7a0886ecab3a2971ff9f0c0370d8"
+    },
+    "layout_lookup": {
+      "path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanPipeline.cpp",
+      "line_start": 2632,
+      "line_end": 2647,
+      "sha256": "8cc49e59b95e882a182d1afea1c8d0d99ad4bdd53308f5d54f4bfaf5a7095f22"
+    },
+    "vulkan_entry": {
+      "path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanPipeline.cpp",
+      "line_start": 3143,
+      "line_end": 3158,
+      "sha256": "73bfaf87978fbeca8d3287690129691af87cb00c14e81dcb69bf91304cc705db"
+    },
+    "map_access": {
+      "path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanPipeline.cpp",
+      "line_start": 3160,
+      "line_end": 3207,
+      "sha256": "d71530a9d98a97508a582a1a62efb52073db5a8b65e5c2a2ce2c9c2d4ced004a"
+    },
+    "create_inputs": {
+      "path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanPipeline.cpp",
+      "line_start": 3209,
+      "line_end": 3266,
+      "sha256": "0ccea9af19380c00485ce2428ed59a9f0372f826c3ea011cf40ae9d5166c1f79"
+    },
+    "create_consume": {
+      "path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanPipeline.cpp",
+      "line_start": 3329,
+      "line_end": 3357,
+      "sha256": "b9381c135b33ceb3fcf3ff0f596a97d9cf601177a9e82d8f04b95ef1af8ea52c"
+    },
+    "pipeline_remove": {
+      "path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanPipeline.cpp",
+      "line_start": 3359,
+      "line_end": 3367,
+      "sha256": "bc9c865eccc4713cfa61dd7b16cccb544f9ee0d6b5b0d4916b52751d0d6460df"
+    },
+    "device_constructor": {
+      "path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanDevice.cpp",
+      "line_start": 211,
+      "line_end": 226,
+      "sha256": "d0ffc8533e333058833f9949c7500265e5b215d0ac05c9f5650c9a2a6f95e941"
+    },
+    "device_destructor": {
+      "path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanDevice.cpp",
+      "line_start": 254,
+      "line_end": 261,
+      "sha256": "a29a3d009d52c751d6421d177d638f9cfa809fe4a0d9bd18dbb81470cfd27eb7"
+    },
+    "device_init": {
+      "path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanDevice.cpp",
+      "line_start": 1174,
+      "line_end": 1184,
+      "sha256": "58eed18aadf25db743251238513fe678ab1eddbd6d9ee7e4e70fb819901248e5"
+    },
+    "manager_init": {
+      "path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanDevice.cpp",
+      "line_start": 1219,
+      "line_end": 1231,
+      "sha256": "a2a4ff20518d7d806dd9a413ac857286cb3c05cdf9430777c5f22d981c015c8e"
+    },
+    "cache_init": {
+      "path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanDevice.cpp",
+      "line_start": 1261,
+      "line_end": 1264,
+      "sha256": "c9aaf13346df544137ce6335e08c04dd9a99c9aad16311bc90b26616d7d651de"
+    },
+    "destroy_start": {
+      "path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanDevice.cpp",
+      "line_start": 1288,
+      "line_end": 1334,
+      "sha256": "b9e5ef1565a7a87b5d6254ecc0a0d62c64eeb71a55cd49d29c91166dde487f73"
+    },
+    "destroy_members": {
+      "path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanDevice.cpp",
+      "line_start": 1335,
+      "line_end": 1366,
+      "sha256": "201c30fbc1fd5e9d05b115db11da59ecd4e2fcb5909c740a140946846301fe67"
+    },
+    "destroy_tail": {
+      "path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanDevice.cpp",
+      "line_start": 1385,
+      "line_end": 1411,
+      "sha256": "fff5502426da1534a4da521a4d5efcd28a75df20a737327c1e972e8bd3076a89"
+    },
+    "rhi_constructor": {
+      "path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanRHI.cpp",
+      "line_start": 523,
+      "line_end": 559,
+      "sha256": "696623fad0e679c33e3480732754f97e8126b61f0b28394d12343896bca7317e"
+    },
+    "shutdown_resources": {
+      "path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanRHI.cpp",
+      "line_start": 603,
+      "line_end": 646,
+      "sha256": "da45cb2a5061f1f55501a4d981719ff772649d3d422d9ac15a503dced1dd8961"
+    },
+    "shutdown_tail": {
+      "path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanRHI.cpp",
+      "line_start": 648,
+      "line_end": 678,
+      "sha256": "dd51b086095f3fc5a8006f978058ec584af884d9b98cd7d74009a83ca47d9c7d"
+    },
+    "select_device": {
+      "path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanRHI.cpp",
+      "line_start": 829,
+      "line_end": 844,
+      "sha256": "b0404157b884207ac53d81b43d9e68ace486adeaa5f3618a1c4a2532db0573d7"
+    },
+    "rhi_init": {
+      "path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanRHI.cpp",
+      "line_start": 912,
+      "line_end": 924,
+      "sha256": "4ed77eb013a95cb39dbeb61e795407b950709a7b5fcd1f5b91f754dc1595968d"
+    },
+    "task_parent": {
+      "path": "Engine/Source/Runtime/Core/Public/Async/TaskGraphInterfaces.h",
+      "line_start": 1200,
+      "line_end": 1223,
+      "sha256": "19c62d2334548fbda06e9e3dd1d906578f8879b32a50ecf4d5e168ce3761d6be"
+    },
+    "async_work": {
+      "path": "Engine/Source/Runtime/Core/Public/Async/AsyncWork.h",
+      "line_start": 283,
+      "line_end": 332,
+      "sha256": "f4d8f043794b6f73f11b9d5e83fc225e377f1fd3a23e7ce8a2589b267bec1cb9"
+    },
+    "async_sync": {
+      "path": "Engine/Source/Runtime/Core/Public/Async/AsyncWork.h",
+      "line_start": 338,
+      "line_end": 351,
+      "sha256": "77b97ae52b99e0b5674b5a6d12a141c993869ab758fc5a30929fca0aa3e05cd9"
+    },
+    "async_ensure": {
+      "path": "Engine/Source/Runtime/Core/Public/Async/AsyncWork.h",
+      "line_start": 421,
+      "line_end": 447,
+      "sha256": "3c89b70ffc0b680a0806e1a7da067caa8ec9c307bd0ea2875f36a4f4d59e23d1"
+    },
+    "async_done": {
+      "path": "Engine/Source/Runtime/Core/Public/Async/AsyncWork.h",
+      "line_start": 524,
+      "line_end": 555,
+      "sha256": "708517f988ad68028590124ee3f3defe184624793afb48a9654af2de5c8d9eac"
+    },
+    "deferred_clear": {
+      "path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanDevice.h",
+      "line_start": 220,
+      "line_end": 228,
+      "sha256": "44a75ed523a7857396e9229e876bdaa882221ec1404190e55e1fa99f2e67018f"
+    },
+    "manager_getter": {
+      "path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanDevice.h",
+      "line_start": 483,
+      "line_end": 486,
+      "sha256": "07f244c2ce03cb88862917f3da4ba11a1565b8b38827c97882861592e6fbc02c"
+    },
+    "raw_rhi": {
+      "path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanDevice.h",
+      "line_start": 620,
+      "line_end": 626,
+      "sha256": "69b0966158f10b7e488a33c02f0d703f9be834e9ce053a6d636b0f36be6aeac4"
+    },
+    "device_getter": {
+      "path": "Engine/Source/Runtime/VulkanRHI/Public/VulkanDynamicRHI.h",
+      "line_start": 265,
+      "line_end": 268,
+      "sha256": "e48afaa4cd79519784263e24598c932e7f3232bd5da590d7e6099da516fc4bb8"
+    },
+    "raw_device": {
+      "path": "Engine/Source/Runtime/VulkanRHI/Public/VulkanDynamicRHI.h",
+      "line_start": 302,
+      "line_end": 308,
+      "sha256": "789f2fb884abc7fe97415570e023f9d75a55922fc8a63c6c5ba4d95271527d51"
+    },
+    "module_ref": {
+      "path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanResources.h",
+      "line_start": 118,
+      "line_end": 171,
+      "sha256": "b2805c33a3b1df58ddb6875ba34aa7f471cbc57c878dc1f562e5db3439bf8c4f"
+    },
+    "shader_device": {
+      "path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanResources.h",
+      "line_start": 253,
+      "line_end": 279,
+      "sha256": "6e4d1aad58c4711fc981c94d4165eebe5187b881b0211043c2063774c378875e"
+    },
+    "module_destructor": {
+      "path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanShaders.cpp",
+      "line_start": 257,
+      "line_end": 262,
+      "sha256": "48fbb82573037f9a66635d7059902aa186a558e4487d858b21e05343ffa5b357"
+    },
+    "module_create": {
+      "path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanShaders.cpp",
+      "line_start": 322,
+      "line_end": 347,
+      "sha256": "e864f99baaa1f82f5b42f7c30a5c98b1e79d809d9a129577d6591849953e860b"
+    },
+    "manager_public": {
+      "path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanPipeline.h",
+      "line_start": 492,
+      "line_end": 519,
+      "sha256": "1f3065a20adc3b955433d0d535c018e4b594aa388b5082f8f9755d098b9b6fee"
+    },
+    "cache_guards": {
+      "path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanPipeline.h",
+      "line_start": 542,
+      "line_end": 590,
+      "sha256": "e07c1ef5ccbfafa31bca62c23f29ca6cdf02cbcd5164688ef1c3c0c686ee9665"
+    },
+    "pipeline_bind": {
+      "path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanPipelineState.cpp",
+      "line_start": 580,
+      "line_end": 603,
+      "sha256": "9a12de4a87b3cd22f5bcc7578ab392ec7c4de91a340305bf945e901f1c79d48c"
+    },
+    "returned_shader_ref": {
+      "path": "Engine/Source/Runtime/RHI/Public/RHIResources.h",
+      "line_start": 1092,
+      "line_end": 1115,
+      "sha256": "288a61bd2ebf9244ee9d8be0937c3cc0fa4422686f312e2b72fb43641cd0531a"
+    },
+    "deferred_enqueue": {
+      "path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanMemory.cpp",
+      "line_start": 4746,
+      "line_end": 4775,
+      "sha256": "6cae3ae927e6979803c48ebb290b97431d44130acb435846d378774e74af2e1e"
+    },
+    "deferred_destroy": {
+      "path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanMemory.cpp",
+      "line_start": 4833,
+      "line_end": 4877,
+      "sha256": "2fde609606e8e59ec19b281a2d2174cf50edd4b3090bc4db8d33979b5c0ee6ef"
+    },
+    "pool_thread_join": {
+      "path": "Engine/Source/Runtime/Core/Private/HAL/ThreadingBase.cpp",
+      "line_start": 1119,
+      "line_end": 1135,
+      "sha256": "44e5f81263118a734ce2f43e72d4959a9a89c82eba559d12e08ec93d33b7eb6c"
+    },
+    "pool_destroy": {
+      "path": "Engine/Source/Runtime/Core/Private/HAL/ThreadingBase.cpp",
+      "line_start": 1255,
+      "line_end": 1298,
+      "sha256": "f946316a583b18427ebf9f218c4a3dc66e7f4bde0bf71970ec679bac0b86fd6f"
+    },
+    "pool_allocate": {
+      "path": "Engine/Source/Runtime/Core/Private/HAL/ThreadingBase.cpp",
+      "line_start": 1392,
+      "line_end": 1395,
+      "sha256": "a08abf41d553563f78f96c74f2e3894bdfdad6b93fbee7bf8b49447a6a53b739"
+    }
+  },
+  "closure_links": {
+    "call_return": {
+      "from": "RHICreateComputePipelineState",
+      "to": "result_assignment_and_checks",
+      "source_refs": [
+        "compile_result",
+        "sync_create",
+        "precache_create",
+        "create_consume"
+      ]
+    },
+    "result_signal": {
+      "from": "result_assignment_and_checks",
+      "to": "Pipeline_completion_event",
+      "source_refs": [
+        "compile_result",
+        "compile_signal"
+      ]
+    },
+    "event_drain": {
+      "from": "Pipeline_completion_event",
+      "to": "PipelineStateCache_WaitForAllTasks",
+      "source_refs": [
+        "pso_wait",
+        "cache_wait",
+        "precache_wait",
+        "pso_shutdown"
+      ]
+    },
+    "pool_finish": {
+      "from": "CompilePSO",
+      "to": "FAsyncTaskBase_IsDone_or_EnsureCompletion",
+      "source_refs": [
+        "precache_create",
+        "pool_work",
+        "async_work",
+        "async_sync",
+        "async_ensure",
+        "async_done",
+        "pso_wait"
+      ]
+    },
+    "pool_destroy": {
+      "from": "PipelineStateCache_WaitForAllTasks",
+      "to": "PSO_pool_thread_join",
+      "source_refs": [
+        "pso_shutdown",
+        "pool",
+        "pool_allocate",
+        "pool_destroy",
+        "pool_thread_join"
+      ]
+    },
+    "launch_stop": {
+      "from": "FEngineLoop_Exit",
+      "to": "RHIExit",
+      "source_refs": [
+        "launch_entry",
+        "launch_predrain",
+        "launch_render_shader",
+        "launch_modules_pools"
+      ]
+    },
+    "render_join": {
+      "from": "ShutdownRenderingThread",
+      "to": "render_and_RHI_thread_completion",
+      "source_refs": [
+        "config_switch",
+        "stop_begin",
+        "render_thread_join",
+        "rhi_thread_join",
+        "render_flush"
+      ]
+    },
+    "shader_stop": {
+      "from": "FShaderPipelineCache_Shutdown",
+      "to": "shader_scheduling_and_IO_cleanup",
+      "source_refs": [
+        "shader_shutdown",
+        "shader_destructor",
+        "shader_flush",
+        "shader_io_wait",
+        "next_precompile"
+      ]
+    },
+    "rhi_delete": {
+      "from": "RHIExit",
+      "to": "delete_GDynamicRHI",
+      "source_refs": [
+        "rhi_exit",
+        "pso_shutdown",
+        "immediate_flush",
+        "submit_wait"
+      ]
+    },
+    "device_delete": {
+      "from": "FVulkanDynamicRHI_Shutdown",
+      "to": "delete_Device",
+      "source_refs": [
+        "shutdown_resources",
+        "shutdown_tail",
+        "destroy_start",
+        "destroy_members",
+        "destroy_tail",
+        "manager_destructor"
+      ]
+    }
+  },
+  "paths": {
+    "normal_sync": {
+      "status": "SERIAL_CALLER_ONLY",
+      "entry": "PipelineStateCache::GetAndOrCreateComputePipelineState -> InternalCreateComputePipelineState(false) -> RHICreateComputePipelineState",
+      "before_object_access": "No member gate exists in ORIGINAL; the reviewed proposal enters only after the GDynamicRHI virtual dispatch. A serial game/render caller cannot concurrently run its own RHIExit, but the call stores no C++ RHI or Device lease.",
+      "parent_completion": "InternalCreateComputePipelineState assigns CachedState->RHIPipeline and handles failure before returning; the caller then adds the cache entry. No async parent event exists on this branch.",
+      "exit_exclusion": "Normal serialized game/render execution and RHIExit's later cache cleanup provide ordering for that invocation, conditional on no unrelated concurrent exit or direct Destroy.",
+      "remaining": "No global close prevents another thread from calling this synchronous API while owners retire; the parent call's result storage follows the proposed inner token scope.",
+      "source_refs": [
+        "sync_create",
+        "normal_register",
+        "vulkan_entry"
+      ],
+      "closure_links": [
+        "call_return",
+        "rhi_delete"
+      ]
+    },
+    "normal_async": {
+      "status": "REGISTERED_DRAIN_ORDER",
+      "entry": "GetAndOrCreateComputePipelineState -> InternalCreateComputePipelineState(true) -> TGraphTask<FCompilePipelineStateTask>::DoTask -> CompilePSO",
+      "before_object_access": "The cache state and completion event are created before dispatch; the task holds a raw Pipeline pointer and the state holds a shader reference, not a RHI/Device reference. RHIExit waits registered states before owner deletion.",
+      "parent_completion": "CompilePSO synchronously assigns the RHI return, checks failure and updates precache bookkeeping before explicitly DispatchSubsequents on the Pipeline event at 3099. That Pipeline event is distinct from the TGraphTask completion event, which dispatches after DoTask and the task destructor.",
+      "exit_exclusion": "Non-file requests add the Pipeline event as a command-list dispatch prerequisite. WaitForAllTasks also visits cache states and WaitCompletion before RHI Shutdown/delete.",
+      "remaining": "The ordering covers a registered state observed by the drain and a synchronous child call. It does not close scheduling, protect a concurrently added state missed by the drain, or join a future independent bridge worker.",
+      "source_refs": [
+        "normal_register",
+        "compile_parent",
+        "compile_result",
+        "compile_signal",
+        "task_parent"
+      ],
+      "closure_links": [
+        "call_return",
+        "result_signal",
+        "event_drain",
+        "rhi_delete"
+      ]
+    },
+    "file_cache": {
+      "status": "REGISTERED_DRAIN_ORDER",
+      "entry": "FShaderPipelineCacheTask::PrecompilePipelineBatch -> Precompile(compute) -> GetAndOrCreateComputePipelineState(..., true)",
+      "before_object_access": "The file-cache branch creates a compute shader ref and a normal cached compute state; it deliberately omits the command-list dispatch prerequisite. It does not obtain an owner lease.",
+      "parent_completion": "Precompile can return once a cached state pointer exists, before async driver creation. The registered FCompilePipelineStateTask Pipeline event, after RHI result/checks, is the relevant compute completion; batch completion and CompiledHashes are not that completion.",
+      "exit_exclusion": "Launch stops rendering then deletes FShaderPipelineCache; its destructor waits NextPrecompileCacheTask and transferred shader IO work. RHIExit separately drains the normal PSO cache, including file-cache states.",
+      "remaining": "Shader scheduling/IO cleanup alone is not a driver-create drain. New or external file-cache producers after the observed phases remain unproved.",
+      "source_refs": [
+        "file_compute",
+        "file_batch",
+        "normal_register",
+        "compile_signal"
+      ],
+      "closure_links": [
+        "call_return",
+        "result_signal",
+        "event_drain",
+        "shader_stop",
+        "rhi_delete"
+      ]
+    },
+    "precache_graph": {
+      "status": "REGISTERED_DRAIN_ORDER",
+      "entry": "FPrecacheComputePipelineCache::PrecacheComputePipelineState -> TryAddNewState -> OnNewPipelineStateCreated -> TGraphTask<FCompilePipelineStateTask>",
+      "before_object_access": "TryAddNewState records the state and assigns its event under PrecachePSOsRWLock, then releases the lock before launching the task. No RHI/Device lease is stored.",
+      "parent_completion": "CompilePSO synchronously obtains the RHI return and calls PrecacheFinished after checking pipeline validity, then signals the Pipeline event. PrecacheFinished bookkeeping alone is earlier than full task completion.",
+      "exit_exclusion": "WaitForAllTasks calls the precache WaitTasksComplete loop; it releases PrecachePSOsRWLock while a state IsComplete is false. RHI deletion follows.",
+      "remaining": "A concurrent producer can still enter TryAddNewState after a drain; the loop is not producer admission closure. No command-list prerequisite is added for this branch.",
+      "source_refs": [
+        "precache_register",
+        "precache_launch",
+        "precache_create",
+        "compile_signal",
+        "precache_wait"
+      ],
+      "closure_links": [
+        "call_return",
+        "result_signal",
+        "event_drain",
+        "rhi_delete"
+      ]
+    },
+    "precache_pool": {
+      "status": "REGISTERED_DRAIN_ORDER",
+      "entry": "OnNewPipelineStateCreated -> FPSOPrecacheAsyncTask::StartBackgroundTask -> DoTaskWork lambda -> FCompilePipelineStateTask::CompilePSO",
+      "before_object_access": "The registered precache state owns the async task, which owns the CompilePSO task. These owners retain task/shader state; they do not keep the RHI/Device C++ object alive by reference.",
+      "parent_completion": "CompilePSO consumes the synchronous RHI return before the Pipeline event; FAsyncTaskBase decrements work count only after DoTaskWork returns and triggers DoneEvent afterwards. FPipelineStateAsync::IsComplete additionally requires PrecompileTask->IsDone, which synchronizes completion; WaitCompletion uses EnsureCompletion.",
+      "exit_exclusion": "Precache WaitTasksComplete checks IsComplete; after all registered tasks, ShutdownThreadPool exchanges the pool pointer, calls Destroy and deletes it. The reviewed FQueuedThreadPoolBase::Destroy waits workers and KillThread calls WaitForCompletion.",
+      "remaining": "The pool Get path can allocate when the pointer is null; exchange(nullptr) is not a permanent producer-close flag. This pool's Destroy does not join any future bridge worker.",
+      "source_refs": [
+        "precache_create",
+        "pool_work",
+        "pso_wait",
+        "precache_wait"
+      ],
+      "closure_links": [
+        "call_return",
+        "result_signal",
+        "pool_finish",
+        "pool_destroy",
+        "rhi_delete"
+      ]
+    },
+    "precache_sync": {
+      "status": "SERIAL_CALLER_ONLY",
+      "entry": "PrecacheComputePipelineState -> OnNewPipelineStateCreated(false)",
+      "before_object_access": "FApp::ShouldUseThreadingForPerformance chooses the cached async mode. The synchronous path has a registered state but no completion event, pool task or external owner lease.",
+      "parent_completion": "RHIPipeline assignment is followed by PrecacheFinished before OnNewPipelineStateCreated returns; TryAddNewState then updates bookkeeping without accessing the potentially deleted NewPipelineState.",
+      "exit_exclusion": "Serial caller execution orders this call before its own exit, but a no-event state cannot represent an unrelated concurrent synchronous producer for shutdown.",
+      "remaining": "Concurrent synchronous precache versus exit requires a separate caller enrollment/lifetime barrier; registration alone cannot be promoted to a whole-program lifetime proof.",
+      "source_refs": [
+        "precache_create",
+        "precache_register",
+        "precache_launch"
+      ],
+      "closure_links": [
+        "call_return",
+        "rhi_delete"
+      ]
+    },
+    "direct_rhi": {
+      "status": "UNPROVED",
+      "entry": "global RHICreateComputePipelineState -> GDynamicRHI->RHICreateComputePipelineState -> FVulkanDynamicRHI::RHICreateComputePipelineState",
+      "before_object_access": "The global raw pointer and virtual dispatch are accessed before the proposed member CarlaOwnerGate can be read. Gate shared control-state ownership does not retain FVulkanDynamicRHI or Device.",
+      "parent_completion": "This direct synchronous API returns an RHI ref; no PSO cache event is automatically registered for a direct caller.",
+      "exit_exclusion": "RHIExit drains known PSO state, then Shutdown/deletes GDynamicRHI and only afterwards sets it null. The wrapper contains no external admission or delete exclusion.",
+      "remaining": "Direct application/plugin calls, cached raw RHI pointers, concurrent Shutdown and callers starting during/after delete require a stable external owner barrier before pointer load and virtual dispatch.",
+      "source_refs": [
+        "global_dispatch",
+        "vulkan_entry",
+        "raw_device",
+        "rhi_exit"
+      ],
+      "closure_links": [
+        "rhi_delete"
+      ]
+    },
+    "direct_manager": {
+      "status": "UNPROVED",
+      "entry": "FVulkanDynamicRHI::GetDevice -> FVulkanDevice::GetPipelineStateCache -> public FVulkanPipelineStateCacheManager::GetOrCreateComputePipeline",
+      "before_object_access": "Each getter or member call requires a live C++ object before any proposed token check. GetOrCreateComputePipeline itself reads the shader key, map and manager locks; cache-hit paths also touch the manager.",
+      "parent_completion": "The ordinary create branch releases map read lock before create, later publishes under write lock; the serialized branch holds write lock through create/publication. Both return synchronously, with no automatically registered parent task.",
+      "exit_exclusion": "Only the manager forwarding call was observed as a direct caller in the selected compute files. Public accessibility and bounded no-hit searches do not prove no other callers exist.",
+      "remaining": "A token parameter in the proposed signature may require callers to adapt at compile time, but neither it nor a Device getter proves the raw manager was live before entry.",
+      "source_refs": [
+        "manager_public",
+        "manager_getter",
+        "device_getter",
+        "map_access",
+        "create_inputs"
+      ],
+      "closure_links": [
+        "device_delete"
+      ]
+    },
+    "threaded_exit": {
+      "status": "THREAD_JOIN_AND_REGISTERED_DRAIN_ORDER",
+      "entry": "FEngineLoop::Exit -> WaitForAllTasks -> ShutdownRenderingThread -> FShaderPipelineCache::Shutdown -> RHIExit",
+      "before_object_access": "The normal exit caller still owns GDynamicRHI until later RHIExit. Existing registered PSO tasks are drained while the RHI object is present; rendering/RHI threads are stopped before final owner deletion.",
+      "parent_completion": "StopRenderingThread flushes render commands, deletes GRHIThread whose destructor waits completion, then waits the rendering thread. Launch destroys selected general pools before RHIExit; task graph shutdown follows RHIExit.",
+      "exit_exclusion": "New Launch receipts establish lexical normal-exit ordering, including an earlier PSO drain at 5132 and module shutdown callbacks at 5189, before RHIExit's second drain.",
+      "remaining": "No receipt audits every module ShutdownModule, plugin thread, application callback or external raw-pointer holder. Pool destroy calls are not proof of every implementation behind platform/configuration-specific pool pointers.",
+      "source_refs": [
+        "launch_predrain",
+        "launch_render_shader",
+        "launch_modules_pools",
+        "stop_begin",
+        "render_thread_join"
+      ],
+      "closure_links": [
+        "launch_stop",
+        "render_join",
+        "shader_stop",
+        "rhi_delete",
+        "device_delete"
+      ]
+    },
+    "no_thread": {
+      "status": "SERIAL_CALLER_ONLY",
+      "entry": "StopRenderingThread with !GIsThreadedRendering; IsAsyncCompilationAllowed; FlushRenderingCommands",
+      "before_object_access": "StopRenderingThread returns immediately when threaded rendering is off. The normal async PSO predicate also requires a separate RHI thread and a non-bypass, nonrecursive command list.",
+      "parent_completion": "Synchronous compute calls consume results inline. FlushRenderingCommands has an explicit disabled-render-thread path that pumps game-thread queues, but StopRenderingThread's early return does not execute that flush.",
+      "exit_exclusion": "RHIExit still drains registered caches and flushes the immediate list. Serial game-thread work is ordered before its own delete.",
+      "remaining": "Independent precache dispatch depends on ShouldUseThreadingForPerformance rather than the normal async predicate. No-thread is not proof that all producers are synchronous or quiescent.",
+      "source_refs": [
+        "stop_begin",
+        "sync_create",
+        "render_flush",
+        "rhi_exit"
+      ],
+      "closure_links": [
+        "rhi_delete"
+      ]
+    },
+    "config_switch": {
+      "status": "TEMPORARY_THREAD_STOP",
+      "entry": "LatchRenderThreadConfiguration -> StopRenderingThread -> StartRenderingThread",
+      "before_object_access": "The same RHI object survives a thread configuration change. The stop delegate broadcasts before flush/join and is skipped by StopRenderingThread's no-thread early return.",
+      "parent_completion": "Existing rendering/RHI threads are flushed/waited where present; the configuration path then starts threads again and enqueues LatchBypass.",
+      "exit_exclusion": "This is a temporary stop with RHI thread ownership reacquisition, not the normal permanent RHIExit sequence.",
+      "remaining": "A permanent owner/producer close cannot be bound only to RegisterStopRenderingThreadDelegate; restart, generation and disabled-thread paths need separate policies.",
+      "source_refs": [
+        "config_switch",
+        "stop_begin",
+        "render_thread_join"
+      ],
+      "closure_links": [
+        "render_join"
+      ]
+    },
+    "rhi_exit": {
+      "status": "REGISTERED_DRAIN_ORDER",
+      "entry": "RHIExit -> PipelineStateCache::Shutdown -> ImmediateFlush(FlushRHIThread) -> GDynamicRHI::Shutdown -> delete GDynamicRHI",
+      "before_object_access": "GDynamicRHI remains allocated through the registered PSO drain and immediate-list flush, which precede Vulkan Shutdown. There is no producer-close statement at RHIExit entry.",
+      "parent_completion": "WaitForAllTasks visits normal and precache caches; Shutdown clears caches and destroys the PSO pool. ImmediateFlush waits submission completion and tracked outstanding tasks.",
+      "exit_exclusion": "This orders registered synchronous child work before owner deletion. NullRHI instead flushes lists/resources and does not execute the Vulkan Shutdown/delete branch.",
+      "remaining": "The ordering does not atomically exclude a new producer. Closing the member gate at RHIExit entry without prior parent enrollment would reject previously queued PSO tasks that have not reached the gate.",
+      "source_refs": [
+        "rhi_exit",
+        "pso_shutdown",
+        "submit_chain",
+        "submit_wait",
+        "outstanding_wait"
+      ],
+      "closure_links": [
+        "event_drain",
+        "pool_destroy",
+        "rhi_delete",
+        "device_delete"
+      ]
+    },
+    "direct_destroy": {
+      "status": "UNPROVED",
+      "entry": "FVulkanDevice::~FVulkanDevice with nonnull VkDevice -> Destroy; direct FVulkanDevice::Destroy",
+      "before_object_access": "The destructor already reads its Device member before Destroy; the proposed captured Gate avoids following raw RHI in Destroy, but its own member access requires a live Device object.",
+      "parent_completion": "ORIGINAL direct Destroy has no PSO parent drain or host producer join. PrepareForDestroy only calls WaitUntilIdle and is skipped by the destructor route.",
+      "exit_exclusion": "Destroy releases pending state, contexts, manager, deferred deletions and bindless manager before destroying VkDevice. Normal RHI Shutdown additionally handles resources, samplers, instance and library.",
+      "remaining": "Concurrent C++ destructor/object deletion versus a method starting on the same object cannot be repaired by an internal member gate. Agent A owns the direct-Destroy cleanup protocol; this report does not certify it.",
+      "source_refs": [
+        "device_destructor",
+        "destroy_start",
+        "destroy_members",
+        "destroy_tail",
+        "raw_rhi"
+      ],
+      "closure_links": [
+        "device_delete"
+      ]
+    },
+    "partial_init": {
+      "status": "UNPROVED",
+      "entry": "FVulkanDynamicRHI constructor/SelectDevice -> FVulkanDevice constructor -> FVulkanDynamicRHI::Init -> FVulkanDevice::InitGPU",
+      "before_object_access": "Device starts null; SelectDevice can request exit and return without constructing it. Device construction initializes VkDevice/context/manager pointers null; InitGPU creates VkDevice before contexts/managers finish initialization.",
+      "parent_completion": "No asynchronous initialization owner lease or cleanup completion contract is established by the selected constructors/InitGPU code.",
+      "exit_exclusion": "The destructor calls Destroy solely when VkDevice is nonnull; Destroy dereferences ImmediateContext unconditionally. A nonnull VkDevice does not prove InitGPU reached full initialization.",
+      "remaining": "Actual failure/partial-init callers, constructed-member ledger and safe cleanup policy remain unproved. A gate initialized before Device does not establish those conditions or authorize destruction of partially initialized members.",
+      "source_refs": [
+        "rhi_constructor",
+        "select_device",
+        "rhi_init",
+        "device_constructor",
+        "device_init",
+        "manager_init",
+        "cache_init",
+        "device_destructor",
+        "destroy_start"
+      ],
+      "closure_links": [
+        "device_delete"
+      ]
+    },
+    "returned_refs": {
+      "status": "NOT_AN_OWNER_LEASE",
+      "entry": "FComputePipelineState/FRHIComputePipelineState references; FVulkanShaderModule last reference; FVulkanPipeline destruction and deferred deletion",
+      "before_object_access": "Pipeline states retain shaders; the local TRefCountPtr retains the module. Shader/module/pipeline have raw or static raw Device dependencies. Cache guards and LayoutMapCS protect local access, not the C++ owner object.",
+      "parent_completion": "The proposed outer token reaches return construction and GetOrCreate map publication, but it ends before CompilePSO's caller-side validity check/bookkeeping and before later bind/use/ref releases. Existing registered parent drain covers that immediate parent tail on normal exit.",
+      "exit_exclusion": "Module destruction enqueues through static Device; shader destruction accesses Device's factory; pipeline destruction notifies Device and enqueues. Deferred deletion uses frame/fence conditions or forced Clear and itself reads Device.",
+      "remaining": "Returned RHI refs, last module/shader releases, cached raw layouts and deferred queues do not retain RHI/Device owners. External reference tails and Device generation/recreation need evidence beyond the create token.",
+      "source_refs": [
+        "shader_ref",
+        "returned_shader_ref",
+        "module_ref",
+        "shader_device",
+        "module_destructor",
+        "shader_destructor",
+        "pipeline_refs",
+        "pipeline_remove",
+        "pipeline_bind",
+        "deferred_enqueue",
+        "deferred_destroy",
+        "deferred_clear",
+        "cache_guards",
+        "layout_lookup"
+      ],
+      "closure_links": [
+        "device_delete"
+      ]
+    }
+  },
+  "unknowns": {
+    "external_owner_barrier": {
+      "status": "UNPROVED",
+      "required_evidence": "A stable control owner outside FVulkanDynamicRHI/FVulkanDevice, acquired before raw pointer lookup/virtual dispatch, must prevent physical deletion until admitted caller return/consume and member-handle reads finish; copied Gate state alone is insufficient."
+    },
+    "producer_close_and_enrollment": {
+      "status": "UNPROVED",
+      "required_evidence": "Stop new scheduling/admission at permanent RHIExit entry through that same external barrier, enroll real parents before dispatch, drain already accepted parents and their synchronous child work, then retire inner gate/join worker/delete owners; do not close the inner gate early and strand queued parents."
+    },
+    "application_plugin_quiescence": {
+      "status": "UNPROVED",
+      "required_evidence": "Audit or explicitly prohibit external plugin/application/raw RHI/Device/manager entry and reference tails; coordinate module shutdown, concurrent direct Destroy and configuration restart under one lifetime policy without an unbounded raw-pointer registry."
+    },
+    "direct_destroy_and_partial_init": {
+      "status": "UNPROVED",
+      "required_evidence": "Define external deletion exclusion, direct Destroy ownership, normal RHI cleanup tail and initialized-member/failure ledger; a nonnull VkDevice and a captured member Gate are not proof of full construction."
+    },
+    "returned_reference_tail": {
+      "status": "UNPROVED",
+      "required_evidence": "Prove result consumer lifetime through parent checks and later RHI/shader/module/layout releases and forced deferred deletion, plus static Device generation/address reuse constraints; do not extend only queue-job count and call it an owner lease."
+    },
+    "callback_and_lock_closure": {
+      "status": "UNPROVED",
+      "required_evidence": "Preserve callback source-map unknowns: concrete allocator/debug/log/ensure/stack sinks, retained caller locks, recursion and teardown waits need independent closure before a synchronous worker is enabled."
+    },
+    "target_and_runtime": {
+      "status": "UNPROVED",
+      "required_evidence": "Effective target macros/build/binary identity, enabled integration, real worker completion/join, GPU A/B/A and CARLA runtime acceptance remain outside this static receipt check."
+    }
+  },
+  "conclusion": "STATIC_REVIEW_ONLY"
+}
