@@ -39,6 +39,10 @@ HELPER_REVISIONS = {
         "run_isolated_baseline.py": "95d324f6387ca16a68a17182752e980f894a811e25d73b34a7390eb76a2bfa45",
         "isolated_build_task.py": "ec45f713bdfd18f3f6b937449d3ea48f2f9fb5c1bfb74b8843c87469af95b51b",
     },
+    "9238b6b": {
+        "run_isolated_baseline.py": "95d324f6387ca16a68a17182752e980f894a811e25d73b34a7390eb76a2bfa45",
+        "isolated_build_task.py": "46e54880e3dc939f8fa626b58a83c10b6dbfa94c424883c9e07dbd771b6f4251",
+    },
 }
 MAX_ARTIFACTS = 64 * 1024**2
 HOST_STREAM = 8 * 1024**2
