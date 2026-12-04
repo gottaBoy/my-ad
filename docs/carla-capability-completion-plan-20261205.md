@@ -10,10 +10,11 @@ callback修复已经独立审查，无正确性阻塞，已以 `c61a918`、`0da4
 | 项目 | 实现内容 | 状态 |
 | --- | --- | --- |
 | B收尾 | 已审查修复和格式整理已合入；补丁/收据校验通过，完整兼容396项通过、无skip | COMPLETE |
-| G外部寿命与父任务 | 稳定外部发布/删除保护；先登记父任务再调度；关闭新登记但允许已接受父任务排空 | IN_PROGRESS |
+| G外部寿命与父任务 | `5e42106`已交付有限单槽控制器、保留父任务许可及三文件提案；待独立审查，覆盖仍PARTIAL | REVIEW_PENDING |
 | W专用线程服务 | 从已有bridge队列复用/提取共用执行核心，接合canonical owner；真实线程、结果消费、fallback、poison、drain/join | IN_PROGRESS |
-| V真实类型适配 | 使用已有本地Vulkan声明，保留真实参数/handle类型，复制受支持指针图并重绑，禁止任意loader/driver调用 | IN_PROGRESS |
-| I集成与审查 | 分阶段独立review、CPU回归、提案组合检查、文件说明和学习记录、提交推送 | PENDING |
+| V真实类型适配 | `09a2353`已交付真实类型快照/结果适配，14项CPU测试通过；W依赖仍须最终提交后复验 | REVIEW_PENDING |
+| H真实UE协议接合 | 统一A提案与W的Token提交责任，传播caller Permit，接服务构造/关闭及真实worker线程旁路 | DEPENDS_ON_W_REVIEW_AND_V |
+| I集成与审查 | G/V独立review已启动；后续CPU依赖复验、提案组合、学习记录和提交推送 | IN_PROGRESS |
 | E完整引擎接入 | 默认关闭提案的共用头/include、实际有效宏和同次输入/动作/输出身份；独立新副本编译 | DEPENDS_ON_G_W_V_AND_GATES |
 | F运行验收 | GPU A/B/A和CARLA RPC/tick/传感器/退出 | PAUSED |
 
@@ -140,4 +141,46 @@ make -n test-carla-callback-state
 53个本地文档链接、默认规则空白检查通过。
 
 396项包含B的22项和已有374项，不与worker/reviewer重复运行累加。G/W/V
-未交付代码不计入该结果，仍未应用引擎补丁、编译UE或启动GPU/CARLA。
+尚未合入的代码不计入该结果，仍未应用引擎补丁、编译UE或启动GPU/CARLA。
+
+## G/V交付与协议接合缺口
+
+V以 `09a2353a4e5523a21449632b05fa6d7d39e326be` 交付四个新文件，真实类型
+快照保留VkDevice/cache/module/layout、完整wrapper指针和VkResult/VkPipeline，
+使用11份本地声明头共1088432字节。14项有界测试通过、无skip，使用实际W
+服务，没有测试替代队列或驱动调用。原型中 `submit` 实际按值接收Snapshot，
+预接受拒绝可能消耗已移动快照，因此原输入仍存活时以 `fallback_with` 执行
+原调用方路径，不误用已移动对象。
+
+V的最后一次通过绑定W头19107字节、SHA256
+`4e59542ad50f1b40548d0f5419c3eea5befadb3388c4fbe0aa93fbd143c6be14`；
+owner头19128字节、`f4be7561c08f8a911852e7900f2bcb8f5cee8e24a70eb9f1c13cfa7b644bad72`。
+W当时未提交/未独立审查。W随后回报服务API未变，但队列内部线程身份与
+self-join保护更新为19206字节、
+`827dac549912173a75e100d88393bbe8eaa6834bd81d64a80b61d316ec0a065b`。
+必须在W最终提交后复跑依赖验证，不能把此前14项通过追认到新字节。
+
+V还明确定位实际UE接线冲突：A提案在wrapper前执行Token的commit，
+W要求capture前构造caller Permit并由服务负责commit/returned。现有wrapper
+没有Permit参数，也未接每owner服务的构造/关闭或真实服务线程identity旁路。
+协调者以 `msg_78032971950f` 明确本次只接受真实类型适配交付，实际UE
+wrapper/context接合仍DEFERRED/NOT_RUN；后续H必须统一提交责任和同步范围，
+不能用重复commit、调用方布尔旁路或丢弃Token保护伪装成完整接入。
+此区别已以 `msg_a4650c93e95f` 同步W，原始提案启用阻断保持。
+
+G以 `5e4210642006ab784aedbbafcfa79def58d1ddf3` 交付七文件，控制器明确
+接收单个对象的独占所有权，父任务许可在读取对象前取得；关闭新登记后，
+先等待已接受但尚未完成调度/缓存登记的producer，再运行既有PSO排空，
+之后等待执行/消费/外层作用域释放，再授权实际删除。worker回报26项测试
+通过、无skip，三份原始源码/251903字节身份与应用检查通过，累计原始读取
+含复读9470317字节。全程序producer、返回引用、直接getter、部分初始化和
+真实inner worker join仍未闭合，补丁格式的既有空白例外也须收尾。
+
+两项独立审查已实际返回ready：
+
+| 项目 | Review dispatch | 作者工作树 |
+| --- | --- | --- |
+| V | `ctx_16fb35561dcc` | `/home/my/orca/workspaces/my-ad/carla-vulkan-compute-adapter` |
+| G | `ctx_889d5b3f5bf9` | `/home/my/orca/workspaces/my-ad/carla-parent-admission` |
+
+当前没有合入G/V，也没有宣称W或H完成；GPU/CARLA与完整引擎构建状态不变。

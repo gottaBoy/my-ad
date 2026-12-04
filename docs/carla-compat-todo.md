@@ -718,6 +718,12 @@ B随后独立审查通过并完成格式整理，以 `c61a918`、`0da43ec` 合�
 本次B集成完整兼容实际396项通过、无skip，包含B的22项及已有374项；
 两种patch应用后源字节一致，24份sink源码/59个区间位置复核通过。
 
+后续G/V已分别以 `5e42106`、`09a2353` 交付，独立审查
+`ctx_889d5b3f5bf9`、`ctx_16fb35561dcc` 进行中，尚未合入。V的14项CPU通过
+绑定当时未提交W头；W头后续已变化，最终提交后必须复验。旧UE提案与W对
+Token commit/returned责任存在接线差异，新增H项统一Permit传播、服务构造/
+关闭和真实worker线程旁路；该项未实现，不以类型适配替代完整引擎接入。
+
 本次预检：主工作区干净；磁盘约 1.2 TiB 可用，系统内存约 85 GiB available；
 精确 cached image `6dd61c...` 仍为 Linux/arm64。UE 原树有一项已知
 `VulkanPipeline.cpp` 修改，必须保留；CARLA tracked 工作树干净。
