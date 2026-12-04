@@ -73,3 +73,25 @@ callback独立审查 `ctx_b530c9b4f3be` 回执 `msg_e6828c8511eb` 无具体正�
 Run仍为 `run_078db6d5540a`。V在B收尾释放并发槽后启动，协调者先确认W
 服务接口以避免写出第二份队列；这不是把V默认为已实现。所有交付独立review
 后合入，上一轮374项是历史检查点，不提前声称覆盖本轮未交付代码。
+
+## W 向 V 提供的接口方向
+
+W通过 `msg_036196879173` 回报正在稳定如下接口，尚未交付或验证：
+
+```text
+Service<Snapshot, Backend, Classifier>
+Backend(const Snapshot&) noexcept -> BackendReply<ExactResult>
+Classifier(const ExactResult&) noexcept -> Healthy / Poison / Fatal
+bind caller-retained owner Token -> Permit
+submit(Permit&, Snapshot&&) -> Ticket -> consume()
+fallback(Permit&, snapshot 或原调用方 callable)
+```
+
+Snapshot与ExactResult保留其实际C++类型；service不包含Vulkan。V可以传递
+真实VkDevice/cache/module/layout及VkResult/VkPipeline，无须将它们改成
+mock数字或增加另一条队列。Permit必须在输入捕获之前绑定，owner token
+保留到结果消费/发布和调用方清理结束。
+
+V的具体实现规格已准备，状态仍等待并发槽，未启动；最终编译必须使用W
+实际交付的canonical接口，不能用测试替身冒充两层已接合。callback收尾、
+G和W仍在执行，尚无本轮新增运行验收。
