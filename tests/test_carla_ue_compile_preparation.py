@@ -11,7 +11,7 @@ import tempfile
 import unittest
 from unittest import mock
 
-import test_carla_isolated_preparation as fixtures
+from tests import test_carla_isolated_preparation as fixtures
 
 
 prepare = fixtures.prepare

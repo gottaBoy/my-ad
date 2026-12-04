@@ -164,3 +164,25 @@ This correction used only repository text and tiny inert fixtures. It performed
 no ORIGINAL/build003 operation, complete preparation, UE tool/compiler/
 preprocessor execution, Docker, runtime, or GPU work. Independent follow-up
 review and integration remain coordinator work.
+
+## Package test import correction
+
+The schema-2 test now imports its shared fixture explicitly from the repository's
+`tests` package, without changing `sys.path`. The former top-level sibling import
+worked during discovery but failed package-module execution with
+`ModuleNotFoundError`, preventing all 24 catalog/profile methods from running.
+The author reproduced that failure in the two-module preparation run: 38 tests
+reported, including one failed import.
+
+Both supported execution forms now pass all 61 preparation tests:
+
+```text
+python3 -B -m unittest discover -s tests -p 'test_carla*preparation.py'
+python3 -B -m unittest -q tests.test_carla_isolated_preparation tests.test_carla_ue_compile_preparation
+```
+
+`git diff --check` passes. This change touches only the schema-2 test import and
+this report; production code, the fixed catalog, and test assertions are
+unchanged. The coordinator will rerun the full five-module integration suite.
+No actual preparation, ORIGINAL/build003 operation, Docker, or UE execution
+was performed.
