@@ -23,7 +23,8 @@ import time
 ROOT = Path(__file__).resolve().parents[2]
 SOURCE = ROOT / "scripts/carla/bridge_mock"
 CONTROLLER = Path(__file__).resolve()
-SOURCE_NAMES = ("bridge.h", "bridge.cpp", "probe.cpp")
+CANONICAL_SOURCE_NAMES = ("carla_compute_worker.h", "carla_owner_admission.h")
+SOURCE_NAMES = ("bridge.h", "bridge.cpp", "probe.cpp", *CANONICAL_SOURCE_NAMES)
 SCENARIOS = {
     "snapshot-move": (1, 0),
     "unsupported-inputs": (0, 0),
@@ -79,6 +80,10 @@ MAP_LINE = re.compile(
     r"([0-9a-f]+)-([0-9a-f]+) ([r-][w-][x-][ps]) ([0-9a-f]+) "
     r"([0-9a-f]+):([0-9a-f]+) +([0-9]+)(?: +(.*))?"
 )
+
+
+def source_path(name):
+    return (SOURCE.parent if name in CANONICAL_SOURCE_NAMES else SOURCE) / name
 
 
 def strict_json(data):
@@ -499,7 +504,7 @@ def run_probe():
             "run_bridge_cpu_mock.py": controller_receipt["sha256"]
         }
         for name in SOURCE_NAMES:
-            source = SOURCE / name
+            source = source_path(name)
             data, receipt = bounded_read(source, MAX_SOURCE_BYTES)
             inputs[source] = (MAX_SOURCE_BYTES, receipt)
             write_new(build / name, data)

@@ -5,12 +5,13 @@
 #include <condition_variable>
 #include <cstddef>
 #include <cstdint>
-#include <deque>
 #include <functional>
 #include <memory>
 #include <mutex>
 #include <optional>
 #include <thread>
+
+#include "carla_compute_worker.h"
 
 namespace bridge_mock {
 
@@ -69,23 +70,10 @@ struct DriverResult {
   std::uint64_t handle;
 };
 
-enum class Outcome {
-  Accepted,
-  Declined,
-  Completed,
-  Cancelled,
-  Rejected,
-  Fatal,
-  Unknown,
-};
-
-struct Result {
-  Outcome outcome = Outcome::Rejected;
-  std::optional<DriverResult> driver;
-};
+using Outcome = carla_compute::Outcome;
+using Result = carla_compute::Result<DriverResult>;
 
 class Bridge;
-struct Job;
 
 class Admission {
  public:
@@ -100,6 +88,16 @@ class Admission {
   friend class Ticket;
 };
 
+struct Payload {
+  Snapshot snapshot;
+  Admission admission;
+};
+struct Execute {
+  Bridge* bridge;
+  Result operator()(Payload& payload) noexcept;
+};
+using Core = carla_compute::detail::Queue<Payload, Result, Execute>;
+
 // Hooks are local deterministic test injection points. They cannot change results.
 struct Hooks {
   std::function<void(const Input&)> after_dispatch_commit;
@@ -111,7 +109,7 @@ struct Hooks {
 class Ticket {
  public:
   Ticket() = default;
-  bool accepted() const { return static_cast<bool>(job_); }
+  bool accepted() const { return ticket_.accepted(); }
   bool cancel_queued();
   bool diagnose_running_deadline();
   Result consume();
@@ -120,8 +118,8 @@ class Ticket {
   void wait_for_terminal();
 
  private:
-  explicit Ticket(std::shared_ptr<Job> job);
-  std::shared_ptr<Job> job_;
+  explicit Ticket(Core::Ticket ticket);
+  Core::Ticket ticket_;
   friend class Bridge;
 };
 
@@ -130,7 +128,7 @@ struct Submission {
   Ticket ticket;
 };
 
-class Bridge {
+class Bridge : private carla_compute::Observer {
  public:
   using Backend = std::function<DriverResult(const Input&)>;
   explicit Bridge(Backend backend, Hooks hooks = {});
@@ -153,15 +151,14 @@ class Bridge {
 
  private:
   bool allowed(const Admission& admission) const;
-  bool start();
   void release_admission();
-  void run();
-  void finish(std::shared_ptr<Job> job, Result result);
   void poison();
-  Result invoke(const Input& input);
+  Result invoke(const Input& input) noexcept;
+  void before_final_unlock() noexcept override;
+  void on_shutdown_closed() noexcept override;
+  void on_workers_joined() noexcept override;
 
   Backend backend_;
-  static constexpr std::size_t capacity_ = 1;
   const std::uint64_t generation_ = 1;
   Hooks hooks_;
   mutable std::mutex owner_mutex_;
@@ -169,19 +166,11 @@ class Bridge {
   std::size_t active_ = 0;
   bool closed_ = false;
   bool poisoned_ = false;
-  bool disabled_ = false;
-  bool fail_start_ = false;
-  bool fail_allocation_ = false;
-  mutable std::mutex queue_mutex_;
-  std::condition_variable queue_cv_;
-  std::deque<std::shared_ptr<Job>> queue_;
-  bool stop_ = false;
-  bool joined_ = false;
-  std::thread worker_;
-  std::thread::id worker_id_;
+  Core core_;
   std::mutex shutdown_mutex_;
   friend struct Admission::State;
   friend class Ticket;
+  friend struct Execute;
 };
 
 }  // namespace bridge_mock

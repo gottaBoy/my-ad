@@ -94,7 +94,8 @@ class BridgeCpuNativeTest(unittest.TestCase):
         binary = cls.directory / name
         result = native_command(
             [
-                GXX, *BUILD_FLAGS, *extra_flags, str(SOURCE / "bridge.cpp"),
+                GXX, *BUILD_FLAGS, *extra_flags, "-I", str(SOURCE.parent),
+                str(SOURCE / "bridge.cpp"),
                 str(SOURCE / "probe.cpp"), "-o", str(binary),
             ],
             compile=True,

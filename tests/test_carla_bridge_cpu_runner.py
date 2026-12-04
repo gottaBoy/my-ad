@@ -273,7 +273,9 @@ class FakeRunnerTest(unittest.TestCase):
         self.source.mkdir()
         for name in runner.SOURCE_NAMES:
             # These are inert snapshot bytes; fake subprocesses do not compile them.
-            (self.source / name).write_bytes(f"reviewed {name} evidence\n".encode())
+            parent = (self.source.parent if name in runner.CANONICAL_SOURCE_NAMES
+                      else self.source)
+            (parent / name).write_bytes(f"reviewed {name} evidence\n".encode())
         self.controller = self.directory / "controller.py"
         self.controller.write_bytes(b"reviewed controller snapshot evidence\n")
         self.compiler = self.directory / "g++"
@@ -464,7 +466,7 @@ class FakeRunnerTest(unittest.TestCase):
                 if scenario != "snapshot-move":
                     return
                 if name in runner.SOURCE_NAMES:
-                    path = self.source / name
+                    path = runner.source_path(name)
                 elif name == "controller":
                     path = self.controller
                 elif name == "binary":
@@ -525,6 +527,30 @@ class FakeRunnerTest(unittest.TestCase):
                 self.assertTrue((run / "compile/command.json").is_file())
                 self.assertTrue((run / "compile/stderr").is_file())
 
+    def test_each_required_canonical_header_is_snapshotted_and_missing_or_symlink_fails(self):
+        for name in runner.CANONICAL_SOURCE_NAMES:
+            path = runner.source_path(name)
+            original = path.read_bytes()
+            path.unlink()
+            with self.subTest(name=name, mode="missing"):
+                report = runner.run_probe()
+                self.assert_retained_failure(report)
+                self.assertEqual("snapshot", report["failed_stage"])
+            path.symlink_to(self.controller)
+            with self.subTest(name=name, mode="symlink"):
+                report = runner.run_probe()
+                self.assert_retained_failure(report)
+                self.assertEqual("snapshot", report["failed_stage"])
+            path.unlink()
+            path.write_bytes(original)
+        report = runner.run_probe()
+        self.assertEqual("BRIDGE_CPU_MOCK_PASS", report["status"])
+        build = Path(report["run_dir"]) / "build"
+        for name in runner.CANONICAL_SOURCE_NAMES:
+            self.assertEqual(runner.source_path(name).read_bytes(), (build / name).read_bytes())
+            self.assertIn(name, report["source_sha256"])
+            self.assertIn(f"build/{name}", report["artifact_receipts"])
+
     def test_case_set_rejects_duplicate_missing_reordered_and_altered_case_evidence(self):
         report = runner.run_probe()
         executable = Path(report["binary"]["path"])
@@ -555,7 +581,8 @@ class FakeRunnerTest(unittest.TestCase):
         (self.directory / "artifacts").symlink_to(self.source, target_is_directory=True)
         with self.assertRaises(OSError):
             runner.run_probe()
-        self.assertEqual(set(runner.SOURCE_NAMES), {path.name for path in self.source.iterdir()})
+        self.assertEqual(set(runner.SOURCE_NAMES) - set(runner.CANONICAL_SOURCE_NAMES),
+                         {path.name for path in self.source.iterdir()})
 
     def test_maps_output_must_be_absent_before_spawn_even_for_dangling_symlinks(self):
         real_mkdir = Path.mkdir
@@ -738,7 +765,7 @@ class ResourceAndProcessTest(unittest.TestCase):
 
 class NativeIntegrationTest(unittest.TestCase):
     def test_real_reviewed_native_sources_build_and_run_all_seventeen(self):
-        absent = [name for name in runner.SOURCE_NAMES if not (runner.SOURCE / name).is_file()]
+        absent = [name for name in runner.SOURCE_NAMES if not runner.source_path(name).is_file()]
         if absent:
             self.skipTest("NOT_RUN: reviewed native sources absent: " + ", ".join(absent))
         if not shutil.which("g++", path="/usr/bin:/bin"):
