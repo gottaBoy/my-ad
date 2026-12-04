@@ -700,6 +700,10 @@ fixture，没有对历史 manifest capture/verify、编译、启动或修改 UE/
 分支有编译阻断。caller-held guard/callback 等待关系、完整 producer、
 token 前对象寿命及真实失败清理策略尚须证明，跨线程 bridge 仍未实现。
 
+下一轮已按[多agent实现清单](carla-bridge-next-implementation-plan-20261204.md)
+并行派发生命周期清理、callback共享状态修复、真实producer/token前寿命证据
+三项任务。当前仅为IN_PROGRESS；交付经独立审查后再合并，不启用GPU/runtime。
+
 本次预检：主工作区干净；磁盘约 1.2 TiB 可用，系统内存约 85 GiB available；
 精确 cached image `6dd61c...` 仍为 Linux/arm64。UE 原树有一项已知
 `VulkanPipeline.cpp` 修改，必须保留；CARLA tracked 工作树干净。

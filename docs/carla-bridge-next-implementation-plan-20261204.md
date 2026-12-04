@@ -8,9 +8,9 @@
 
 | 编号 | 实现项 | 本轮分工/状态 | 验收条件 |
 | --- | --- | --- | --- |
-| A | 正常 Shutdown、直接 Destroy、重复/并发关闭的清理协议 | 生命周期 agent，DISPATCHING | 区分 device 销毁与 RHI/instance 后续清理；真实源码补丁、共用原生代码和确定性负测一致 |
-| B | debug callback 共享状态的并发修复与传递路径 | callback agent，DISPATCHING | 处理 SeenCodes 和诊断初始化，不持新锁进入日志/ensure/stack trace；保留真实未决 sink，不静默关闭回调 |
-| C | 真实 producer、父任务完成和 token 前对象寿命 | producer agent，DISPATCHING | 有界核对实际调用/退出链，逐项给出已覆盖/未覆盖及文件身份；不以一个producer变量冒充穷尽 |
+| A | 正常 Shutdown、直接 Destroy、重复/并发关闭的清理协议 | 生命周期 agent，IN_PROGRESS | 区分 device 销毁与 RHI/instance 后续清理；真实源码补丁、共用原生代码和确定性负测一致 |
+| B | debug callback 共享状态的并发修复与传递路径 | callback agent，IN_PROGRESS | 处理 SeenCodes 和诊断初始化，不持新锁进入日志/ensure/stack trace；保留真实未决 sink，不静默关闭回调 |
+| C | 真实 producer、父任务完成和 token 前对象寿命 | producer agent，IN_PROGRESS | 有界核对实际调用/退出链，逐项给出已覆盖/未覆盖及文件身份；不以一个producer变量冒充穷尽 |
 | D | 真实同步 worker 服务与原生准入组件接合 | DEPENDS_ON_A_B_C | 复用既有队列/快照/完成协议，不另造队列框架；真实结果与handle、消费、fallback及join完整 |
 | E | 默认关闭的真实 UE 接入及独立副本编译 | DEPENDS_ON_D_AND_BUILD_EVIDENCE | 明确有效宏、共用头/include路径、同次源码/动作/产物身份，原始引擎不被写入 |
 | F | GPU A/B/A 与 CARLA RPC/tick/传感器/正常退出 | PAUSED | 另行授权和维护窗口，实际无device loss/host故障，不能以CPU结果替代 |
@@ -55,3 +55,15 @@ CPU/wall/file限制并保留更紧继承限额。TSAN无结果记NOT_RUN，不�
 每个agent提交自己负责的实现/测试/报告到worker分支，不自行合并或推送。
 回报具体commit、实际命令/数量/skip、源码身份与未决条件。完成后再安排
 独立审查；主工作区合入后记录本轮实际验证，不复写历史执行结果。
+
+## 实际派发
+
+计划先以 `91c73d9` 提交，随后三项并行启动均返回 `ready`：
+
+| 项目 | Dispatch | 独立工作树 |
+| --- | --- | --- |
+| A | `ctx_f8282cbc2272` | `/home/my/orca/workspaces/my-ad/carla-lifecycle-integration` |
+| B | `ctx_c79b303d49c9` | `/home/my/orca/workspaces/my-ad/carla-callback-state` |
+| C | `ctx_bbe784bdd8c3` | `/home/my/orca/workspaces/my-ad/carla-producer-lifetime` |
+
+Run 为 `run_078db6d5540a`。派发成功仅表示任务已送达，不是实现或验收通过。
