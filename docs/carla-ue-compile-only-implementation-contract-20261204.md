@@ -11,9 +11,9 @@
 | --- | --- | --- |
 | E0 共用契约 | 已以 `09c7242` 提交，待实现验证 | 本文；协调者负责集成和学习记录 |
 | E1 输入准备与冻结清单 | P2 复审关闭，准备代码独审通过；package 入口 `caebb45` 已修正 | `prepare_isolated_baseline.py`、新 `ue_compile_profile.py`、`config/carla/ue-compile-only-20261205.json`、准备测试 |
-| E2 host/task 构建流程 | 镜像头封存追加实现 `3cf2d2f` 已合入，最终 delta 独审中 | `run_isolated_baseline.py`、`isolated_build_task.py`、构建测试 |
+| E2 host/task 构建流程 | 镜像头封存 `3cf2d2f` 已合入，独审一项 P2 目录漂移作者修正中 | `run_isolated_baseline.py`、`isolated_build_task.py`、构建测试 |
 | E3 真实选定编译证据 | 初版 `d5ce794` 已合入，独审两项 P2 作者修正中 | 新 `ue_compile_evidence.py`、独立证据测试 |
-| E4 集成与独立审查 | 五组组合 294 项通过；E2 最终独审与 E3 P2 修正/复审待完成 | 核对接口、固定 hash、负测和资源边界 |
+| E4 集成与独立审查 | 五组组合 294 项通过；E2 一项与 E3 两项 P2 修正/复审待完成 | 核对接口、固定 hash、负测和资源边界 |
 | E5 新副本准备与 CPU 编译 | 待 E4 | 固定新 profile；失败也保留真实诊断 |
 | E6 学习记录与提交推送 | 持续 | 解释结果、限制和下一步 |
 
@@ -81,6 +81,12 @@ E3 独审 `d7e5a6a` 以 `595ba96` 合入，发现两项 P2：
 以及失败预算耗尽时按文件名字序截断已有 raw exit JSON。
 作者修正 `ctx_88e667b2069f` 已返回 `ready`，两项尚未关闭；
 现有 294 项组合通过不等于这两项新复现已被修复，也不等于 E4 通过。
+
+E2 最终 delta 独审 `e9f0058` 以 `4148811` 合入，
+发现一项 P2：目录枚举后、已知文件哈希期间加入未列文件，可漏过本次完整树检查。
+后续稳定检查会拒绝持久 extra，未证明 end-to-end 编译成功或非封存依赖被接受。
+作者修正 `ctx_a6576f744de4` 已返回 `ready`，需补目录身份/变化元数据重核与回归。
+原 294 项测试结论保留，当前三项 P2 均未关闭，真实执行继续等待。
 
 ## 共用固定 Profile Helper
 
