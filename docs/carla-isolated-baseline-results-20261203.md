@@ -746,3 +746,63 @@ helper pin、Make 入口和契约补充已提交 `64e136a`。已派发实际第�
 stdout 独立保存为 `artifacts/carla-isolated-baseline-20261203/build-execute-002.json`。
 任务先执行完整输入/封存校验；本节仅记录已派发，不声称容器或 UBT 已启动。
 不覆盖首次失败，不运行生成的 CARLA target 或 GPU/runtime。
+
+## 第二次隔离 UBT：启动通过，SDK 注册失败
+
+执行 agent 恢复模型 API 连接后，原任务完成，未停止或重复启动构建。
+本次 CLI 返回 1，UBT/task/container 返回普通退出码 6，
+`BUILD_FAILED`、阶段 `ubt`。`task_result.errors` 正确保留
+`PROCESS_EXIT/raw_returncode=6`，没有终止信号。它已进入 managed UBT，
+不再以先前的 SIGXFSZ 结束，但还未开始编译/链接，也没有新 binary/stage。
+实际 attempt：
+
+```text
+run/output/carla-isolated-20261203T234203Z-dcdaefcd71c14f77ba1f437e94847b15/
+```
+
+`run` 仍为既有独立准备目录。日志开始于 2026-12-04 00:37:09 UTC，
+容器结束于 00:37:53 UTC；目录命名时间不是实际 UBT 启动时间。
+真实错误是 `ArgumentException: The value cannot be an empty string. (path)`，
+stack 指向 `UEBuildPlatformSDK.SetupManualSDK` 的 `Directory.CreateDirectory`。
+compile/link/other 均为 0，41811 个选定缓存输入的 before/after 摘要相同，
+`new_binary=false`、来源关联 UNKNOWN、缓存仍 `CACHED_UNPROVED`。
+
+| 文件 | 字节 | SHA256 |
+| --- | --- | --- |
+| `build-execute-002.json` 与 attempt 的 `runner-result.json` | 各 52840 | `418b6d021611097db602a3138d128eecfb45182b43a9907c9bb12c2c751d5606` |
+| `output/task-result.json` | 10991 | `3593325fb2fb1b8cf114a19fe9a4d30e53dc12709547fc9c87963905b3533b56` |
+| `output/ubt.stdout` | 2059 | `954e3cbccd8641f3318f4a4df7eff6d844a8dc49d53ab39247bedbf4401123c5` |
+| `output/ubt.log` | 3538 | `27df4abc4d57a1bb032206bf3b475a6a355aeb9bffc5446a623b33687e79b721` |
+
+协调者只读核对结果/内嵌 task 相等及小回执/日志摘要，复验保存的宿主
+monitor 与最终报告空间条件。宿主观察 92 次、保留末 64 次，最大间隔
+1.003334710 秒，最小可用空间 1015360843776 字节，
+最大观察空间减少 102457344 字节，无监控错误，finished/closed=true、
+active=false。原始输入、祖先身份、封存摘要和回执持久化均通过。
+
+容器完整 ID
+`36d89290811cfdd06fa775524ff781a52092f7aff49aa166ed89436ea5b92a97`
+确认 stopped/removed，OOM=false、restart=0。实际 profile 2 TiB
+软/硬值、8 GiB 文件取证上限及其余资源/隔离均匹配，没有运行生成的 target
+或 GPU/runtime。原始准备及第一轮失败记录未改。
+
+## 修正显式空 SDK 变量
+
+隔离脚本当前把 `UE_SDKS_ROOT` 显式设置为空字符串，这是配置错误。
+读取相应本地源码后可见：
+
+- `Shared/EpicGames.Build/UEBuildPlatformSDK.cs:1366` 按 `SDKRoot != null`
+  判断 AutoSDK 启用，空字符串仍满足。
+- 同文件 `:1409` 在变量为空时返回空的 platform SDK 路径。
+- 同文件 `:1558` 的 manual SDK 设置分支在 AutoSDK 启用时对该路径 mkdir，
+  与日志的 `:1566` 异常一致。
+- `UnrealBuildTool/Platform/Linux/LinuxPlatformSDK.cs:191` 已有树内 SDK
+  搜索逻辑，`LINUX_MULTIARCH_ROOT` 未指定时会尝试现有版本目录。
+
+下一项修复是从固定清理环境中完全省略 `UE_SDKS_ROOT`，不继承 host 值，
+不指定新的任意目录、不安装 SDK，也不修改 UE 的 C++/C# 源码。
+构建与启动诊断环境一起同步，精确 helper pin 按新提交身份更新，
+补实际小型子进程验证及漂移拒绝测试。两个 agent 已分别处理独立
+日志/源码评估和最小修复，新的 UBT 尝试尚未派发。
+日志中的缺失 setup/unsetup 是 AutoSDK hook 查找，不能据此认定现有
+ARM64 工具链缺失，更不能为此下载或安装依赖。

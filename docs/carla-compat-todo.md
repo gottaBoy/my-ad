@@ -674,10 +674,11 @@ fixture，没有对历史 manifest capture/verify、编译、启动或修改 UE/
 | 待办 | 状态 | 验收 |
 | --- | --- | --- |
 | 隔离副本、选定输入和资源预检 | PREPARED | 真实退出 0，589837 条目，独立副本/原始输入全量验证通过，保留非原子限制 |
-| 无 GPU 的固定 UBT 构建入口 | BUILD_FAILED | 真实 UBT=-25/SIGXFSZ，无动作/新输出；原始输入保全与自身容器清理通过 |
-| 隔离 UBT 的显式兼容进程限额 | BUILD_002_DISPATCHED | 180项联合测试及独立复核通过，精确helper pin已更新；第二次实际尝试已派发，先完整输入校验 |
+| 无 GPU 的固定 UBT 构建入口 | BUILD_FAILED | 两次实际失败保留；第二次进入managed启动后SDK注册退出6，无编译/新输出，保全/监控/清理通过 |
+| 隔离 UBT 的显式兼容进程限额 | STARTUP_BARRIER_PASSED | 固定2TiB在实际UBT中已越过SIGXFSZ；8GiB取证上限及宿主监控保持，编译未通过 |
+| 显式空 `UE_SDKS_ROOT` 纠正 | IMPLEMENTING | 省略空变量并阻止host继承，沿用树内SDK发现；诊断环境/精确pin/子进程回归同步，待复核 |
 | 本轮 compile/link/output 关联记录 | RECORDED_FAILURE | 实际失败/前后选定输入摘要已留存；源码关联仍 UNKNOWN |
-| 独立审查与实际准备/构建尝试 | ATTEMPT_RECORDED | 准备成功、首次构建失败已核对；下一步定位启动 SIGXFSZ |
+| 独立审查与实际准备/构建尝试 | ATTEMPTS_RECORDED | 准备成功、两次构建失败均核对；启动限额障碍移除，当前修正SDK环境 |
 | 固定 `.NET` 启动诊断与信号错误记录 | TREATMENT_VERIFIED | 固定2TiB version实际通过且独立控制/处理组/空间复核通过；只移除该版本命令启动障碍，UBT待验证 |
 | 真实 bridge 接入与 CPU 验收 | LATER | 新基线/owner/callback/失败语义明确后推进，默认关闭 |
 | GPU A/B/A 和 CARLA runtime | PAUSED | 仍需另行授权与维护窗口 |
