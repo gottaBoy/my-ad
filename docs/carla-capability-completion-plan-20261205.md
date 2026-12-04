@@ -10,11 +10,11 @@ callback修复已经独立审查，无正确性阻塞，已以 `c61a918`、`0da4
 | 项目 | 实现内容 | 状态 |
 | --- | --- | --- |
 | B收尾 | 已审查修复和格式整理已合入；补丁/收据校验通过，完整兼容396项通过、无skip | COMPLETE |
-| G外部寿命与父任务 | `5e42106`已交付有限单槽控制器、保留父任务许可及三文件提案；待独立审查，覆盖仍PARTIAL | REVIEW_PENDING |
-| W专用线程服务 | `ac02d5b`已交付一份共用队列、canonical token服务及runner快照适配；90项测试通过，待独立审查 | REVIEW_PENDING |
+| G外部寿命与父任务 | `5e42106`独立审查无具体正确性阻塞；补丁格式整理后可集成，覆盖仍PARTIAL | REVIEWED_CLEANUP_PENDING |
+| W专用线程服务 | `ac02d5b`审查发现旧facade的TLS退出互等及缺头文件被skip两项问题；已交回补修正/回归 | CHANGES_REQUESTED |
 | V真实类型适配 | `09a2353`独立审查无具体问题；最终已提交W上的14项复验通过，仍待W审查后合入 | REVIEWED_DEPENDENCY_PASS |
 | H真实UE协议接合 | 统一A提案与W的Token提交责任，传播caller Permit，接服务构造/关闭及真实worker线程旁路 | DEPENDS_ON_W_REVIEW_AND_V |
-| I集成与审查 | V审查与最终依赖复验通过；G/W仍审查中，后续组合、学习记录和提交推送 | IN_PROGRESS |
+| I集成与审查 | V审查与最终依赖复验通过；G整理补丁，W修正中，后续组合、学习记录和提交推送 | IN_PROGRESS |
 | E完整引擎接入 | 默认关闭提案的共用头/include、实际有效宏和同次输入/动作/输出身份；独立新副本编译 | DEPENDS_ON_G_W_V_AND_GATES |
 | F运行验收 | GPU A/B/A和CARLA RPC/tick/传感器/退出 | PAUSED |
 
@@ -219,3 +219,43 @@ V复验随后以回执 `msg_7bb31380fc6d` 返回：全部14项通过、无skip�
 
 V的最终依赖条件已经补齐，主分支完整兼容仍是此前396项检查点。G/W独立
 审查尚未返回，三项未合入，H实际UE接合继续等待；运行与启用状态不变。
+
+## W 首轮审查要求修正
+
+W独立review `ctx_476e4c094cd9` 回执 `msg_3964af307686` 返回两项：
+
+- P2：旧 `Bridge::shutdown()` 在取得自身shutdown mutex之前只检查backend
+  执行中状态；真实worker线程退出时的TLS析构回调可能再调用同一Bridge，
+  堵在控制线程持有的外层mutex，而控制线程正join该worker。reviewer有界
+  复现进入回调后命中原10秒wall限额，未返回。修正应在外层加锁前也检查
+  共用core的真实worker线程身份，补实际legacy TLS退出回归。该边界在提取
+  前也存在，不能称作已证明的新typed Service回归。
+- P3：旧runner集成测试遇到必需canonical头文件缺失时执行SkipTest。
+  缺实现必须失败；补两个头各自缺失的负测，不能删除真实输入来模拟。
+
+reviewer另外8项定向方法、11个服务场景通过、无skip，包括实际nothrow分配
+失败、abandon保留、snapshot-only旧17场景与资源限制检查；这些成功不能
+覆盖上述明确失败条件。W/owner身份与已提交字节匹配，无原始引擎/运行修改。
+
+两项已交回作者 `ctx_05813910159e`，修正与复审完成前W不合入。若共用core/
+owner字节未变，保留V的精确依赖证据；一旦变化需再复验，不自动追认。
+G审查仍待回报，H和运行启用继续等待，不把90项历史通过当作本轮完成。
+
+## G 独立审查与格式收尾
+
+G审查 `ctx_889d5b3f5bf9` 回执 `msg_9f32f6d5453e` 未发现单槽控制器及
+选定compute范围内的具体正确性阻塞；核对独占接收/精确删除、身份与代次、
+sticky失败、共享父任务scope、PSO shutdown前调度登记排空及删除前执行/
+结果/成员清理排空。`cleanup_complete(true)`仍以前提中的inner清理和真实
+worker join为条件，不把void Shutdown返回当成这些条件的独立证明。
+
+reviewer实际26项方法通过、无skip（8.846秒），含21个canonical场景、
+22种hook负测、选定真实片段配合fake类型的编译及预期enabled-error。
+原始四份选定文件去重261476字节，累计核对含复读2184276字节，原始写入/
+完整引擎/驱动运行均无。
+
+仅剩已知补丁artifact空白格式，已派作者 `ctx_a097090826f8`：在三个临时
+选定副本中验证新/旧patch应用后的完整字节相同，保留语义代码，再用仓库
+默认规则通过空白检查，不使用排除路径或更改策略。G尚未合入，W仍修正中，
+原始runtime/profile false和全producer/返回引用/直接getter/部分初始化
+未决条件保持。
