@@ -1,0 +1,166 @@
+{
+  "schema_version": 1,
+  "kind": "callback-state-selected-source-receipt",
+  "date": "2026-12-04",
+  "timezone": "America/Los_Angeles",
+  "placement": "this machine (local), user-named DGX Spark workspace",
+  "source_root": "/home/my/workspace/autodrive/my-ad/third_party/unreal-engine",
+  "ue_head": "5502950e1644fc3863fbd7274150d36c7ff3523c",
+  "path_prefix": "Engine/Source/Runtime/",
+  "source_files": 24,
+  "source_bytes": 592656,
+  "maximum_selected_files": 24,
+  "source_read_budget_bytes": 33554432,
+  "ranges_are": "1-based inclusive; locations, not range-hash certificates or a complete call graph",
+  "files": [
+    {
+      "id": "debug", "path": "VulkanRHI/Private/VulkanDebug.cpp", "bytes": 169810,
+      "sha256": "e3f74ff5c5d132e396b7ec822bea0482fe0bf00b8b657e9373c2fe0a378fd254",
+      "ranges": [[9,39],[41,116],[158,201],[204,236]]
+    },
+    {
+      "id": "log-macros-h", "path": "Core/Public/Logging/LogMacros.h", "bytes": 17555,
+      "sha256": "12430dc473084887b7b6e72af5ae8431bcbe9e973fe884ce831e7b5dedaa3bdc",
+      "ranges": [[28,76],[111,157],[239,300]]
+    },
+    {
+      "id": "log-macros-cpp", "path": "Core/Private/Logging/LogMacros.cpp", "bytes": 3483,
+      "sha256": "3e21d52b0d4f4c6051c6ba30cad6c2217f9949cd8c6ae108a0a8cf6c29819bc8",
+      "ranges": [[18,105]]
+    },
+    {
+      "id": "redirector", "path": "Core/Private/Misc/OutputDeviceRedirector.cpp", "bytes": 26029,
+      "sha256": "7306ebdd90bfcdcff83bf2b200bf1fa4f50c0e2f6d75ee9689d96b3f7736490e",
+      "ranges": [[117,181],[194,255],[268,366],[369,423],[426,497],[506,528],[551,570],[612,731],[733,742]]
+    },
+    {
+      "id": "assert-cpp", "path": "Core/Private/Misc/AssertionMacros.cpp", "bytes": 25873,
+      "sha256": "da8bf5564fdbf2c7b3c8e26ec42082d3a73cf9c29294ce929579187386933d2d",
+      "ranges": [[34,70],[154,251],[280,358],[372,432],[446,483],[494,578],[699,716],[732,763],[766,815]]
+    },
+    {
+      "id": "assert-h", "path": "Core/Public/Misc/AssertionMacros.h", "bytes": 23830,
+      "sha256": "da6007123589bf85019c69bd342867dde245bd4b7b174ae9da159b22225eef53",
+      "ranges": [[390,436]]
+    },
+    {
+      "id": "unix-stack", "path": "Core/Private/Unix/UnixPlatformStackWalk.cpp", "bytes": 35095,
+      "sha256": "87818db639fce08c0e1731197983a2f2f8cfa13c4ce1cde5048da13cc073f8f4",
+      "ranges": [[135,137],[190,225],[301,325],[363,424],[530,606],[718,759],[790,810],[813,851]]
+    },
+    {
+      "id": "linux-misc-cpp", "path": "Core/Private/Linux/LinuxPlatformMisc.cpp", "bytes": 459,
+      "sha256": "5b25c6522772755492ef7b300428fee8bde321b66256bf3525a2560de0c91247",
+      "ranges": [[1,11]]
+    },
+    {
+      "id": "generic-misc-cpp", "path": "Core/Private/GenericPlatform/GenericPlatformMisc.cpp", "bytes": 60405,
+      "sha256": "baa0ced43a4a2ad13a79168444994c4c0df14912268dcd5463dacf767647a8a2",
+      "ranges": [[885,903]]
+    },
+    {
+      "id": "unix-misc-cpp", "path": "Core/Private/Unix/UnixPlatformMisc.cpp", "bytes": 61951,
+      "sha256": "fe6a8d845385b1de3e52b71743eefac943fdcf06355f94ccc0143bcbd3206e44",
+      "ranges": [[333,337]]
+    },
+    {
+      "id": "linux-misc-h", "path": "Core/Public/Linux/LinuxPlatformMisc.h", "bytes": 573,
+      "sha256": "530d0e74eeb23235da368fca5b1dab568531729cbe103b6b56ff8c8e098232ee",
+      "ranges": [[9,20]]
+    },
+    {
+      "id": "unix-misc-h", "path": "Core/Public/Unix/UnixPlatformMisc.h", "bytes": 5840,
+      "sha256": "5e52e9a27a33790570cfa67af9b9b88650b7e3f137c51895f083f653a8082df3",
+      "ranges": [[31,47]]
+    },
+    {
+      "id": "structured", "path": "Core/Private/Logging/StructuredLog.cpp", "bytes": 34100,
+      "sha256": "3a799937cd3458fe8bc451c2383f12db94771dc7f332e192d2681f7b85a397cb",
+      "ranges": [[975,1015],[1021,1092]]
+    },
+    {
+      "id": "feedback-h", "path": "Core/Public/Misc/FeedbackContext.h", "bytes": 8424,
+      "sha256": "8df0704946a012610b76c349f3387ed9075158a7b389640594301d102518ef29",
+      "ranges": [[125,178],[221,250]]
+    },
+    {
+      "id": "output-device-h", "path": "Core/Public/Misc/OutputDevice.h", "bytes": 8582,
+      "sha256": "35742b8e616188369fe72ee3cd8ddbac64485216d8e5a31bbdbdf0bdf0f6ed83",
+      "ranges": [[140,150]]
+    },
+    {
+      "id": "generic-stack", "path": "Core/Private/GenericPlatform/GenericPlatformStackWalk.cpp", "bytes": 9816,
+      "sha256": "e7a565c7206b1e1f2ef23d83439361c3b71d4089eb9a4ed0d6c6bc72aeb57f4b",
+      "ranges": [[177,228]]
+    },
+    {
+      "id": "feedback-cpp", "path": "Core/Private/Misc/FeedbackContext.cpp", "bytes": 7497,
+      "sha256": "cf69ff7bb69e54a065f28bf276eda3f9b2003c12d81b3a54a2c7252cbaf93d8d",
+      "ranges": [[24,85],[137,159]]
+    },
+    {
+      "id": "feedback-ansi", "path": "Core/Private/HAL/FeedbackContextAnsi.cpp", "bytes": 2732,
+      "sha256": "995fee95bb80fd6ec613669235a1b8ebc8056133da4166be7b4734abf3f935c1",
+      "ranges": [[7,78]]
+    },
+    {
+      "id": "file-output", "path": "Core/Private/Misc/OutputDeviceFile.cpp", "bytes": 17588,
+      "sha256": "59d917684b7bd97560a8d46fd90f2c2e89ac96af712bf545a1cbf2ca18457d93",
+      "ranges": [[73,157],[205,274],[280,299],[406,413],[535,580]]
+    },
+    {
+      "id": "unix-output", "path": "Core/Private/Unix/UnixPlatformOutputDevices.cpp", "bytes": 948,
+      "sha256": "883e992d391406bc44c5d506591606e3d5fb339d0275ae5c25015de039167de8",
+      "ranges": [[18,32]]
+    },
+    {
+      "id": "generic-misc-h", "path": "Core/Public/GenericPlatform/GenericPlatformMisc.h", "bytes": 61829,
+      "sha256": "d6337ba2095d7f26fa5d472cf17c7ee4239067b0d7854156a2d5563ef505ce95",
+      "ranges": [[986,995]]
+    },
+    {
+      "id": "word-mutex-cpp", "path": "Core/Private/Async/WordMutex.cpp", "bytes": 4970,
+      "sha256": "6c6e79e2ae87c9a9a6c6373a03193e0d626bac6c7272bc3390d49715f5b043fa",
+      "ranges": [[11,79]]
+    },
+    {
+      "id": "word-mutex-h", "path": "Core/Public/Async/WordMutex.h", "bytes": 1876,
+      "sha256": "9855c6df098327d5489815681ddcc36dcfed69640602b207b1eda8861bd5d1b0",
+      "ranges": [[14,45]]
+    },
+    {
+      "id": "output-helper", "path": "Core/Private/Misc/OutputDeviceHelper.cpp", "bytes": 3391,
+      "sha256": "2b71958b4e61728ce25552aae433af4b9e1434cdc16dea4b36a21e87978e87d0",
+      "ranges": [[108,139]]
+    }
+  ],
+  "coverage": {
+    "observed": [
+      "Warning UE_LOG branches to BasicLog, FMsg::LogV, GWarn or GLog virtual serialization",
+      "base/ANSI feedback forwarding and redirector unbuffered versus buffered serialization lock scopes",
+      "redirector read/write/primary contention, flush, optional flush-thread wait and thread join",
+      "conditional file output FAsyncWriter buffer lock and counter wait",
+      "ensure FormatMutex held across EnsureFailed, nonrecursive FWordMutex blocking event wait",
+      "stack dump logging/flush, Unix backtrace/dladdr/file IO and plain GHandlingEnsure global"
+    ],
+    "unknown": [
+      "effective build macros, trace/AutoRTFM behavior, target binary and installed runtime sinks/GWarn subtype",
+      "FMsg::LogfImpl non-null GWarn -> FOutputDevice::Log implementation not expanded; GLog RedirectLog -> Serialize is observed",
+      "complete sink registration, delegates/ensure handler callbacks and their transitive waits/affinity/reentry",
+      "command-line/CVar lifecycle and synchronization, actual setup serialization and conversion encoding",
+      "full FMemory/LLM, libc/loader/layers/driver and OS IO lock/wait behavior",
+      "actual callback overlap, recursive sink behavior, owner lifetime and teardown exclusions",
+      "no observed complete callback-to-ComputePipelineLock or cache-Write chain"
+    ]
+  },
+  "patch_status": "UNAPPLIED",
+  "full_ue_build": "UNBUILT",
+  "header_include_hookup": "UNBUILT",
+  "bridge": "NOT_IMPLEMENTED",
+  "profile_enabled": false,
+  "engine_integration": false,
+  "gpu_runtime_tested": false,
+  "carla_runtime_accepted": false,
+  "fault_reproduced": false,
+  "tsan": "NOT_RUN"
+}
