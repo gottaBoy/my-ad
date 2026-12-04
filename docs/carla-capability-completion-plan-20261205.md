@@ -15,7 +15,7 @@ callback修复已经独立审查，无正确性阻塞，已以 `c61a918`、`0da4
 | V真实类型适配 | 独立审查及最终14项依赖复验通过，以`7bab766`、`8ae3a7c`合入 | INTEGRATED_CPU_VERIFIED |
 | H真实UE协议接合 | 两路审查通过，以`1cf41a5`、`866f4c4`合入接线提案与验证整理；完整UE未构建/应用 | INTEGRATED_PROPOSED |
 | I集成与审查 | G/W/V/H已合入，主工作区完整兼容447项通过、无skip；学习记录与命令已补齐 | CHECKPOINT_COMPLETE |
-| E完整引擎接入 | 最近主目录聚焦61/105/67项通过；E1 P2修正`972af3c`已合入待复审，PCH/镜像头取证仍在实现 | IMPLEMENTATION_AND_REVIEW_FIXES |
+| E完整引擎接入 | 最近主目录聚焦61/105/67项通过；E1 P2复审已关闭，E2初版独审启动，PCH/镜像头取证仍在实现 | IMPLEMENTATION_AND_PARTIAL_REVIEW |
 | F运行验收 | GPU A/B/A和CARLA RPC/tick/传感器/退出 | PAUSED |
 
 本轮交付真实可复用C++组件与调用适配，不用新的独立模拟队列替代实际接合。
@@ -521,3 +521,17 @@ descriptor 的 bytes/entries 要求精确整数。schema 1 的比较与 descript
 已向原独立审查者派发 `ctx_5eed20f0f275` 复核，状态 `ready`，
 修正尚待复审结论。其余 E2/E3 取证实现继续；最近构建 105 项与诊断 67 项
 是前述检查点结果，本次未因纯准备校验修正重复执行。
+
+## E1 复审通过与 E2 初审
+
+独立复审作者 `ed3169e` 以 `1f3d90b` 合入
+[原审查报告](carla-e1-preparation-independent-review-20261204.md)。
+原 P2 类型混淆已关闭；复审执行八个定向方法通过、无 skip，6.345 秒，
+包括原两个 descriptor 更新后的复现、四个相邻类型回归、合法 schema 2 来源验证、
+旧 public/post-build validator。未重复整个 61 项套件。
+冻结的 catalog、profile helper 和处理后源码身份均未改变。
+
+E1 的准备代码独立审查范围已完成；真实完整副本准备仍未执行。
+审查者转入 E2 已提交初版 `5f3ad84` / 主目录 `0db625b` 的独审，
+任务 `ctx_d8663b39f4b4` 已返回 `ready`。它不预先验收尚在编写的镜像提取器
+或 E3 PCH 取证；这些仍需最终增量审查与组合验证。

@@ -10,10 +10,10 @@
 | 项目 | 本轮状态 | 负责范围 |
 | --- | --- | --- |
 | E0 共用契约 | 已以 `09c7242` 提交，待实现验证 | 本文；协调者负责集成和学习记录 |
-| E1 输入准备与冻结清单 | P2 修正已合入 `972af3c`，主目录 61 项通过，待复审 | `prepare_isolated_baseline.py`、新 `ue_compile_profile.py`、`config/carla/ue-compile-only-20261205.json`、准备测试 |
+| E1 输入准备与冻结清单 | `972af3c` 主目录 61 项通过，P2 复审关闭，准备代码独审通过 | `prepare_isolated_baseline.py`、新 `ue_compile_profile.py`、`config/carla/ue-compile-only-20261205.json`、准备测试 |
 | E2 host/task 构建流程 | 初版已合入 `0db625b`，追加镜像头封存中 | `run_isolated_baseline.py`、`isolated_build_task.py`、构建测试 |
 | E3 真实选定编译证据 | Agent 已启动，实施中 | 新 `ue_compile_evidence.py`、独立证据测试 |
-| E4 集成与独立审查 | E1 P2 修正复审已启动；E2/E3 整体待完成 | 核对接口、固定 hash、负测和资源边界 |
+| E4 集成与独立审查 | E1 P2 已关闭；E2 初版独审启动，E2/E3 整体待完成 | 核对接口、固定 hash、负测和资源边界 |
 | E5 新副本准备与 CPU 编译 | 待 E4 | 固定新 profile；失败也保留真实诊断 |
 | E6 学习记录与提交推送 | 持续 | 解释结果、限制和下一步 |
 
@@ -48,6 +48,11 @@ E1 与 PCH/镜像头补充契约的独立审查为 `ctx_08733b040a88`；
 包括六个新增回归方法和 schema 2 类型严格比较；
 主目录 61 项准备测试通过。复审任务 `ctx_5eed20f0f275` 已返回 `ready`，
 尚未收到复审结论，不能将作者修正或测试通过记成 E4 完成。
+
+复审随后以 `ed3169e` 交付、`1f3d90b` 合入：原 P2 已关闭，
+八项定向测试通过、无 skip，未发现该范围内新的具体阻塞。
+该结论只验收 E1 准备代码；E2 初版独审 `ctx_d8663b39f4b4` 已返回 `ready`，
+仍待 E2/E3 完整实现与最终组合审查。
 
 ## 共用固定 Profile Helper
 
