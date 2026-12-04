@@ -280,3 +280,8 @@ as part of this C-only integration. All runtime/profile flags remain false,
 and no engine sources or used build003 artifacts were changed. The
 [Chinese learning record](carla-producer-lifetime-learning-20261204.md)
 explains why retaining Gate state is not retaining the containing C++ owner.
+
+After the subsequent lifecycle integration `8337eae`, main executed the
+expanded full compatibility target: 374 methods passed in 31.244 s, zero
+skips, including these twenty evidence tests. This later combined checkpoint
+does not change the C-only run history or its PARTIAL coverage.

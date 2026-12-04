@@ -2,14 +2,15 @@
 
 日期：2026-12-04，America/New_York。起点为 `091b90d`：ARM64 基线已生成，
 原生 owner/admission 组件已验证，六文件 UE 提案未应用、未编译；
-最近一次完整兼容测试为349项通过。真实跨线程 bridge 仍未实现。
+起始时最近一次完整兼容测试为349项通过。真实跨线程 bridge 仍未实现。
+当前A/C合入后完整兼容检查为374项通过、无skip；B路已交付、待独立审查。
 
 ## 需要实现的事项
 
 | 编号 | 实现项 | 本轮分工/状态 | 验收条件 |
 | --- | --- | --- | --- |
-| A | 正常 Shutdown、直接 Destroy、重复/并发关闭的清理协议 | IMPLEMENTED_REVIEW_PENDING | `94a80a2`已交付三阶段/粘滞失败及直接Destroy先到的明确拒绝；55项测试通过，待审查 |
-| B | debug callback 共享状态的并发修复与传递路径 | callback agent，IN_PROGRESS | 处理 SeenCodes 和诊断初始化，不持新锁进入日志/ensure/stack trace；保留真实未决 sink，不静默关闭回调 |
+| A | 正常 Shutdown、直接 Destroy、重复/并发关闭的清理协议 | REVIEWED_INTEGRATED | 独立审查通过，以`8337eae`合入；三阶段/粘滞失败已实现，直接Destroy先到仍明确拒绝 |
+| B | debug callback 共享状态的并发修复与传递路径 | IMPLEMENTED_REVIEW_PENDING | `8e45a21`交付有界原子状态/真实callback补丁及sink证据，22项测试通过，待独立审查 |
 | C | 真实 producer、父任务完成和 token 前对象寿命 | INTEGRATED_PARTIAL | 独立审查通过，以`1a86e26`合入；主工作区校验与20项测试通过，仍不证明全程序寿命 |
 | D | 真实同步 worker 服务与原生准入组件接合 | DEPENDS_ON_A_B_C | 复用既有队列/快照/完成协议，不另造队列框架；真实结果与handle、消费、fallback及join完整 |
 | E | 默认关闭的真实 UE 接入及独立副本编译 | DEPENDS_ON_D_AND_BUILD_EVIDENCE | 明确有效宏、共用头/include路径、同次源码/动作/产物身份，原始引擎不被写入 |
@@ -102,6 +103,41 @@ Device本体销毁、RHI/instance尾部；未完成阶段或失败不能成为Cl
 Device先销毁后跳过资源清理当作正常退出。
 
 worker实际运行22项集中测试和33项相邻测试通过、无skip；包含29个启用
-原生场景与36种补丁mutation。主工作区尚未合入A，独立审查
-`ctx_9e93036d04c3` 已启动。原始引擎/产物仍未修改，补丁启用编译阻断保留；
-直接Destroy恢复、部分初始化、外部父任务准入和物理对象寿命仍未实现。
+原生场景与36种补丁mutation。独立审查 `ctx_9e93036d04c3` 随后以
+`msg_a7156848161f` 确认未发现具体正确性问题，核对阶段/失败/许可和真实
+hook；实际8项定向测试及额外4个fixture场景通过，包含预期失败进程。
+
+A已以 `8337eae` 合入，`make carla-owner-adapter-check` 在主工作区通过，
+六份原始源码/357351字节身份保持。详见[生命周期实现与审查](carla-lifecycle-integration-20261204.md)、
+[更新后的入门说明](carla-owner-adapter-learning-20261204.md)。
+原始引擎/产物仍未修改，补丁启用编译阻断保留；直接Destroy恢复、部分初始化、
+外部父任务准入和物理对象寿命仍未实现。
+
+## A/C 主工作区检查点
+
+协调者实际运行：
+
+```text
+make carla-owner-adapter-check
+  OWNER_ADAPTER_PATCH_CHECK_PASS, 6 files / 357351 B
+make test-carla-compat
+  Ran 374 tests in 31.244s
+  OK, 0 skipped
+```
+
+374项包含22项当前owner-adapter和20项producer证据，以及已有兼容模块；
+不与worker/reviewer的重复检查相加。C固定源码校验已在其合入时通过。
+B尚未合入，未计入本轮测试；真实bridge、独立副本完整引擎编译和GPU/CARLA
+运行仍未完成。原始引擎与已封存build003副本保持只读。
+
+## B 路首轮交付
+
+callback agent以 `8e45a21` 交付8个新文件，包含共用有界原子状态、可选真实
+补丁、固定检查器、选定真实callback函数fixture、两组测试、传递sink收据
+和说明。worker实际22项测试通过、无skip，7次有界GCC构建、15个通过场景
+及预期拒绝负测；24份源码共592656字节、59个区间身份核对。
+
+修正聚焦去重集合、未知bucket和诊断pattern发布；真实日志/ensure/stackwalk
+仍有等待、重入和共享状态约束，不能将leaf state通过当作完整callback安全。
+独立审查 `ctx_b530c9b4f3be` 已启动，B尚未合入；启用分支编译阻断、原始源码
+只读及全部runtime/profile false保持。

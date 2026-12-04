@@ -17,13 +17,33 @@
         -> 消费结果并发布 -> 构造返回值、清理局部对象 -> 释放 token
 
 退出 B：关闭新准入 -> 等现有 token 全部释放 -> 取得销毁凭证
-        -> 执行原来的销毁 -> 标记结束
+        -> 活设备资源清理 -> Device本体销毁 -> RHI/instance尾部 -> 全部结束
 ```
 
 这里的“发布”是把已创建对象加入原来的 map 等结构，不是发布到网络。
 token 必须覆盖 cache hit（缓存命中）和 fallback（原线程回退），因为这些
 路径也会读取对象。`finish()` 标记处理完成，token 析构才减少活动计数；
 因此返回值构造和局部对象清理仍处于保护范围。
+
+## 为什么退出要分三段
+
+后续生命周期实现已以 `8337eae` 合入，仍属于未应用的UE提案。
+“Device本体已销毁”不能直接等同于“整个RHI退出完成”：
+
+| 阶段 | 做什么 | 需要哪些对象仍有效 |
+| --- | --- | --- |
+| 活设备资源清理 | 保存cache、Prepare、释放render resources/sampler、flush pending deletes | Device、manager、context仍存活 |
+| Device本体销毁 | 清理context/manager/cache，最后销毁VkDevice | 前置资源清理已完成 |
+| RHI/instance尾部 | delete Device，移除callback，销毁instance、console/library等尾部 | Device本体已完成，RHI与instance尾部按原顺序处理 |
+
+同一组件给每段分别记录 `Pending -> Running -> Complete`。只有三段都完成、
+没有活动token或未结束嵌套凭证，整体才允许成为 `Closed`。失败时保留首次
+原因及已执行进度，不把“本体已结束”冒充“全部成功”。
+
+如果直接Destroy先到，当前提案会在本体修改之前拒绝，记录
+`DirectDestroyBeforeRhiCleanup`，并走显式进程终止处置。这是未证明能恢复的
+顺序，不是已经修复直接析构。不能事后重做cache save/Prepare，也不能跳过
+外部资源释放就宣称正常退出。完整源码解释见[三阶段记录](carla-lifecycle-integration-20261204.md)。
 
 ## 关键词对照
 
@@ -101,18 +121,20 @@ PASS 表示当前源码匹配且补丁的选定形状检查通过，不表示引
 make test-carla-owner-adapter
 ```
 
-该命令包含 17 个 unittest 方法：11 个原生测试和 6 个补丁测试。一个方法
-可以运行多个场景，不能把“方法数”当作“场景数”。原生验证包含最初 12 个
-确定性场景、新增 5 个销毁许可回归、默认关闭路径以及强制失败检查。
-补丁负测覆盖 21 种移除、移动、拆分或弱化 hook 的改动。
+三阶段实现后，该命令包含22个unittest方法：15个原生测试和7个补丁测试。
+一个方法可以运行多个场景，不能把“方法数”当作“场景数”。原生验证包含
+29个启用场景，以及默认关闭路径、CLI拒绝和强制失败检查。补丁负测覆盖
+36种移除、移动、拆分、重复或隐藏失败的改动。
 
 本阶段已将这两个模块加入 `make test-carla-compat`。完整命令还会检查已有
 TLS、bridge mock、owner/callback 模型和本地 worker 协议；这些通过仍各有
 范围，不能累计为 CARLA 产品验收。
 
-主工作区实际执行完整兼容命令的结果是 **349 项通过、无跳过**，其中包含
-上述新增17项；不是另外运行了349个真实引擎场景。集中测试的命令接线也经
-`make -n test-carla-owner-adapter` 核对，该 dry run 本身不算一次测试执行。
+最初准入组件合入时，主工作区完整兼容结果是349项通过、无跳过，包含当时
+17项新方法；这是历史结果。三阶段实现和C路证据合入后，完整兼容测试
+实际为374项通过、无skip，包含当前22项owner-adapter及20项producer证据。
+详情见[下一轮计划](carla-bridge-next-implementation-plan-20261204.md)。
+这些数量均为测试方法数，不是真实引擎场景数。
 
 原生编译/运行子进程最多使用两个 affinity CPU、1 GiB 地址空间，禁 core，
 有 CPU/wall/file 限制，继承更紧的限制；不加载 GPU/引擎依赖。
@@ -134,8 +156,8 @@ TLS、bridge mock、owner/callback 模型和本地 worker 协议；这些通过�
 
 接下来要明确真实 RHI/Device 在取得 token 前的寿命、全部 producer 的关闭、
 caller-held guard（调用者持有的锁）与 callback sink（回调后续路径）的等待
-关系，以及直接 Destroy 先发生时剩余 RHI 清理策略。失败 handle 的清理和
-完整有效编译宏也还缺证据。
+关系。直接Destroy先发生目前明确拒绝，安全恢复所需的资源和部分初始化
+契约仍未证明。失败handle清理、完整有效编译宏也还缺证据。
 
 这些条件明确后，才能设计独立新副本的完整引擎编译验证，并继续接真实 worker
 及其 drain/join。当前组件没有 worker，不能把“活动 token 归零”说成“真实

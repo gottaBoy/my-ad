@@ -6,6 +6,12 @@ DGX Spark workspace. Worker base: `1db18a4`; coordinator plan read from local
 `carla-owner-adapter-plan-20261204.md`, using the existing owner protocol,
 owner/cache audits, bridge mock, and build003 context as references.
 
+Subsequent change: `8337eae` replaces the initial single destruction ledger
+with three required cleanup stages and sticky failure outcomes. This document
+retains the initial implementation/review/test history; the current lifecycle
+API and direct-first rejection policy are described in
+[the lifecycle integration record](carla-lifecycle-integration-20261204.md).
+
 | Boundary | Result |
 | --- | --- |
 | Reusable native component, CPU fixture | PASS |

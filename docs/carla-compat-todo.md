@@ -682,6 +682,7 @@ fixture，没有对历史 manifest capture/verify、编译、启动或修改 UE/
 | 固定 `.NET` 启动诊断与信号错误记录 | TREATMENT_VERIFIED | 启动对照及第三次真实UBT均越过fsize障碍，历史控制/失败回执不改写 |
 | 新binary的VulkanRHI编译上下文 | REVIEWED_PARTIAL | 报告已以 `e636dc4` 合入，窄关联经独立审查；主工作区复核37份小文件hash一致，完整宏/action/cache仍未证明 |
 | 原生 owner/admission 与真实 hook 提案 | CPU_VERIFIED_UNAPPLIED | `2f0e653`、`1a52667` 已合入；P2修正经复审，六文件补丁仍未应用/未编译，启用受阻断 |
+| 三阶段RHI清理与失败状态 | REVIEWED_UNAPPLIED | `8337eae`已合入并经独立审查；本体不冒充整体完成，直接Destroy先到仍拒绝，真实引擎未接入 |
 | 真实 bridge 接入与 CPU 验收 | LATER | 新基线/owner/callback/失败语义明确后推进，默认关闭 |
 | GPU A/B/A 和 CARLA runtime | PAUSED | 仍需另行授权与维护窗口 |
 
@@ -703,7 +704,10 @@ token 前对象寿命及真实失败清理策略尚须证明，跨线程 bridge 
 下一轮已按[多agent实现清单](carla-bridge-next-implementation-plan-20261204.md)
 并行派发生命周期清理、callback共享状态修复、真实producer/token前寿命证据
 三项任务。C的producer证据已独立审查并以 `1a86e26` 合入，主工作区校验与
-20项定向测试通过，覆盖仍PARTIAL；A已交付并进入独立审查，B继续实现。
+20项定向测试通过，覆盖仍PARTIAL；A经独立审查以 `8337eae` 合入三阶段清理，
+原始源码/补丁检查通过，B已交付 `8e45a21` 并进入独立审查。
+协调者在A/C合入后实际运行完整兼容374项通过、无skip，包含当前22项
+owner-adapter和20项producer证据；尚未合入的B不计入。
 全程序寿命、外部父任务准入及真实bridge仍未证明/实现，不启用GPU/runtime。
 
 本次预检：主工作区干净；磁盘约 1.2 TiB 可用，系统内存约 85 GiB available；

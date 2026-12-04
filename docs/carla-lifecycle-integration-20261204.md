@@ -1,6 +1,6 @@
 # CARLA Owner：Device 与 RHI 清理阶段
 
-日期：2026-12-04，America/Los_Angeles。位置：this machine (local)，用户指定
+日期：2026-12-04，America/New_York。位置：this machine (local)，用户指定
 的本地 DGX Spark workspace。工作树从 `091b90d` 开始；已读取主工作区
 `ac12234` 提交的下一轮实现清单，以及 owner adapter 实施、学习、计划和
 owner/cache/source 审计。本报告对应工作项 A，不包含其它 worker 的实现。
@@ -15,7 +15,7 @@ Shutdown 碰到一个不能解释的“已关闭”状态。
 | --- | --- |
 | canonical 组件的有界 CPU 验证 | PASS |
 | ORIGINAL 身份、可应用性、临时六文件副本的 hook 检查 | PASS |
-| 新实现的独立人工 review | 留给协调者安排，本文是实现者自检 |
+| 新实现的独立人工 review | `ctx_9e93036d04c3` 已完成，未发现具体正确性问题，详见文末集成记录 |
 | 补丁应用到 ORIGINAL / build003 | UNAPPLIED |
 | 完整 UE 编译、链接、有效宏/include 路径 | UNBUILT / UNPROVEN |
 | 真实跨线程 bridge / `bridge_enabled` | NOT_IMPLEMENTED / false |
@@ -209,3 +209,26 @@ callback 共享状态/传递 sink、caller-held locks、失败非空 handle 的�
 include 输入身份也未在此关闭。启用分支无条件编译阻断必须保留，直到独立
 接入审查和独立副本编译满足所有前提。之后仍需另行授权的 GPU A/B/A 与 CARLA
 RPC/tick/传感器/正常退出产品验收；本次所有运行/产品/故障标志继续为 false。
+
+## 独立审查与主工作区合入
+
+独立review回执 `msg_a7156848161f` 确认未发现具体正确性问题。核对覆盖第一
+失败保留、阶段进度、无活动/嵌套/运行中工作才可Closed、阶段完成绑定同一
+有效凭证、上一轮P2许可修正、poison与生命周期分离，以及真实Shutdown/
+Destroy/manager位置和默认关闭分支。
+
+reviewer实际运行5项定向native测试及3项patch测试，无skip，包含17种阶段/
+移动hook的负测；另运行4个选定fixture场景。合计20个native场景进程，其中
+3个预期在NDEBUG下SIGABRT。遵守原2CPU/1GiB AS/core0等限制，源码核对
+限于8份选定原始文件及32MiB读取预算，没有原始写入或引擎/GPU运行。
+
+协调者以 `8337eae` 合入七文件实现，`make carla-owner-adapter-check` 实际
+通过，六份原始源码共357351字节身份保持，补丁只在临时副本应用。
+新阶段没有放宽原资源限制或删除启用分支编译阻断。C路证据已另行合入，
+仍明确外部父任务准入和物理对象寿命缺口；本实现不关闭它们。
+
+主工作区随后实际执行 `make test-carla-compat`，374项unittest方法全部通过，
+无skip，耗时31.244秒；包含当前22项owner-adapter、20项producer证据及原有
+兼容测试。worker与reviewer的重复运行不加进374项，尚未合入的B路callback
+实现也不计入。原生fixture保持原CPU/AS/core/时间/文件限制，没有运行引擎、
+Docker或GPU，也未改动ORIGINAL/build003。

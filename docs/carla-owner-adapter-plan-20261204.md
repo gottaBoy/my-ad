@@ -4,6 +4,10 @@
 新 ARM64 产物已保存且窄编译上下文经审查；完整宏/action/cache 来源仍未证明。
 本阶段推进可复用的原生准入组件与真实源码接入补丁，尚未实现跨线程 Vulkan bridge。
 
+本文件保留初始准入阶段的计划与验证历史。后续三阶段退出实现已以 `8337eae`
+合入，当前阶段/失败语义见[生命周期记录](carla-lifecycle-integration-20261204.md)，
+并行进度见[下一轮清单](carla-bridge-next-implementation-plan-20261204.md)。
+
 ## 待办与交付
 
 | 步骤 | 状态 | 交付与验收 |

@@ -939,3 +939,11 @@ unity1、Pipeline 新增到 unity3，链接输入保留四个 unity 对象并移
 snapshot、stage 及其历史证据未修改或重建，bridge仍NOT_IMPLEMENTED。
 producer穷尽、token前对象寿命、callback锁序、失败/直接析构后清理、实际
 worker join及有效编译宏仍未证明；没有因CPU通过而启用profile或GPU/runtime。
+
+再后续并行A/C实现已分别以 `8337eae`、`1a86e26` 合入，并通过独立审查：
+三阶段退出与直接Destroy先到的明确拒绝见
+[生命周期记录](carla-lifecycle-integration-20261204.md)，外部父任务准入及
+token前对象寿命缺口见[producer证据](carla-producer-lifetime-integration-20261204.md)。
+主工作区完整兼容374项通过、无skip（31.244秒），六文件owner补丁身份/
+应用检查通过。B路callback已交付并待独立审查，未计入本检查点；未应用引擎补丁、未重新编译
+或运行已封存产物，全部runtime/profile标志保持false。
