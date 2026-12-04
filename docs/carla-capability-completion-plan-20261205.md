@@ -12,9 +12,9 @@ callback修复已经独立审查，无正确性阻塞，已以 `c61a918`、`0da4
 | B收尾 | 已审查修复和格式整理已合入；补丁/收据校验通过，完整兼容396项通过、无skip | COMPLETE |
 | G外部寿命与父任务 | `5e42106`已交付有限单槽控制器、保留父任务许可及三文件提案；待独立审查，覆盖仍PARTIAL | REVIEW_PENDING |
 | W专用线程服务 | `ac02d5b`已交付一份共用队列、canonical token服务及runner快照适配；90项测试通过，待独立审查 | REVIEW_PENDING |
-| V真实类型适配 | `09a2353`独立审查无具体问题；14项最终W依赖复验已启动，未合入 | DEPENDENT_RETEST_PENDING |
+| V真实类型适配 | `09a2353`独立审查无具体问题；最终已提交W上的14项复验通过，仍待W审查后合入 | REVIEWED_DEPENDENCY_PASS |
 | H真实UE协议接合 | 统一A提案与W的Token提交责任，传播caller Permit，接服务构造/关闭及真实worker线程旁路 | DEPENDS_ON_W_REVIEW_AND_V |
-| I集成与审查 | G/V独立review已启动；后续CPU依赖复验、提案组合、学习记录和提交推送 | IN_PROGRESS |
+| I集成与审查 | V审查与最终依赖复验通过；G/W仍审查中，后续组合、学习记录和提交推送 | IN_PROGRESS |
 | E完整引擎接入 | 默认关闭提案的共用头/include、实际有效宏和同次输入/动作/输出身份；独立新副本编译 | DEPENDS_ON_G_W_V_AND_GATES |
 | F运行验收 | GPU A/B/A和CARLA RPC/tick/传感器/退出 | PAUSED |
 
@@ -209,3 +209,13 @@ W/owner字节稳定匹配最终hash。当时W仍是可变输入，因此这不�
 
 G审查仍在进行，G/W/V均未合入主工作区。H仍等待审查与依赖结果，不绕过
 此前记录的Token/wrapper接合冲突，不删除原始提案的启用编译阻断。
+
+V复验随后以回执 `msg_7bb31380fc6d` 返回：全部14项通过、无skip，2.969秒。
+记录提交为 `741ec46eef177d41c21fb7ace13dfe8b0e802b81`，只追加实施报告，
+适配头和测试仍与已审查 `09a2353` 相同。复验前后W HEAD/干净状态均匹配
+`ac02d5b`，W/owner头字节及Git blob身份相同，11份Vulkan头与两次编译依赖
+闭包不变。协调者已核对该提交只改报告及空白检查通过，没有重复运行测试；
+以 `msg_bbb2ac5e4037` 同步W reviewer，未将依赖复验视作W内部审查通过。
+
+V的最终依赖条件已经补齐，主分支完整兼容仍是此前396项检查点。G/W独立
+审查尚未返回，三项未合入，H实际UE接合继续等待；运行与启用状态不变。
