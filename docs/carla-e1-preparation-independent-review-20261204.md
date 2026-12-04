@@ -125,3 +125,45 @@ E4 is not complete until the finding and pending integration checks are
 closed. Compile-only success must retain `source_to_binary=UNKNOWN`,
 `full_action_binding=false`, `thread_start_linkage=UNPROVEN`,
 `bridge=NOT_IMPLEMENTED`, and false runtime/product/profile flags.
+
+## Follow-Up: P2 Resolved
+
+Independently reviewed author fix
+`d080641554184e5df1d949467e3c1e94d2c6fa9a` on December 4, 2026.
+The original finding above remains historical evidence; it is closed by this
+fix. No new concrete blocker was found in the scoped numeric-type review.
+
+`prepare_isolated_baseline.py:255-257` now compares canonical JSON values.
+The overlay and effective-manifest checks at lines 1115-1127 therefore reject
+boolean schema versions and integer-valued float byte counts, even when the
+affected descriptors have been updated correctly.
+
+Strict schema-2 descriptors at lines 1070-1082 require exact fields and integer
+`bytes`/`entries`. The schema-2-only comparison selected at line 1172 also
+protects limits, selection totals, original metadata and final metadata
+rechecks. Remaining ordinary equality checks use already type-checked values,
+fixed strings, or identities from the unchanged frozen catalog. Schema 1
+retains its previous comparison behavior. The catalog and
+`ue_compile_profile.py`, including treatment bytes, are unchanged.
+
+Ran eight focused unittest methods with `PYTHONDONTWRITEBYTECODE=1`:
+
+- The original boolean-overlay and float-effective-bytes negatives, including
+  updated descriptors.
+- The four additional regressions for nested overlay numbers, descriptor
+  bool/float types, limits/selection numbers and original metadata numbers.
+- Legitimate schema-2 provenance validation.
+- The legacy public-validator/post-build-change case.
+
+All eight passed, zero skips, in 6.345 seconds. The full 61-method suite was
+not repeated. These were tiny temporary fixtures; no actual preparation,
+Docker, UE tool, compiler, preprocessor, runtime or GPU execution occurred.
+Author and main implementation files were not modified.
+
+Contract `28c5fea` also supplies the requested tar clarification: 160 MiB raw
+transport, 16 MiB aggregate metadata/padding/trailer, 64 KiB per extended
+record, bounded physical/logical headers, restricted PAX fields and explicit
+archive termination rules. It defines removal of exactly one `include/`
+prefix into the fixed host root. This closes the documentation request,
+not verification of E2/E3 implementation or actual extraction. Those remain
+separate integration gates, as do actual PCH producer and compile evidence.
