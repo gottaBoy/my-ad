@@ -15,7 +15,7 @@ callback修复已经独立审查，无正确性阻塞，已以 `c61a918`、`0da4
 | V真实类型适配 | 独立审查及最终14项依赖复验通过，以`7bab766`、`8ae3a7c`合入 | INTEGRATED_CPU_VERIFIED |
 | H真实UE协议接合 | 两路审查通过，以`1cf41a5`、`866f4c4`合入接线提案与验证整理；完整UE未构建/应用 | INTEGRATED_PROPOSED |
 | I集成与审查 | G/W/V/H已合入，主工作区完整兼容447项通过、无skip；学习记录与命令已补齐 | CHECKPOINT_COMPLETE |
-| E完整引擎接入 | 方案`5433adf`与契约`09c7242`已合入；E1/E2/E3三个隔离Agent启动实现；未真实准备/编译 | IMPLEMENTATION_IN_PROGRESS |
+| E完整引擎接入 | E1初版`4cb94c5`、E2初版`0db625b`已合入并通过主目录55/105项聚焦测试；PCH/镜像头取证追加实现与独立审查中 | IMPLEMENTATION_PARTIALLY_INTEGRATED |
 | F运行验收 | GPU A/B/A和CARLA RPC/tick/传感器/退出 | PAUSED |
 
 本轮交付真实可复用C++组件与调用适配，不用新的独立模拟队列替代实际接合。
@@ -450,3 +450,37 @@ Tokyo 的 2026-12-05。E 作者方案已返回并以 `5433adf` 合入：
 实际派发 E1 `ctx_b1e744acc431`、E2 `ctx_9f2b1226a805`、
 E3 `ctx_f15dd54c0f70`，三组均返回 `ready`，工作树和文件归属记录在上述契约。
 目前只确认启动；实现结果、聚焦测试、合并和独立审查待回报。
+
+## E1/E2 初版主目录验证
+
+E1 作者提交 `502a065` 以 `4cb94c5` 合入，E2 作者提交 `5f3ad84`
+以 `0db625b` 合入。主目录实际执行：
+
+- `python3 -m unittest discover -s tests -p 'test_carla*preparation.py' -q`：
+  55 项通过，24.315 秒。
+- `python3 -m unittest discover -s tests -p test_carla_isolated_build.py -q`：
+  105 项通过，5.272 秒。
+- 诊断兼容修正后，
+  `python3 -m unittest discover -s tests -p test_carla_dotnet_startup_diagnostic.py -q`：
+  67 项通过，1.104 秒。
+- 初版两提交的 `git diff --check` 通过。
+
+初版 E2 改变 runner/task 字节，旧诊断器的严格版本表因此拒绝 import；
+这不是 .NET 或 UE 执行失败。协调者核对诊断使用的默认 command/environment、
+容器配置与共享 helper 接口后，为精确 `0db625b` 源码对增加哈希记录。
+空 `UE_SDKS_ROOT` 负测改用测试副本内的明确合成版本对，
+不再从持续变化的当前 task 反推历史源码哈希；生产历史哈希表保持不变，
+环境不相等时仍拒绝。E2 后续改变字节后须再次核对新精确版本，不能自动信任。
+
+固定 catalog 为 18615 B /
+`5663a1a99c2dfde4add82b480fae6cec7e39fd38d2b2f97d7be0c6633427d4ba`。
+它说明哪些原文件、固定补丁和头文件组成处理后输入；不是编译产物。
+原始复制清单保留原来源，另一个 effective 清单记录修改后可交给编译器的字节。
+这些测试使用小型 fixture，不复制完整引擎、不运行 UBT 或 GPU。
+
+E3 的 PCH 来源与镜像 builtin 依赖缺口已有
+[补充契约](carla-ue-compile-pch-amendment-20261204.md)；
+E2 追加实现 `ctx_16265d7acc96` 与独立审查 `ctx_08733b040a88` 已启动。
+仍须完成 E3、真实 helper 组合验证和整体独立审查。
+完整兼容测试的最近历史结果仍为 447 项；本轮尚未重跑整体测试，
+不能将聚焦 55/105 项当作整体或 UE 编译通过。

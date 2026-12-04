@@ -1,5 +1,6 @@
 """Small fixture execution only: no Docker daemon, .NET, GDB or source trees."""
 
+import ast
 import copy
 import hashlib
 import importlib.util
@@ -798,7 +799,7 @@ class DiagnosticTests(unittest.TestCase):
                     self.assertIn("command/environment/exit", result["errors"][0]["error"])
                     self.assertTrue(result["cleaned"])
 
-    def test_old_empty_sdk_root_helper_pair_still_fails_environment_equality_guard(self):
+    def test_reviewed_helper_pair_with_empty_sdk_root_fails_environment_equality_guard(self):
         fixture = self.root / "old-environment-pair"
         fixture.mkdir(mode=0o700)
         scripts = ROOT / "scripts/carla"
@@ -806,11 +807,30 @@ class DiagnosticTests(unittest.TestCase):
         anchor = b'        "NVIDIA_VISIBLE_DEVICES": "void", "CUDA_VISIBLE_DEVICES": "-1",\n'
         self.assertEqual(current.count(anchor), 1)
         old = current.replace(anchor, anchor + b'        "UE_SDKS_ROOT": "",\n')
-        self.assertEqual(hashlib.sha256(old).hexdigest(),
-                         launcher.HELPER_REVISIONS["b033190"]["isolated_build_task.py"])
-        for name in ("run_isolated_baseline.py", "dotnet_startup_diagnostic_task.py",
-                     "run_dotnet_startup_diagnostic.py"):
+        # Pin the synthetic pair only in this fixture; historical hashes stay immutable.
+        diagnostic_source = (scripts / "run_dotnet_startup_diagnostic.py").read_text()
+        registry = next(
+            node for node in ast.parse(diagnostic_source).body
+            if isinstance(node, ast.Assign)
+            and any(isinstance(target, ast.Name) and target.id == "HELPER_REVISIONS"
+                    for target in node.targets)
+        )
+        revisions = {
+            **launcher.HELPER_REVISIONS,
+            "fixture-empty-sdk-root": {
+                "run_isolated_baseline.py": hashlib.sha256(
+                    (scripts / "run_isolated_baseline.py").read_bytes()).hexdigest(),
+                "isolated_build_task.py": hashlib.sha256(old).hexdigest(),
+            },
+        }
+        self.assertNotIn("fixture-empty-sdk-root", launcher.HELPER_REVISIONS)
+        lines = diagnostic_source.splitlines(keepends=True)
+        fixture_source = ("".join(lines[:registry.lineno - 1])
+                          + f"HELPER_REVISIONS = {revisions!r}\n"
+                          + "".join(lines[registry.end_lineno:]))
+        for name in ("run_isolated_baseline.py", "dotnet_startup_diagnostic_task.py"):
             put(fixture / name, (scripts / name).read_bytes())
+        put(fixture / "run_dotnet_startup_diagnostic.py", fixture_source.encode())
         put(fixture / "isolated_build_task.py", old)
         observed = subprocess.run(
             [sys.executable, "-I", "-B", "-S", "-c",

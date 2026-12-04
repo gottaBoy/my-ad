@@ -10,10 +10,10 @@
 | 项目 | 本轮状态 | 负责范围 |
 | --- | --- | --- |
 | E0 共用契约 | 已以 `09c7242` 提交，待实现验证 | 本文；协调者负责集成和学习记录 |
-| E1 输入准备与冻结清单 | Agent 已启动，实施中 | `prepare_isolated_baseline.py`、新 `ue_compile_profile.py`、`config/carla/ue-compile-only-20261205.json`、准备测试 |
-| E2 host/task 构建流程 | Agent 已启动，实施中 | `run_isolated_baseline.py`、`isolated_build_task.py`、构建测试 |
+| E1 输入准备与冻结清单 | 初版已合入 `4cb94c5`，独立审查中 | `prepare_isolated_baseline.py`、新 `ue_compile_profile.py`、`config/carla/ue-compile-only-20261205.json`、准备测试 |
+| E2 host/task 构建流程 | 初版已合入 `0db625b`，追加镜像头封存中 | `run_isolated_baseline.py`、`isolated_build_task.py`、构建测试 |
 | E3 真实选定编译证据 | Agent 已启动，实施中 | 新 `ue_compile_evidence.py`、独立证据测试 |
-| E4 集成与独立审查 | 待前三项交付 | 核对接口、固定 hash、负测和资源边界 |
+| E4 集成与独立审查 | E1/补充契约审查已启动，整体待 E2/E3 | 核对接口、固定 hash、负测和资源边界 |
 | E5 新副本准备与 CPU 编译 | 待 E4 | 固定新 profile；失败也保留真实诊断 |
 | E6 学习记录与提交推送 | 持续 | 解释结果、限制和下一步 |
 
@@ -31,6 +31,10 @@ E4 前不实际准备完整副本、不启动 Docker/UBT/UHT/UE 编译或 GPU/ru
 | E3 | `ctx_f15dd54c0f70` | `/home/my/orca/workspaces/my-ad/carla-e3-compile-evidence` |
 
 `ready` 仅证明任务已交付并启动，不代表代码、测试或引擎编译通过。
+
+初版交付后，E2 追加任务为 `ctx_16265d7acc96`，
+E1 与 PCH/镜像头补充契约的独立审查为 `ctx_08733b040a88`；
+它们均已返回 `ready`。E3 原任务仍在继续，不重复启动。
 
 ## 共用固定 Profile Helper
 
