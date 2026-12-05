@@ -143,3 +143,88 @@ this review does not close them or authorize actual execution.
 `source_to_binary=UNKNOWN`, `full_action_binding=false`,
 `thread_start_linkage=UNPROVEN`, `bridge=NOT_IMPLEMENTED`, and false
 runtime/product/profile flags remain required.
+
+## Follow-Up: P2 Resolved
+
+Independently reviewed exact author fix
+`5e8295ad3402d14d9c17cfa51433eae6de175eae` on December 5, 2026,
+America/New_York. The original finding above remains historical evidence and
+is closed by this fix. No new concrete correctness finding was identified in
+the corrected `builtin_files()` mechanics.
+
+At `isolated_build_task.py:374-405`, each no-follow directory descriptor is
+registered with `ExitStack` immediately, including before a pin validation
+can fail. Held ancestor descriptors anchor the namespace; each tree directory
+also records link count, size and nanosecond mtime/ctime alongside
+device/inode/mode/uid/gid. Child pins must match the enumerated metadata.
+
+Checks before processing queued directories and after file hashing compare
+both the held descriptor and its name through the held parent
+(`388-396`, `408-436`). The final sweep at lines 437-440 covers previously
+completed directories, so later sibling work cannot hide an observed addition
+or replacement. The preserved-root-inode ancestor case is covered by the held
+ancestor namespace identities.
+
+One descriptor is retained per tree directory plus the root's ancestor chain.
+The existing 16384-entry bound includes the tree root and every encountered
+entry, so tree descriptor retention is bounded by it. All retained descriptors
+close on success or failure; they are close-on-exec. File hashing retains its
+existing temporary, scoped descriptors and no-follow/content checks. Ancestor,
+queued/current-directory and final-sweep checks use the supplied deadline;
+the traversal count and file/total-byte limits remain. There is no retry loop.
+
+The same corrected helper serves the retained private host tree and actual
+image tree. `owned=False` continues to permit image ownership without relaxing
+no-follow or directory drift checks. Fixed path mapping, manifests, schemas
+and default APIs are unchanged. A Git AST comparison confirmed that the
+task outside `builtin_files()` is unchanged, and the runner is byte-identical
+to the previous E2 delivery.
+
+The implementation and report explicitly avoid an atomic snapshot claim.
+They detect the observed mutations covered by the checks; they do not prevent
+mutation after verification or establish an immutable host filesystem.
+
+### Independent Validation
+
+Exported the exact committed runner, task and build test module into
+`/tmp/carla-e2-drift-fix-review-C0JhO1`. Ran:
+
+```text
+PYTHONDONTWRITEBYTECODE=1 timeout 20s python3 -B \
+  /tmp/carla-e2-drift-fix-review-C0JhO1/review_drift_fix.py
+Ran 8 tests in 0.012s
+OK
+```
+
+All eight passed, zero skips. Two independent checks reran the original
+first-call addition trigger with rejection required, and verified that retained
+descriptors are non-inheritable and every opened descriptor is closed after
+both a valid walk and a drift failure. Six selected committed methods covered:
+
+- Late mutation of a completed sibling during later hashing.
+- Queued child replacement rejected before reading the replacement's files.
+- Active directory replacement with identical file bytes.
+- Replaced ancestor with the original root inode moved back into place.
+- A valid 12-level tree, empty directories and both ownership modes.
+- Existing entry-count and expired-deadline rejection.
+
+The remaining four new regression methods were read but not rerun. The full
+139-method build suite, E3 suites, diagnostic suite and combined main suite were
+not repeated.
+
+Git blob and post-test export checks matched:
+
+| File | Bytes | SHA256 |
+| --- | ---: | --- |
+| `run_isolated_baseline.py` | 88501 | `bd58fd0371a19d04bc7c2dc2d86d3c55bd3d0e6e3a04258b59f51d635b73a0d3` |
+| `isolated_build_task.py` | 52541 | `7826724c5d7ffab4c1d5aa9b037048a0b62fef67807062681dd515f6f99ea334` |
+
+`git diff --check 5e8295a^ 5e8295a` passed. The corrected pair still needs its
+coordinator-owned diagnostic registry update and integration checks.
+
+Only selected text/Git objects and tiny temporary files were used, within
+16 MiB. No main/author implementation or process-group work was touched; no
+real extraction, full preparation, Docker, UE, compiler, preprocessor, runtime
+or GPU operation ran. The separate E3 corrections and actual-execution gates
+remain outside this P2 closure, with all prior UNKNOWN/UNPROVEN/
+NOT_IMPLEMENTED/false boundaries intact.
