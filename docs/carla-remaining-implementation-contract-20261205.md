@@ -891,6 +891,31 @@ T9原作者修正续任务为 `ctx_acbf7816e207` / `task_05d5c34c22a1`；
 B只新增调用图 `aea079d`，冻结六输出未改，交 `ctx_790a692e6690` 独审。
 三个活动worker加root共四路，均复用现有工作区，不启动UE/GPU。
 
+调用图独审 `42dfaac` 已交付，无具体P1/P2/P3；实际只读14个确切ORIGINAL共1072197B，
+九新/五旧身份及冻结六输出一致，三段身份审计exit0，没有native或引擎执行。
+root将作者报告 `aea079d` 和独审分别以 `ad5402e` / `1d53c91` 合入；
+正常首次非NullRHI创建成功分支的publication后eager顺序、两archive dispatch、
+有条件的release/batch/cleanup/fence结论成立，不扩到既有RHI或未知插件/registry。
+
+B续任务 `ctx_6860c6d1868f` / `task_3d095e6b9bbf` 只追加
+Engine/Source/Runtime/RHI/Private/RHICommandList.cpp，79966B、
+SHA8573b96b8f4a9c80b20722d0c2c07581717368f5fd72b914cb748c6baf6c2a99。
+先nofollow/stat且<=80KiB，最多两次完整读取；已知累计3920986+159932=4080918B，
+仍<=4MiB。去重cap由51明确为53（这一源+新报告），unique文本4MiB不变，
+早期不可恢复重复I/O仍不冒充已恢复。冻结505c929六文件/旧ledger不动，
+其他新增源/Construction/API均未授权；若真实callee缺来源先提出精确请求。
+
+D修正 `b3746a0` 只改原四文件，作者最终26方法通过、无skip、2.786秒、exit0；
+先行无进程三项回归3方法/0.362秒/exit0，分别记账，不与完整26相加。
+作者观察16个Popen均回收、13owned groups不存在、四个descendant由live父waitpid，
+实际退出仍保留7/-9/stop124，不用报告意图替换原始退出。
+最终plan55385B/63850e67f0bf35ffdd4a4d2961d369671ce9afb5c491e08943c68be4850d75fb，
+supervisor14752B/8f5abb22ccc4f329f58ea51488d06b1da2f5bc330f05fb9d518159d3a2886281，
+tests45231B/75400e9ab771af72e6c3e2ae593fe5f29dbe4a7bb41315bc8bd1cbc628499bb0。
+原独审者续任务 `ctx_c20bc403f408` / `task_b486ef293f12` 精确复审修正及邻近尾部；
+先无进程故障注入，再限定固定有界CPU验证，不制造孤儿，不读新third_party。
+候选仍未合入，原P2保持待复审；PLAN_ONLY/无条件PAUSED/recorded未开放不变。
+
 各作者提交窄实现、测试、实际不足和关联源码身份，协调者安排独立审查。
 T5 完成必须是本轮实际阻塞已修复并验证；单纯记录失败只完成一次实验记录，
 不能勾选“问题已解决”或“全部能力完成”。

@@ -307,6 +307,13 @@ W/CPP已在检查器中固定精确身份，未来UE所有consumer/provider仍�
 学习为什么“HTTP200”“Docker命令退出0”和“整个任务成功”是三个不同判断。
 本次没有重试，也没有因此改动驱动或运行GPU。
 
+另一个已独审的进展是[正常启动调用图](carla-compute-bootstrap-callgraph-20261205.md)：
+选定首次RHI创建成功分支先完成初始化与发布，之后才有条件创建全局shader。
+因此不能只看到“启动时创建shader”就认定它发生在发布之前。
+但这不包含全部插件、已有RHI、资源注册和重载路径；
+[独审](carla-compute-bootstrap-callgraph-independent-review-20261206.md)明确列出了这些边界。
+下一条要追的是InitializeImmediateContexts的真实实现，而不是先增加一套授权接口。
+
 ## InitGPU 新入口怎么看
 
 ```sh

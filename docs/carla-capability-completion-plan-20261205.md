@@ -37,9 +37,9 @@ InitGPU 首批代码复审合入后，最新 `make test-carla-compat` 实际
 | T7 工具/链接与独审修正 | metadata实现/复审已合入，首次采集exit1 | 未审Docker29.2.1/API1.53语义阻断；只读方案ctx_2615dbf644e0，闭包/工具/链接未完成 |
 | T5 实际 callback 转换错误 | 实现 `1b0f429`，独审 `1c46440` | StringCast 修正及 setup 回归已合入；最终新 cohort 实际编译仍待完成 |
 | T8.4 InitGPU/bootstrap/分阶段清理 | 最终实现 `0453bfb`，复审 `e2d0b3d` | 首批生命周期代码已合入，原P2独立复审关闭；整项T8.4及最终引擎验证仍开放 |
-| T8入口/bootstrap | B实现/独审已合入；callgraph `aea079d` 独审 `ctx_790a692e6690` | 选定Ready保护已合入；局部启动顺序待独审，bootstrap/其他raw入口仍开放 |
+| T8入口/bootstrap | callgraph/独审以 `ad5402e` / `1d53c91` 合入；续任务 `ctx_6860c6d1868f` | 局部正常创建链顺序获源码支持；InitializeImmediateContexts/registry等仍开放 |
 | T8跨模块/回调前提 | C实现 `98a2e31`、复审 `bd0abd4` | 模式P2关闭，主线host组合492通过；最终UE安装/宏/ABI仍未通过 |
-| T9.1默认关闭验收入口 | 三个P2修正 `ctx_acbf7816e207` | 清理中断/settings类型/owned group待修；真实版本/地图/服务端/cohort未绑定 |
+| T9.1默认关闭验收入口 | 作者修正 `b3746a0`，独审 `ctx_c20bc403f408` | 26项CPU通过待复审，原三个P2尚不关闭；真实版本/地图/服务端/cohort未绑定 |
 
 完整初始化、真实 callback/extended-scope、未知 producer/getter/graphics、
 最终工具与源码 cohort、实际链接仍开放。文件归属及验收见

@@ -41,7 +41,7 @@ Waymax 数据实验不代替这份 CARLA 验收。
 | T8.6 | 完成真实VkResult/非空错误handle的保存、交接、最后清理与设备丢失策略 | CPU ledger及选定资源路径已覆盖 | 一次执行、原结果保留、正确归属与实际资源尾部验证 |
 | T8.7 | 将入口、资源、callback与同一W服务组合，确认join先于退休/销毁 | 选定CPU/源码组合已通过 | 全部目标入口及关闭路径同版通过，无detach、超时逃逸或接受后重试 |
 | T8.8 | 验证canonical安装、跨模块backend/TLS、可见性、ABI、PCH及完整补丁组合 | host DSO/模式修正及独审已合入；UE模块未知 | CPU共享库探针、真实目标参数/符号及同版UE编译链接均通过 |
-| T9.1 | 完成默认关闭的端到端验收入口、固定场景、指标、限额、失败保留和CPU编排测试 | PARTIAL候选f0bf47d独审发现三个P2；真实适配仍开放 | 未满足T7/T8或暂停状态时可靠拒绝；真实适配和输出校验有测试 |
+| T9.1 | 完成默认关闭的端到端验收入口、固定场景、指标、限额、失败保留和CPU编排测试 | 三个P2作者修正b3746a0已交付；26项CPU通过，待独审 | 未满足T7/T8或暂停状态时可靠拒绝；真实适配和输出校验有测试 |
 | T9.2 | 按固定A/B/A及CARLA功能矩阵执行真实验收，保存退出与重复结果 | PAUSED，未执行 | 用户明确恢复运行后，完整矩阵与资源/保全均通过 |
 
 ## 可执行顺序
@@ -101,9 +101,9 @@ flowchart TD
 | 角色 | 当前实际任务与状态 | 文件边界 |
 | --- | --- | --- |
 | A：元数据修正/复审 | 首次采集INCOMPLETE；语义方案 `ctx_2615dbf644e0` / `task_74826ae22993` | 只读取证与官方版本语义比较，不修改白名单、不重试 |
-| B：入口/初始化 | PARTIAL实现/独审已合入；新调用图 `aea079d` 独审 `ctx_790a692e6690` | 冻结六输出不变；局部postpublication顺序待独审，bootstrap/raw getter仍开放 |
+| B：入口/初始化 | 调用图/独审以 `ad5402e` / `1d53c91` 合入；续任务 `ctx_6860c6d1868f` | 正常首次成功创建链的postpublication顺序有局部证明；继续唯一InitializeImmediateContexts边 |
 | C：跨模块与回调前提 | 最终实现 `98a2e31`、复审 `bd0abd4` 已合入 | W/唯一CPP新pin接线已完成；UE统一宏/安装/ABI仍开放 |
-| D：默认关闭验收入口 | 三个P2修正 `ctx_acbf7816e207` / `task_05d5c34c22a1` | 清理中断/settings类型/退出组长后的owned group；实际server/地图/cohort未绑定 |
+| D：默认关闭验收入口 | 修正 `b3746a0` 待独审 `ctx_c20bc403f408` / `task_b486ef293f12` | 作者26方法通过/2.786秒；原三个P2未因作者通过自动关闭，真实server/地图/cohort未绑定 |
 | 协调者 | 总清单、接口决定、独审派发、合并、Makefile、学习记录、最终输入冻结 | 不覆盖作者分支或既有使用输入；继续安排传递callback与后续依赖任务 |
 
 每路交付代码、确切身份、实际命令/结果、失败历史和仍未知范围，再由另一位agent独审。
@@ -146,6 +146,14 @@ C最新私有stringify/static_assert只接受展开后单个0/1，作者9方法�
 首次真实小采集已在已提交执行前边界内执行，结果INCOMPLETE；
 首个HEAD拒绝未审daemon语义，0文件复制、fresh容器从未启动且已移除，
 详见[实际结果](carla-metadata-capture-result-20261205.md)。
+
+调用图作者 `aea079d` 及独审 `42dfaac` 分别以 `ad5402e` / `1d53c91` 合入。
+独审未发现具体P1/P2/P3，支持正常首次非NullRHI创建成功分支的publication后eager链、
+两个具体archive dispatch及有条件的release/batch/cleanup/fence。
+既有RHI/NullRHI/其他caller、native library、完整registry/plugin与跨队列寿命仍未知；
+这次只合入文档，没有新native或引擎执行，不增加主验收关闭数。
+下一步唯一追加源为RHICommandList.cpp79966B；最多两读后作者已知累计4080918B，
+仍限4MiB，去重cap明确为53（新源和续报告），不扫描目录。
 
 ## 保全与记录
 
