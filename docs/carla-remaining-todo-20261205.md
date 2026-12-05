@@ -2,9 +2,10 @@
 
 更新日期：2026-12-05。当前执行 Agent 为 `ctx_999b3dc6b05b`，
 复用 `carla-ue-compile-plan` 工作区。最近被动进度
-`2026-12-05T09:38:27.009Z` 为同一准备进程 50m03s，
-读 I/O 641002266940 B、写 I/O 225300601192 B；这不是完成百分比。
-当时 disk available 786313613312 B、RAM available 104463732736 B。
+`2026-12-05T09:53:45.594Z` 为同一准备进程 1h05m18s，
+读字符 I/O 938119175785 B、写字符 I/O 225419432892 B，stderr 0 B；
+这是持续读取验证的过程计数，不是完成百分比或 prepared 证明。
+前一资源观察 disk available 786313613312 B、RAM available 104463732736 B。
 尚未收到完整副本准备或真实编译的交付结果，UBT/容器/编译器未启动。
 本清单随实际结果更新，不用任务启动回执代替通过证据。
 用户已要求全部实现；具体文件归属、固定链接接口和运行前提见
@@ -57,7 +58,7 @@ T3/T4 的最高验收状态为 `COMPILE_ONLY_PASS_PARTIAL`：
 | 编号 | 后续待办 | 当前边界 |
 | --- | --- | --- |
 | T7 | 实现固定最终链接 profile、证据和回归，核对 `std::thread`、pthread、libc++/ABI 实际解析 | 首版 `f2d074f` 在作者分支，139 既有与 14 链接方法通过；私有工具/离线闭包继续，尚未真实链接 |
-| T8 | 分项实现真实运行前提，先修复无异常线程启动失败 | `74fb2ff`、`58f20c3` 已交付，独审 `ctx_7a1643878fe5` 中；其余缺口仍开放 |
+| T8 | 分项实现真实运行前提，先修复无异常线程启动失败 | 首批两提交独审通过，审查记录 `2abda41`；新资源/返回引用代码任务 `ctx_8c11b374f91c` 已交付，尚未完成 |
 | T9 | 实现 GPU A/B/A、CARLA RPC/tick、传感器和退出验收入口 | 入口代码可准备；真实 GPU/生成目标执行仍为 `PAUSED` |
 
 - [ ] T7.1 固定 link 枚举及 schema 3：明确 treatment/execution 映射，准备时排除旧最终 ELF/receipt，拒绝已有 attempt。
@@ -65,7 +66,7 @@ T3/T4 的最高验收状态为 `COMPILE_ONLY_PASS_PARTIAL`：
 - [ ] T7.3 旧 profile 回归、新 profile 的真实 helper/失败/伪造输出负测。
 - [ ] T7.4 最终源码 cohort 冻结、新独立输入、实际链接通过及独审结论。
 - [ ] T7.5 私有 UBT 工具源补丁、离线构建与来源封存：严格解析未定义符号、直接 clang++ 链接、不执行自定义 poststeps。
-- [ ] T8.1 真实线程启动 API 失败策略，无异常构建和 join/关闭回归；代码和 join-error 负测已交付，待独审/最终 cohort 验证。
+- [ ] T8.1 真实线程启动 API 失败策略，无异常构建和 join/关闭回归；代码/CPU 测试/独审通过，仍待最终 cohort 编译链接。
 - [ ] T8.2 producer/调度入口与外部对象首次读取覆盖。
 - [ ] T8.3 getter/返回引用及调用方清理尾部寿命。
 - [ ] T8.4 部分初始化、设备替换与销毁失败路径。
@@ -89,6 +90,10 @@ T8 的新部分初始化/Shutdown containment 也只关闭其已测试路径；
 完整 InitGPU rollback、裸 getter/resource 最后引用等没有因此完成。
 T7 私有工具的根目录/child DLL 路径、38 个派生/工具调用及三个 image stream 的
 共享预算已经明确，真实离线 package 闭包尚待封存。
+单份 assets 的 114 package/3764 listed files 只是初步集合，
+传递到八个 shared project 的 union 仍在核对，不当作实际包已可用。
+T8 下一实际代码任务针对 compute 资源最后引用与 cache drain/Device 销毁顺序，
+首批审查没有替这些路径作通过结论。
 
 ## 查阅入口
 

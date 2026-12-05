@@ -159,6 +159,14 @@ BuildMode 的单一 ActionTypeFilter 不能同时保留 compile/link/metadata �
 清单和固定 seal/映射方案；不复制任意 `/root` 或全局缓存、不安装或下载。
 当前批准的是代码与 fixture，实际 bootstrap/新工具执行仍待独审及输入冻结。
 
+T7 assets 初步读取为 328125 B /
+`1d8a17e42c5b26fef9f7f759275215d4103bbc898144290fa046c96f6ba5e55d`，
+单份声明 114 个 package ID/version、3764 个 listed files；
+不能据此声称已经覆盖八个 shared project 的完整传递依赖。
+问题 `msg_436163e03bdc` 已授权继续有界读取八份引用项目/assets/import，
+冻结真实传递 union、父边、框架/RID/角色和缺失/逃逸诊断。
+实际 package 内容/提取/可读性尚未认证；未知 import 或额外依赖不能被省略成通过。
+
 T7 作者须交付可运行代码及聚焦测试，不能仅交付本节的另一份计划。
 最终 canonical 更新导致 catalog 改版时，由协调者串接冻结与执行，
 不在作者分支猜测尚未交付的新哈希。
@@ -205,6 +213,25 @@ T8 随后交付 `58f20c3`：补实际 join EDEADLK 与退休拒绝的有界预�
 T8 实际代码/执行 checkout 是 `/home/my/orca/workspaces/my-ad/carla-ue-compute-context`，
 不是 Orca 父 pane 的路径；作者已核对 pwd -P 和 Git top-level。
 其余 producer/getter/ref/InitGPU rollback/callback/error handle 仍是具体开放项。
+
+独立审查 `90cba05` 以 `2abda41` 合入
+[首批 T8 代码审查](carla-runtime-prerequisite-independent-review-20261205.md)：
+对两份精确提交未发现具体正确性问题，7 项定向方法通过、无 skip，15.432 秒；
+五次有界 GCC 编译、十四个场景进程，两个 core-0 SIGABRT 为预期拒绝路径。
+审查核对了 pthread/TLS/drain、sticky join 拒绝和窄 partial-Shutdown containment，
+没有验收新 cohort 的实际 UE 编译/链接或其余 T8 项目。
+源码依然留在作者分支，当前 E5 的旧固定字节不变。
+
+下一编码任务 `ctx_8c11b374f91c` 已返回 `ready`，
+处理选定实际 compute pipeline/shader module/cache getter 与资源最后引用。
+要求持有真实外部 publication/generation 授权直到最后析构/延迟删除 enqueue 结束；
+先停止新准入并排空接受的父任务，在有效 owner 下释放 cache 自持引用，
+再等外部资源借用，最后退休 owner/清理 deferred queue/销毁 Device。
+不能持有 destructor 会反向获取的 map/layout 锁等待，也不能只复制 Gate 状态、
+泄漏 Device registry、强制超时或拒绝合法旧代资源的最后清理。
+具体 lease API、真实 cache drain/wait 锚点先报协调者，再固定跨组件接口。
+交付必须进入真实默认关闭 UE 提案与同一 canonical 组件及确定性交错测试，
+不能只加独立资源计数器或把未知插件路径标为完整覆盖。
 
 ## T9 验收入口
 
