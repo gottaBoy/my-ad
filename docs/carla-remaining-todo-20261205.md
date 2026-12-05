@@ -58,11 +58,12 @@ T3/T4 的最高验收状态为 `COMPILE_ONLY_PASS_PARTIAL`：
 | T8 | 分项实现真实运行前提，先修复无异常线程启动失败 | 编码任务 `ctx_706a57d619a2` 已交付；分项勾选，不从编译通过推断运行安全 |
 | T9 | 实现 GPU A/B/A、CARLA RPC/tick、传感器和退出验收入口 | 入口代码可准备；真实 GPU/生成目标执行仍为 `PAUSED` |
 
-- [ ] T7.1 固定 `ue-gbh-compile-link-20261205` 枚举、输入映射与无任意命令入口。
-- [ ] T7.2 实际 final-link response/工具/输入输出/未解析符号证据和严格 host 复核。
+- [ ] T7.1 固定 link 枚举及 schema 3：明确 treatment/execution 映射，准备时排除旧最终 ELF/receipt，拒绝已有 attempt。
+- [ ] T7.2 实际 final-link response/工具/输入输出/未解析符号与 map/cref 证据，严格 host 复核；最多 36+1 个证明命令，合计 16 GiB。
 - [ ] T7.3 旧 profile 回归、新 profile 的真实 helper/失败/伪造输出负测。
 - [ ] T7.4 最终源码 cohort 冻结、新独立输入、实际链接通过及独审结论。
-- [ ] T8.1 真实线程启动 API 失败策略，无异常构建和 join/关闭回归。
+- [ ] T7.5 私有 UBT 工具源补丁、离线构建与来源封存：严格解析未定义符号、直接 clang++ 链接、不执行自定义 poststeps。
+- [ ] T8.1 真实线程启动 API 失败策略，无异常构建和 join/关闭回归；首个实现 `74fb2ff` 在作者分支，待补 join-error 负测与独审。
 - [ ] T8.2 producer/调度入口与外部对象首次读取覆盖。
 - [ ] T8.3 getter/返回引用及调用方清理尾部寿命。
 - [ ] T8.4 部分初始化、设备替换与销毁失败路径。
@@ -75,6 +76,12 @@ T3/T4 的最高验收状态为 `COMPILE_ONLY_PASS_PARTIAL`：
 
 每项只有对应实现和明确证据都交付后才能勾选。只形成方案、报告一次失败，
 或通过相邻组件的测试，都不能替代这项完成。
+
+T7 的当前实际约束：固定 UBT 会忽略共享库未解析符号，并生成 shell 链接/
+post-build 动作。它不能仅凭去掉 NoLink 就通过严格链接验收；
+T7.5 已作为明确代码任务追加，旧工具 cohort 在此前保持未完成。
+T8.1 已有实际 canonical 代码和作者 CPU 测试；其余 producer、引用尾部、
+部分初始化、callback 等具体源码缺口仍按契约分项推进，不自动勾选。
 
 ## 查阅入口
 

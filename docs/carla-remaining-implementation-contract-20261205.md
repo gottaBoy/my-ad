@@ -53,6 +53,24 @@ T7/T8 在既有隔离工作区实现，不改运行中的 main 执行字节、OR
 不得重复构建 E5 已使用的 snapshot；真实链接使用新准备的独立输入，
 其来源/catalog 版本须与最终被验收的源码一致。
 
+T7 提问 `msg_b28ecb27c428` 的固定 discriminator 已接受：
+准备 CLI 的新 link 枚举产生 schema 3，字段集合严格等于 schema 2 加
+`execution_profile="ue-gbh-compile-link-20261205"`；
+`profile` 仍为既有 compile-only treatment 字符串。schema 1/2 保持原行为，
+link runner 只接收这个 schema 3 固定组合。
+schema 3 另在 selected-scan 前遗漏下面两个精确 Carla 路径，
+并把确定性原因写入 selection/cache policy：
+
+```text
+Unreal/CarlaUnreal/Binaries/LinuxArm64/CarlaUnreal
+Unreal/CarlaUnreal/Binaries/LinuxArm64/CarlaUnreal.target
+```
+
+静态 catalog 和 17 项 treatment 源字节不变；overlay receipt 仍如实绑定本次
+base/effective manifest，不伪称旧 receipt 字节不变。
+准备/构建前必须拒绝这两个旧最终产物、额外文件和已有构建 attempt，
+不能把 E5 schema 2 或任何已经使用的 link snapshot 转为 fresh。
+
 只有以下证据齐全才可 `LINK_PASS_PARTIAL`：
 
 - 实际 UBT/container 成功，资源监控、原始来源与封存输入保持。
@@ -67,6 +85,45 @@ import-time 宿主扫描、任意插件/执行器/path 注入或弱化 response 
 保持所有已审查资源/无网络/无 GPU/readonly/工具 pin/seal 约束，
 链接产物不执行。证据界限依然保留 full-action binding 与 runtime 未证明。
 实际 unsupported linker/response 形式应形成具体诊断和窄修订。
+
+T7 提问 `msg_39f682ac06a4` 的派生命令范围已接受：
+最多 36 个 E3 编译/预处理命令，加一个去重、唯一最终目标的受控 clang++ 链接重放，
+合计最多 37。重放从 after inventory 的实际最终 rsp 建立，
+保留已验证 flags/输入/cwd/environment，仅重定向最终输出，
+另加固定 lld map/cref 诊断文件；派生参数差异和 map 必须封存并由 host 重建核验。
+E3 与 link 的派生产物合计仍不得超过 16 GiB，共享构建总 4h、
+原磁盘增长、hash、单文件与日志预算。
+ELF/DT_NEEDED、动态未定义符号版本、map 与线程符号来源可使用有界 Python
+结构解析，不增运行目标或 symbol-tool 命令。未知结构明确未完成。
+
+独立镜像 link input 只限当前已有的 `IMAGE_LINK_INPUTS` 两个精确文件；
+若确需补复制/封存入口，作者先给出具体固定 tar/成员/限额方案，
+不能开放任意镜像库根或以 host `/usr` 代替。其他未知镜像输入仍拒绝。
+去掉 NoLink 会恢复 UBT metadata/post-build 行为，作者必须核对固定规则、
+项目及插件中的相关动作；不能使 profile 自动运行生成目标、shader/device probe
+或任意新脚本。需要额外固定 UBT 选项时先报告确切本地声明/语义并修订契约，
+不猜不存在的 CLI flag。
+
+T7 后续审计 `msg_060ca560cef9` 已发现当前固定 UBT 的实际阻塞：
+LinuxToolChain 使用 `--unresolved-symbols=ignore-in-shared-libs`，
+最终链接通过生成的 shell 脚本及 dump/debug 命令执行；
+BuildMode 的单一 ActionTypeFilter 不能同时保留 compile/link/metadata 并排除 poststeps。
+当前旧工具 cohort 的生产链接预检必须明确未完成，不能绕过后假称通过。
+
+已分配 T7.5 作为下一工具版本的窄实现：
+仅从固定 UE HEAD 的 `Platform/Linux/LinuxToolChain.cs` 和
+`Configuration/UEBuildTarget.cs` 生成可审查的私有工具补丁，
+使该专用工具严格报告未解析符号、用固定 clang++ 直接执行最终链接 action，
+并使 `CreatePostBuildScripts` 对该专用工具不产生自定义步骤。
+这里的相对路径均位于 `Engine/Source/Programs/UnrealBuildTool/`。
+原始源码/DLL、旧 profile 与当前 E5 不变。
+
+作者须提交原/处理后源身份、窄补丁、离线 no-restore 工具构建与封存方案及代码；
+先核对真实 csproj/assets/依赖，不安装或下载。
+修改源文件不等于修改了正在执行的 UBT DLL，必须另证明私有 DLL 的实际构建与来源。
+工具构建的具体路径/额外固定命令/预算/工具源 seal 仍需明确修订和独审，
+此前批准的 schema 3、37 个编译/链接证明命令不能被默默扩展。
+不得把这项待实现工具方案写成当前实际链接或新工具已通过。
 
 T7 作者须交付可运行代码及聚焦测试，不能仅交付本节的另一份计划。
 最终 canonical 更新导致 catalog 改版时，由协调者串接冻结与执行，
@@ -95,6 +152,15 @@ T8.1 也不表示所有无异常内存分配/互斥量系统错误都已得到�
 明确受控行为，使用标准库/系统现有 API；不换语言、不安装新线程库。
 故障注入须到达实际启动 API 调用，不用服务开关提前 Declined 冒充 OS 失败。
 不使用资源耗尽压测或改变系统限制。
+
+T8.1 首个实现已提交 `74fb2ff`，尚留作者分支：Linux 共用 Queue 使用
+`pthread_create` 的错误返回，成功后才发布任务；native join 返回成功后才标记 joined。
+作者三项新方法与五十项新旧组合通过，无异常/普通配置均含实际 API 边界故障与真线程。
+协调者已读精确修订，要求补真实 join API 返回错误、sticky failure 和退休拒绝的回归；
+其余 T8 子项继续，不把这一提交或作者测试当成全部 T8 完成。
+新 W 为 20420 B /
+`81b15885508f8d32927697925ea3a004e27bb63714b82a070c3c6e780a6541b8`，
+没有合入当前 E5 的旧 catalog 或借用其编译结论。
 
 ## T9 验收入口
 
