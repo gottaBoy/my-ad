@@ -128,3 +128,46 @@ E5 阶段消息 `msg_e7e74cfb28ef` 报告：
 执行 Agent 在 `18:10:22+08:00` 观察 disk available 785200427008 B、
 RAM available 104258527232 B，随后继续该精确目录的固定 runner plan/execute。
 这次只提升 T1；真实 image 提取、UBT、TU/PCH 取证与编译结果还未交付。
+
+## 真实 UHT/clang 已开始，首个诊断
+
+阶段消息 `msg_54221085b072` 确认同一次 managed runner 已启动固定容器，
+真实 attempt 为：
+
+```text
+baseline-20261205T084812Z-d4702f2c765e4af3bfa6652e1752a46e/output/carla-isolated-20261205T101150Z-a1a2affb1054434ca99511c03a96e1a6
+```
+
+执行 Agent 对 `ubt.stdout` 有界读取的前缀显示：
+UHT reflection 写出 6164 次、耗时 2.3772122 秒；
+使用 clang 18.1.8、AArch64、bundled libc++，共 516 个动作、并行 2，
+选定六个 TU 已排除 unity。其后仍观察到 PCH/ISPC 动作，
+这些阶段观察不代表整个编译或 TU/PCH 证明已通过。
+
+首个实际诊断：
+
+```text
+/workspace/unreal-engine/Engine/Source/Runtime/RHI/Private/PipelineStateCache.cpp(1):
+error: Expected PipelineStateCache.h to be first header included.
+```
+
+协调者只读取实际副本该文件开头 1200 B，独立确认：
+
+```cpp
+#if CARLA_RHI_PARENT_ADMISSION
+#include "DynamicRHI.h"
+#endif
+#include "PipelineStateCache.h"
+```
+
+来源是 `check_parent_admission_patch.py` 的 `propose()` 先插入了 guarded include。
+引擎 `UEBuildModuleCPP.cs:1979` 使用 MetadataCache 的 first-include 结果核对同名头，
+`UEBuildTarget.cs:2784` 通过 `Logger.LogWarning` 输出上述带 `error:` 的文本。
+因此它是需要修正的真实源码诊断，但不能据此断言最终 UBT 已失败；
+最终 container/UBT/task 原始退出、取证和资源结果仍等待实际报告。
+
+消息 `msg_5e5b033ebffe` 将窄修正交由当前 T8 作者：
+保持 `PipelineStateCache.h` 为首个 textual include，将 guarded 依赖移到其后，
+补实际应用源码的顺序回归，并检查固定选定 C++ 范围内的同类新增问题。
+该修正不会应用到当前使用中的 snapshot 或 ORIGINAL；
+最终新 cohort 另行冻结和实际验证，T5 尚未关闭。

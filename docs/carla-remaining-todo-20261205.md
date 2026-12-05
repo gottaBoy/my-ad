@@ -5,7 +5,8 @@
 `2026-12-05T18:09:47+08:00` 退出 0，耗时 4895 秒，
 actual run 为 `baseline-20261205T084812Z-d4702f2c765e4af3bfa6652e1752a46e`。
 准备 receipt/overlay 及文件大小已由协调者独立核对，完整 hash/source 校验由准备器完成。
-Agent 正继续该目录的固定 runner plan/execute；真实编译结果尚未交付。
+同一次固定 runner 已进入真实 UHT/clang 流程，出现首个 include 顺序诊断；
+最终 UBT/container/task 退出与编译取证结果尚未交付。
 本清单随实际结果更新，不用任务启动回执代替通过证据。
 用户已要求全部实现；具体文件归属、固定链接接口和运行前提见
 [剩余实现契约](carla-remaining-implementation-contract-20261205.md)。
@@ -27,10 +28,10 @@ Agent 正继续该目录的固定 runner plan/execute；真实编译结果尚未
 | 编号 | 待办 | 状态 | 完成证据 |
 | --- | --- | --- | --- |
 | T1 | 从固定 ORIGINAL 准备全新副本，保留原始与处理后两份清单 | 已通过，4895 秒 / exit 0 | schema 2 / `ISOLATED_BASELINE_PREPARED`，来源、独立 inode、完整哈希及 overlay 通过；不宣称 atomic snapshot |
-| T2 | 核验固定隔离容器及真实镜像 builtin 头来源 | Agent 继续固定 runner，结果待回报 | 固定镜像和容器配置匹配；有界 tar 提取、host 副本 seal、task 实际镜像树复核通过 |
-| T3 | 执行 CarlaUnreal / LinuxArm64 / Development 的 CPU `-NoLink` 构建 | 待 T1/T2 | 原始 UBT/container 退出码、日志、动作与资源监测记录；不能只凭日志标签判成功 |
+| T2 | 核验固定隔离容器及真实镜像 builtin 头来源 | 容器已启动，最终来源验收待报告 | 固定镜像和容器配置匹配；有界 tar 提取、host 副本 seal、task 实际镜像树复核通过 |
+| T3 | 执行 CarlaUnreal / LinuxArm64 / Development 的 CPU `-NoLink` 构建 | 真实 UHT/clang 已开始，最终结果待回报 | 原始 UBT/container 退出码、日志、动作与资源监测记录；不能只凭日志标签判成功 |
 | T4 | 对六个实际 TU 及其 PCH producer 取得编译、宏和 include 证据 | 待 T3 成功 | 真实 rsp/工具/输入/输出身份、producer 重放、五宏一致和 canonical/Vulkan 头来源齐全，host 独立复核通过 |
-| T5 | 根据真实首个诊断做必要修正并复审 | 有具体失败时执行 | 明确错误、窄修正、对应回归及独审；变更执行字节后重新冻结，不沿用已构建副本冒充新输入 |
+| T5 | 根据真实首个诊断做必要修正并复审 | PSC 首 include 顺序已定位，窄修正交 T8 作者 | 明确错误、窄修正、对应回归及独审；变更执行字节后重新冻结，不沿用已构建副本冒充新输入 |
 | T6 | 归档结果和学习说明，提交并推送 | 随阶段推进，最终收尾待结果 | 可定位的新 baseline/attempt、命令/退出、资源与原始输入保全结论、通过范围和剩余限制 |
 
 - [x] T1 完整新副本准备通过。
@@ -130,6 +131,15 @@ Makefile 已将五个真实线程启动/join 回归方法纳入完整入口；
 合入后重新核对执行前记录中的六份 E5 文件，SHA256 全部不变。
 E5 使用 `866f4c4` 的已封存 canonical/patch，当前主线新字节没有改写其副本；
 E5 的后续结果也不能认证这里的新实现。T8.1 的最终 cohort 编译链接门槛仍开放。
+
+E5 消息 `msg_54221085b072` 已报告真实 UHT/clang 开始：
+UHT 写出 6164 次，日志列出 516 个动作、并行 2、clang 18.1.8/AArch64。
+首个诊断要求 `PipelineStateCache.cpp` 首先 include `PipelineStateCache.h`。
+协调者读取实际副本开头 1200 B，确认提案插入的 `DynamicRHI.h` 位于其前。
+固定 UBT 通过 `Logger.LogWarning` 输出这条带 `error:` 的消息，
+因此单条消息不能证明本次最终失败；原运行继续等待真实退出。
+窄修正及实际应用源码的首 include 回归已通过 `msg_5e5b033ebffe`
+交给当前 T8 作者，尚未提交/验收，也没有修改运行中的副本。
 
 ## 查阅入口
 
