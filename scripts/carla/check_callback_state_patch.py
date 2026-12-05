@@ -18,6 +18,9 @@ RELATIVE = "Engine/Source/Runtime/VulkanRHI/Private/VulkanDebug.cpp"
 PATCH = ROOT / "scripts/carla/patches/ue-vulkan-debug-callback-state.patch"
 SIZE = 169810
 SHA256 = "e3f74ff5c5d132e396b7ec822bea0482fe0bf00b8b657e9373c2fe0a378fd254"
+CONVERSION_RELATIVE = "Engine/Source/Runtime/Core/Public/Containers/StringConv.h"
+CONVERSION_SIZE = 47426
+CONVERSION_SHA256 = "38f1487d5f3f17d3a4c151e13eaae617f572e035ae0ee3da9cd055aad58ef20c"
 UE_HEAD = "5502950e1644fc3863fbd7274150d36c7ff3523c"
 MACRO = "CARLA_VULKAN_DEBUG_CALLBACK_STATE"
 ENV = {"PATH": os.defpath, "LANG": "C", "LC_ALL": "C", "TZ": "UTC"}
@@ -158,7 +161,7 @@ def check_hooks(original, patched):
     require(parse < publish < install < invoke, "pattern preparation/publication moved after registration")
     require(setup.count("publish_pattern(") == 1, "pattern published repeatedly in setup")
     require(compact(
-        "FTCHARToANSI CarlaPatternAnsi(*CarlaStackTracePattern); "
+        "auto CarlaPatternAnsi = StringCast<ANSICHAR>(*CarlaStackTracePattern); "
         "const auto CarlaPatternResult = CarlaDebugCallbackState.publish_pattern(CarlaPatternAnsi.Get(), CarlaPatternAnsi.Length());"
     ) in compact(setup), "pattern byte length/conversion changed")
     require("PublishResult::TooLong" in setup and "stack option unavailable" in setup,
@@ -171,7 +174,7 @@ def check_hooks(original, patched):
         #if !UE_BUILD_SHIPPING
         FString CarlaStackTracePattern;
         FParse::Value(FCommandLine::Get(), TEXT("CarlaVulkanValidationStackTrace="), CarlaStackTracePattern);
-        FTCHARToANSI CarlaPatternAnsi(*CarlaStackTracePattern);
+        auto CarlaPatternAnsi = StringCast<ANSICHAR>(*CarlaStackTracePattern);
         const auto CarlaPatternResult = CarlaDebugCallbackState.publish_pattern(CarlaPatternAnsi.Get(), CarlaPatternAnsi.Length());
         if (CarlaPatternResult == carla_callback::PublishResult::TooLong) {
             UE_LOG(LogVulkanRHI, Warning, TEXT("CARLA diagnostic: validation stack pattern exceeds 1023 ANSI bytes; stack option unavailable"));
@@ -189,8 +192,12 @@ def identity(info):
     return (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns)
 
 
-def read_original():
-    path = ORIGINAL / RELATIVE
+def read_selected(relative):
+    identities = {RELATIVE: (SIZE, SHA256),
+                  CONVERSION_RELATIVE: (CONVERSION_SIZE, CONVERSION_SHA256)}
+    require(relative in identities, "only fixed callback/conversion sources are authorized")
+    size, digest = identities[relative]
+    path = ORIGINAL / relative
     directory = os.open("/", os.O_RDONLY | os.O_DIRECTORY)
     try:
         for part in path.parts[1:-1]:
@@ -202,15 +209,15 @@ def read_original():
                              dir_fd=directory)
         try:
             before = os.fstat(descriptor)
-            require(stat.S_ISREG(before.st_mode) and before.st_size == SIZE,
+            require(stat.S_ISREG(before.st_mode) and before.st_size == size,
                     "reviewed ordinary file size differs")
             data = bytearray()
-            while len(data) <= SIZE:
-                block = os.read(descriptor, min(65536, SIZE + 1 - len(data)))
+            while len(data) <= size:
+                block = os.read(descriptor, min(65536, size + 1 - len(data)))
                 if not block:
                     break
                 data.extend(block)
-            require(len(data) == SIZE and hashlib.sha256(data).hexdigest() == SHA256,
+            require(len(data) == size and hashlib.sha256(data).hexdigest() == digest,
                     "reviewed callback source SHA256 differs")
             require(identity(before) == identity(os.fstat(descriptor)),
                     "source changed while read")
@@ -219,6 +226,30 @@ def read_original():
             os.close(descriptor)
     finally:
         os.close(directory)
+
+
+def read_original():
+    return read_selected(RELATIVE)
+
+
+def check_conversion_api(source):
+    require("auto Src = StringCast<ANSICHAR>(*Str);" in source,
+            "reviewed StringCast usage documentation differs")
+    require(compact(
+        "template <typename To, int32 DefaultConversionSize = DEFAULT_STRING_CONVERSION_SIZE, typename From> "
+        "FORCEINLINE auto StringCast(const From* Str)"
+    ) in compact(source), "reviewed StringCast declaration differs")
+    require(compact("FORCEINLINE const ToType* Get() const UE_LIFETIMEBOUND") in compact(source)
+            and compact("FORCEINLINE int32 Length() const") in compact(source)
+            and "The number of characters in the converted string, excluding any null terminator." in source,
+            "reviewed conversion pointer/output-length API differs")
+    require("The source string must not be modified or destroyed until after the result of this function"
+            in source and "has been destroyed." in source,
+            "reviewed conversion lifetime contract differs")
+    require("StringCast<char> or StringCast<ANSICHAR> on a Unicode string" in source and
+            "successfully convert Unicode characters which already lie in the ASCII range." in source,
+            "reviewed ANSI/ASCII conversion policy differs")
+    require("FTCHARToANSI" not in tokens(source), "unexpected unsupported conversion alias")
 
 
 def git(root, *arguments):
@@ -231,6 +262,8 @@ def git(root, *arguments):
 @contextmanager
 def reviewed_copy():
     original, before = read_original()
+    conversion, conversion_before = read_selected(CONVERSION_RELATIVE)
+    check_conversion_api(conversion.decode("utf-8"))
     require(git(ORIGINAL, "rev-parse", "HEAD") == UE_HEAD, "UE HEAD differs")
     patch = PATCH.read_text(encoding="utf-8")
     require(re.findall(r"^\+\+\+ b/(.+)$", patch, re.M) == [RELATIVE],
@@ -250,6 +283,9 @@ def reviewed_copy():
     finally:
         after, after_identity = read_original()
         require(original == after and before == after_identity, "ORIGINAL drifted")
+        conversion_after, conversion_identity = read_selected(CONVERSION_RELATIVE)
+        require(conversion == conversion_after and conversion_before == conversion_identity,
+                "conversion source drifted")
         require(git(ORIGINAL, "rev-parse", "HEAD") == UE_HEAD, "UE HEAD drifted")
 
 
@@ -263,12 +299,23 @@ def standalone_callback(patched):
         enabled[start:end] + "\n" + callback(enabled) + "\n")
 
 
+def standalone_setup(patched):
+    """Exact inserted setup block, not the remaining messenger/UE function."""
+    enabled = select(patched, True)
+    setup = enabled[enabled.index(SETUP):enabled.index("void FVulkanDynamicRHI::RemoveDebugLayerCallback")]
+    start = setup.index("#if !UE_BUILD_SHIPPING")
+    end = setup.index("\n#endif", start) + len("\n#endif")
+    return setup[start:end] + "\n"
+
+
 def verify():
     with reviewed_copy():
         pass
     return {
         "status": "CALLBACK_STATE_PATCH_CHECK_PASS", "source_files": 1,
         "source_bytes": SIZE, "source_sha256": SHA256, "ue_head": UE_HEAD,
+        "conversion_api_source": CONVERSION_RELATIVE,
+        "conversion_api_bytes": CONVERSION_SIZE, "conversion_api_sha256": CONVERSION_SHA256,
         "patch_applied_to_original": False, "full_ue_build": "UNBUILT",
         "header_include_hookup": "UNBUILT", "bridge": "NOT_IMPLEMENTED",
         "profile_enabled": False, "engine_integration": False,

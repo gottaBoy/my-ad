@@ -86,6 +86,15 @@ class CallbackStatePatchTest(unittest.TestCase):
         self.rejects("CarlaPatternAnsi.Get(), CarlaPatternAnsi.Length()",
                      "CarlaPatternAnsi.Get(), 0", "byte length")
 
+    def test_unsupported_alias_or_borrowed_temporary_conversion_rejected(self):
+        declaration = "auto CarlaPatternAnsi = StringCast<ANSICHAR>(*CarlaStackTracePattern);"
+        for replacement in (
+            "FTCHARToANSI CarlaPatternAnsi(*CarlaStackTracePattern);",
+            "auto CarlaPatternAnsi = StringCast<ANSICHAR>(*CarlaStackTracePattern).Get();",
+        ):
+            with self.subTest(replacement=replacement):
+                self.rejects(declaration, replacement, "byte length/conversion")
+
     def test_unknown_bucket_clamp_rejected(self):
         self.rejects(
             "CarlaDebugCallbackState.should_print((int32)MsgBucket, CRC, bUniqueMessages)",

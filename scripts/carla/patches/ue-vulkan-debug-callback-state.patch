@@ -116,7 +116,7 @@ diff --git a/Engine/Source/Runtime/VulkanRHI/Private/VulkanDebug.cpp b/Engine/So
 +			// Parsing/conversion may allocate or reenter: hold no state reservation.
 +			FString CarlaStackTracePattern;
 +			FParse::Value(FCommandLine::Get(), TEXT("CarlaVulkanValidationStackTrace="), CarlaStackTracePattern);
-+			FTCHARToANSI CarlaPatternAnsi(*CarlaStackTracePattern);
++			auto CarlaPatternAnsi = StringCast<ANSICHAR>(*CarlaStackTracePattern);
 +			const auto CarlaPatternResult = CarlaDebugCallbackState.publish_pattern(CarlaPatternAnsi.Get(), CarlaPatternAnsi.Length());
 +			if (CarlaPatternResult == carla_callback::PublishResult::TooLong)
 +			{
