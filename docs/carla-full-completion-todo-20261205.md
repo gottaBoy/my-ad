@@ -100,8 +100,8 @@ flowchart TD
 
 | 角色 | 当前实际任务与状态 | 文件边界 |
 | --- | --- | --- |
-| A：元数据修正/复审 | 离线实现/独审 `b61e53b` / `a0ac91e` 已合入；夹具计划 `ctx_3401819d7650` | 主线16方法通过/4.572秒，仅PARSED_ONLY；生产cohort/capture不改 |
-| B：入口/初始化 | Device报告 `f15ea18`；两新报告独审 `ctx_82433206f412`，接口收束 `ctx_6d0bc25b85e5` | 已定位context先于Device删除的源级次序，待独审；返回尾部/parallel getter/compute仍开放 |
+| A：元数据修正/复审 | 离线profile已合入；夹具计划 `4e059c9` 独审 `ctx_9fe1911979e2`，纯A实现 `ctx_df83c9fa4b1a` | 仅离线归档/reader/诊断重放实施；P来源/F真实fixture均未执行或获准 |
+| B：入口/初始化 | Bypass/Device独审 `6d3c118` 已合入，接口收束 `ctx_6d0bc25b85e5` | context先于Device删除的局部次序获支持，未确认越界caller；返回尾部/parallel getter/compute仍开放 |
 | C：跨模块与回调前提 | 最终实现 `98a2e31`、复审 `bd0abd4` 已合入 | W/唯一CPP新pin接线已完成；UE统一宏/安装/ABI仍开放 |
 | D：默认关闭验收入口 | 产品实现/独审、测试隔离 `31db8af` 与组合独审 `98f33ce` 已合入 | 主线独立入口29方法/3.617秒通过；产品五触发与测试污染触发关闭，真实server/地图/cohort未绑定 |
 | 协调者 | 总清单、接口决定、独审派发、合并、Makefile、学习记录、最终输入冻结 | 不覆盖作者分支或既有使用输入；继续安排传递callback与后续依赖任务 |
@@ -202,6 +202,14 @@ getter直接借用Device持有的ImmediateContext，正常Destroy先删除contex
 `64bcf68` 与 `ea48a52` 正在一起独审。
 下一轮仅补固定RHIContext.h34123B，核对setter/command-list保存与清除contract，
 并收束这条局部分支的已证/未知及最多三项具体下一TODO，不自动扩Construction。
+
+Bypass/Device两报告独审作者 `dab0772` 以 `6d3c118` 合入，无具体P1/P2/P3；
+仅闭合条件化源级结论，不证明实际UAF、完整寿命或真实引擎运行。
+新[语义夹具计划](carla-daemon-semantics-fixture-plan-20261205.md)作者 `70e67b4`
+以 `4e059c9` 保存，计划仍待独审。
+root只批准纯离线A的固定data-only归档/独立reader/26-case诊断重放与CPU测试；
+P五命令、F十四命令及26次HEAD全是未来拟议动作，没有新Docker/来源取证权限。
+P/F前须明确解决HOME不可重定义、collector的AS预算不可未经验证传播到Go CLI等约束。
 
 ## 保全与记录
 

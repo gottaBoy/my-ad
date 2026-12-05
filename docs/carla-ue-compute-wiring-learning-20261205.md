@@ -383,6 +383,14 @@ Device拥有ImmediateContext，但正常销毁会先删除context，之后Device
 这是已定位的源级次序与待验证的保护要求，尚未确认实际悬空访问，也未修改API。
 下一步核对公共context接口如何保存、清除命令列表引用，再收束这条局部分支的具体TODO。
 
+[Bypass/Device独审](carla-bypass-device-callgraphs-independent-review-20261206.md)
+现已支持上述局部源码次序；它仍没有证明实际调用者越界使用，也没有关闭全部T8。
+元数据方向的下一步是[小型语义夹具计划](carla-daemon-semantics-fixture-plan-20261205.md)：
+先在内存生成仅含目录、文件、链接和FIFO描述的约20KiB归档，并独立读回校验。
+tar里的FIFO/link只是归档字节，不在宿主创建这些节点，也不会启动容器。
+这一纯离线步骤可以实施；计划中的P来源取证和F真实HEAD是另外两项尚未获准的动作。
+它们的命令表是计划，不是已经执行的日志；离线生成成功也不证明Docker语义已通过。
+
 ## InitGPU 新入口怎么看
 
 ```sh

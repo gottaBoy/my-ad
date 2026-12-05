@@ -1114,6 +1114,32 @@ RHI/Public/RHIContext.h34123B，先nofollow/stat与原metadata匹配，
 最后交局部验收表与最多三条具体实施/验证TODO，缺真实caller/寿命证据不扩API。
 无native/UE/Docker/SDK/GPU或14/41/82/38生产预算变化，主16项仍开放。
 
+Bypass/Device独审dab0772以6d3c118合入，无具体P1/P2/P3；条件化宏/latched/flush、
+default getter到字段、独立/别名/worker创建删除及context早于Device尾部删除均获源码支持，
+没有实际越界caller或无条件安全证明。该dispatch原源104513B、其他repo/cache1099124B，
+旧独审1072197+458394B保留，可计数跨任务1635104B不冒充当前限额或全部物理I/O。
+固定身份/冻结对象/checker静态比较与预算算术exit0，19/25作者文本检查不算运行证明。
+
+语义fixture具体计划70e67b4以4e059c9保存，30958B/
+e1ce7b045c5f9f3b4184c413d5e1aed406e5dd574d1a0f1e63f01b95cf6e92a6；
+10节点数据层10240B、3条目外archive20480B、13路径两轮26HEAD，
+独立P五命令/F十四命令合计19均为拟议，当前实际执行数0。
+ctx_9fe1911979e2/task_6bcdbd8e42ae只读计划/固定官方文本做独审，
+特别核对P/F槽位/cleanup/超时不代表daemon取消、来源权限与资源范围；
+本会话禁止重定义HOME，须用精确--config/DOCKER_CONFIG隔离；
+纯CPU测试AS1GiB不能未经验证继承给Go Docker CLI并被当成live限制已通过。
+不读取系统binary/proc/package、不执行systemctl/docker/dpkg/HEAD或制造archive。
+
+root明确批准另一新任务ctx_df83c9fa4b1a/task_18b82c85bd01仅实施纯离线A：
+新增daemon_semantics_fixture.py、聚焦tests和中文报告，固定内存USTAR/config/manifest、
+独立有界reader及13-path/26-observation诊断raw重放，必要小fixture总<=64KiB。
+可在普通临时文件生成并独立重建实际A/C/D，不创建host特殊节点/link或解包，
+不装载到Docker，不改metadata whitelist/旧生产parser/capture。
+离线packet与synthetic/未来真实观察origin分清，未知loop/ENOTDIR不能变成目录成功，
+capture/build/production授权严格false；P/F仍待计划修订、实现/独审和具体决定。
+父wall20s/CPU10s/AS1GiB/2affinityCPU/core0/file16MiB在独立包装器中设置，
+不再污染共享unittest模块。旧14/41/82/38/120秒生产预算、全部已使用输入与GPU暂停不变。
+
 各作者提交窄实现、测试、实际不足和关联源码身份，协调者安排独立审查。
 T5 完成必须是本轮实际阻塞已修复并验证；单纯记录失败只完成一次实验记录，
 不能勾选“问题已解决”或“全部能力完成”。
