@@ -12,7 +12,10 @@ callback修复已经独立审查，无正确性阻塞，已以 `c61a918`、`0da4
 T3 CPU NoLink、T4 六 TU/PCH 证据、T5 必要诊断修正、T6 记录提交。
 E5 执行 Agent `ctx_999b3dc6b05b` 最近状态为 live/working，
 完整准备/编译结果尚未交付；不重复启动任务。
-最终链接 T7、运行前提 T8 仍待后续，GPU/CARLA 验收 T9 保持暂停。
+用户要求全部实现，最终链接 T7 与运行前提 T8 的代码开始并行拆分，
+具体归属及验收见 [剩余实现契约](carla-remaining-implementation-contract-20261205.md)。
+它们先在独立分支实现，不改变 E5 运行中的固定输入。
+GPU/CARLA 验收 T9 可准备入口代码，实际运行保持暂停。
 
 ## 可交付能力
 

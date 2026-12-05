@@ -1,9 +1,12 @@
 # CARLA 剩余待办
 
 更新日期：2026-12-05。当前执行 Agent 为 `ctx_999b3dc6b05b`，
-复用 `carla-ue-compile-plan` 工作区。最近核对为 live/working；
-尚未收到完整副本准备或真实编译的交付结果。
+复用 `carla-ue-compile-plan` 工作区。最近被动进度为同一准备进程 9m50s、
+写入 I/O 111921704960 B、stderr 0 B；这不是完成百分比。
+尚未收到完整副本准备或真实编译的交付结果，UBT/容器/编译器未启动。
 本清单随实际结果更新，不用任务启动回执代替通过证据。
+用户已要求全部实现；具体文件归属、固定链接接口和运行前提见
+[剩余实现契约](carla-remaining-implementation-contract-20261205.md)。
 
 ## 已完成的起点
 
@@ -32,7 +35,7 @@
 - [ ] T2 真实镜像 builtin 来源校验通过。
 - [ ] T3 真实 UBT NoLink 构建通过。
 - [ ] T4 六 TU/PCH 证据及 host 复核通过。
-- [ ] T5 当前实际失败诊断已处理，或执行报告明确记录本轮未完成原因。
+- [ ] T5 本轮实际阻塞已修复、复审及验证通过；无实际阻塞时标记不适用。
 - [ ] T6 实际执行报告已合入并推送。
 
 T3/T4 的最高验收状态为 `COMPILE_ONLY_PASS_PARTIAL`：
@@ -51,9 +54,27 @@ T3/T4 的最高验收状态为 `COMPILE_ONLY_PASS_PARTIAL`：
 
 | 编号 | 后续待办 | 当前边界 |
 | --- | --- | --- |
-| T7 | 固定最终链接验证，核对 `std::thread`、pthread、libc++/ABI 等实际解析 | 待 T3/T4 结果后形成可审查的 compile/link 配置；`thread_start_linkage=UNPROVEN` |
-| T8 | 补齐真实运行前提：完整 producer 覆盖、裸 getter/返回引用寿命、部分初始化与替换、callback/log/allocator 锁序、无异常线程启动失败与错误 handle 清理策略 | 编译通过不能关闭这些问题；先确定代码与证据方案 |
-| T9 | GPU A/B/A、CARLA RPC/tick、传感器和退出流程验收 | `PAUSED`，本轮不自动启动 |
+| T7 | 实现固定最终链接 profile、证据和回归，核对 `std::thread`、pthread、libc++/ABI 实际解析 | 代码可并行实现；真实链接等待 T3/T4 及最终输入冻结；目前 `thread_start_linkage=UNPROVEN` |
+| T8 | 分项实现真实运行前提，先修复无异常线程启动失败 | 源码实现与 CPU 验证可并行；分项勾选，不从编译通过推断运行安全 |
+| T9 | 实现 GPU A/B/A、CARLA RPC/tick、传感器和退出验收入口 | 入口代码可准备；真实 GPU/生成目标执行仍为 `PAUSED` |
+
+- [ ] T7.1 固定 `ue-gbh-compile-link-20261205` 枚举、输入映射与无任意命令入口。
+- [ ] T7.2 实际 final-link response/工具/输入输出/未解析符号证据和严格 host 复核。
+- [ ] T7.3 旧 profile 回归、新 profile 的真实 helper/失败/伪造输出负测。
+- [ ] T7.4 最终源码 cohort 冻结、新独立输入、实际链接通过及独审结论。
+- [ ] T8.1 真实线程启动 API 失败策略，无异常构建和 join/关闭回归。
+- [ ] T8.2 producer/调度入口与外部对象首次读取覆盖。
+- [ ] T8.3 getter/返回引用及调用方清理尾部寿命。
+- [ ] T8.4 部分初始化、设备替换与销毁失败路径。
+- [ ] T8.5 实际 callback/log/allocator sink 与等待图。
+- [ ] T8.6 错误 VkResult/handle 保留与清理策略。
+- [ ] T8.7 单一队列/Context/Permit 及实际 join-before-retire 组合。
+- [ ] T8.8 canonical/提案/编译链接输入同版本核对、组合回归与独审。
+- [ ] T9.1 默认关闭的固定验收入口与 CPU 编排/拒绝条件测试。
+- [ ] T9.2 GPU/CARLA 真实验收，保持暂停，未执行。
+
+每项只有对应实现和明确证据都交付后才能勾选。只形成方案、报告一次失败，
+或通过相邻组件的测试，都不能替代这项完成。
 
 ## 查阅入口
 
