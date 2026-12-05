@@ -239,7 +239,8 @@ Immediate context；后者分配失败时，新增代码尝试删除前者、撤
 
 共享期限（shared deadline）也必须贯穿最后复验：假设总预算120秒，
 到第121秒才做完最终hash，就应保留证据并报告未完成，不能因清理已经完成而报成功。
-这两项已交作者修正；[元数据独审报告](carla-private-ubt-metadata-independent-review-20261205.md)
+这两项修正已由 `f9b312d` 交付，57项作者相关测试通过，正等待独立复审；
+[元数据独审报告](carla-private-ubt-metadata-independent-review-20261205.md)
 保留了具体反例，真实镜像采集仍未执行。
 
 ## InitGPU 新入口怎么看

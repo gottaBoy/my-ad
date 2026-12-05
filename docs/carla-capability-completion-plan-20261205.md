@@ -29,7 +29,7 @@ InitGPU 首批代码复审合入后，最新 `make test-carla-compat` 实际
 
 | 工作 | 当前任务 | 状态 |
 | --- | --- | --- |
-| T7 工具/链接与独审修正 | 已合入 `881e7cf` / `145a9fb`；metadata 独审 `974bfed`，修正 `ctx_3f2efec6bbe5` | 主线构建链409项组合通过；新入口独审发现2项P2，候选未合入，实际采集/工具/链接仍待完成 |
+| T7 工具/链接与独审修正 | 已合入 `881e7cf` / `145a9fb`；metadata 修正 `f9b312d`，复审 `ctx_a52acab096e0` | 主线构建链409项组合通过；两项P2修正已交付、待精确复审，候选未合入，实际采集/工具/链接仍待完成 |
 | T5 实际 callback 转换错误 | 实现 `1b0f429`，独审 `1c46440` | StringCast 修正及 setup 回归已合入；最终新 cohort 实际编译仍待完成 |
 | T8.4 InitGPU/bootstrap/分阶段清理 | 最终实现 `0453bfb`，复审 `e2d0b3d` | 首批生命周期代码已合入，原P2独立复审关闭；整项T8.4及最终引擎验证仍开放 |
 
@@ -886,3 +886,9 @@ rollback先Failed/保留全部依赖，不调用manager析构；null-Pipeline之
 主目录实际 `make test-carla-compat` 一次运行483项通过、无skip、130.378秒，
 包含新12项和全部旧模块；不是把作者/复审执行相加。
 构建流程409项的结果属于前述未改runner/task版本，不与483项累加。
+
+metadata 两项P2修正现以 `f9b312d` 交付：原始tar通过既有严格parser只读重解析，
+绑定实际复制树/manifest并重算原始输入聚合；单一deadline和本地I/O记账延续到报告发布。
+作者最终相关组合57项通过、无skip/失败/错误、30.162秒；协调者默认提交空白检查通过。
+精确复审 `ctx_a52acab096e0` 已复用原审查工作区启动，待结论前不合入或更新诊断pair，
+不执行真实采集；两项P2及完整T7.5/closure/privateDLL/link仍未提前关闭。
