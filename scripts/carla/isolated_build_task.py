@@ -352,16 +352,61 @@ def read_builtin_manifest(path: Path, *, deadline=None) -> tuple[dict, dict]:
 
 def builtin_files(local_root: Path, *, owned: bool, deadline=None) -> dict:
     """Inventory only the approved builtin tree, without following any links."""
-    files, pending, count, total = {}, [local_root], 1, 0
+    if not local_root.is_absolute() or ".." in local_root.parts:
+        raise ValueError("image builtin root must be absolute without traversal")
+    files, count, total = {}, 1, 0
     deadline = deadline if deadline is not None else time.monotonic() + BUILTIN_MAX_SECONDS
-    while pending:
-        current = pending.pop()
+
+    def tick():
         if time.monotonic() >= deadline:
             raise ValueError("image builtin inventory timeout")
-        with directory_fd(current) as parent:
-            metadata = os.fstat(parent)
-            if owned and (metadata.st_uid != os.geteuid() or metadata.st_mode & 0o022):
+
+    def identity(metadata):
+        return tuple(getattr(metadata, name) for name in (
+            "st_dev", "st_ino", "st_mode", "st_uid", "st_gid"))
+
+    def change_identity(metadata):
+        return identity(metadata) + tuple(getattr(metadata, name) for name in (
+            "st_nlink", "st_size", "st_mtime_ns", "st_ctime_ns"))
+
+    # Hold each directory once until the whole hash walk finishes. Ancestors
+    # bind the namespace; tree directories also bind enumeration change metadata.
+    with ExitStack() as stack:
+        pins = []
+
+        def pin(fd, parent, name, *, tree, expected=None):
+            stack.callback(os.close, fd)
+            metadata = os.fstat(fd)
+            observed = change_identity(metadata) if tree else identity(metadata)
+            if expected is not None and observed != expected:
+                raise ValueError("image builtin queued directory changed")
+            if tree and owned and (metadata.st_uid != os.geteuid() or metadata.st_mode & 0o022):
                 raise ValueError("image builtin copy directory is not private")
+            pins.append((fd, parent, name, tree, observed))
+            return fd
+
+        def check(record):
+            tick()
+            fd, parent, name, tree, expected = record
+            observed = os.fstat(fd)
+            linked = os.stat(name, dir_fd=parent, follow_symlinks=False) \
+                if parent is not None else os.stat("/", follow_symlinks=False)
+            describe = change_identity if tree else identity
+            if describe(observed) != expected or describe(linked) != expected:
+                raise ValueError("image builtin directory changed during inventory")
+
+        flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
+        parent = pin(os.open("/", flags), None, "/", tree=local_root == Path("/"))
+        current = Path("/")
+        for part in local_root.parts[1:]:
+            tick()
+            current /= part
+            parent = pin(os.open(part, flags, dir_fd=parent), parent, part,
+                         tree=current == local_root)
+        pending = [(local_root, parent, pins[-1])]
+        while pending:
+            current, parent, record = pending.pop()
+            check(record)
             entries = []
             with os.scandir(parent) as iterator:
                 for entry in iterator:
@@ -376,7 +421,9 @@ def builtin_files(local_root: Path, *, owned: bool, deadline=None) -> dict:
                 builtin_relative(image_path)
                 metadata = entry.stat(follow_symlinks=False)
                 if stat.S_ISDIR(metadata.st_mode):
-                    pending.append(path)
+                    child = pin(os.open(entry.name, flags, dir_fd=parent), parent, entry.name,
+                                tree=True, expected=change_identity(metadata))
+                    pending.append((path, child, pins[-1]))
                 elif stat.S_ISREG(metadata.st_mode):
                     total += metadata.st_size
                     if metadata.st_size > BUILTIN_MAX_FILE or total > BUILTIN_MAX_BYTES:
@@ -386,6 +433,11 @@ def builtin_files(local_root: Path, *, owned: bool, deadline=None) -> dict:
                     files[image_path] = file_identity(path, BUILTIN_MAX_FILE, owned, deadline)
                 else:
                     raise ValueError("image builtin tree contains a link or unsupported member")
+            check(record)
+        # A previously visited directory can change while a later sibling hashes.
+        # This is a bounded drift check, not an atomic filesystem snapshot.
+        for record in pins:
+            check(record)
     return dict(sorted(files.items()))
 
 

@@ -2940,6 +2940,144 @@ class ImageBuiltinTarTests(unittest.TestCase):
                     self.assertIn(b"fixture copy stderr", stderr.getvalue())
 
 
+class ImageBuiltinDirectoryDriftTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory(prefix="e2-builtin-directory-")
+        self.addCleanup(self.tmp.cleanup)
+        self.base = Path(self.tmp.name)
+        self.scenario = 0
+
+    def tree(self, files):
+        self.scenario += 1
+        base = self.base / str(self.scenario)
+        input_dir = base / "parent/input"
+        root = input_dir / task.IMAGE_BUILTIN_COPY
+        root.mkdir(parents=True, mode=0o700)
+        for relative, data in files.items():
+            put(root / relative, data)
+            (root / relative).chmod(0o600)
+            for parent in (root / relative).parents:
+                if parent == root:
+                    break
+                parent.chmod(0o700)
+        rows = [
+            {"path": str(task.IMAGE_BUILTIN_ROOT / relative),
+             **task.file_identity(root / relative)}
+            for relative in sorted(files)
+        ]
+        put(input_dir / task.IMAGE_BUILTIN_MANIFEST, b"".join(
+            (json.dumps(row, sort_keys=True) + "\n").encode() for row in rows))
+        seal = task.image_builtin_inputs(
+            input_dir / task.IMAGE_BUILTIN_MANIFEST, root, owned=True)
+        return base, input_dir, root, seal
+
+    def reject_during_hash(self, input_dir, seal, trigger, mutate):
+        original_hash = task.file_identity
+        visited, fired = [], False
+        def file_identity(path, *args, **kwargs):
+            nonlocal fired
+            visited.append(path)
+            if path == trigger and not fired:
+                fired = True
+                mutate()
+            return original_hash(path, *args, **kwargs)
+        with mock.patch.object(task, "file_identity", side_effect=file_identity), \
+                self.assertRaisesRegex(ValueError, "image builtin .*directory changed"):
+            launcher.check_builtin_seals(input_dir, seal)
+        self.assertTrue(fired)
+        return visited
+
+    def test_first_seal_call_rejects_unlisted_file_added_during_known_hash(self):
+        _, input_dir, root, seal = self.tree({"nested/known.h": b"known header"})
+        unlisted = root / "nested/unlisted.h"
+        self.reject_during_hash(
+            input_dir, seal, root / "nested/known.h", lambda: put(unlisted, b"late header"))
+        self.assertTrue(unlisted.exists())
+        self.assertNotIn(str(task.IMAGE_BUILTIN_ROOT / "nested/unlisted.h"), seal["files"])
+
+    def test_final_sweep_rejects_addition_to_previously_enumerated_root(self):
+        _, input_dir, root, seal = self.tree({"nested/known.h": b"known header"})
+        self.reject_during_hash(
+            input_dir, seal, root / "nested/known.h", lambda: put(root / "unlisted.h", b"late"))
+
+    def test_directory_metadata_drift_rejects_a_restored_file_set(self):
+        _, input_dir, root, seal = self.tree({"nested/known.h": b"known header"})
+        directory = root / "nested"
+        before = directory.stat()
+        def mutate():
+            unlisted = directory / "transient.h"
+            put(unlisted, b"temporary header")
+            unlisted.unlink()
+            os.utime(directory, ns=(before.st_atime_ns, before.st_mtime_ns + 1_000_000))
+        self.reject_during_hash(input_dir, seal, root / "nested/known.h", mutate)
+        self.assertEqual(task.builtin_files(root, owned=True), seal["files"])
+
+    def test_final_sweep_rejects_late_mutation_of_completed_sibling(self):
+        _, input_dir, root, seal = self.tree({
+            "a/trigger.h": b"trigger", "z/known.h": b"already hashed",
+        })
+        visited = self.reject_during_hash(
+            input_dir, seal, root / "a/trigger.h", lambda: put(root / "z/unlisted.h", b"late"))
+        self.assertLess(visited.index(root / "z/known.h"), visited.index(root / "a/trigger.h"))
+
+    def test_queued_child_replacement_is_rejected_before_visiting_new_inode(self):
+        base, input_dir, root, seal = self.tree({
+            "a/known.h": b"queued child", "z/trigger.h": b"trigger",
+        })
+        def replace_child():
+            original = base / "old-child"
+            (root / "a").rename(original)
+            shutil.copytree(original, root / "a")
+        visited = self.reject_during_hash(input_dir, seal, root / "z/trigger.h", replace_child)
+        self.assertNotIn(root / "a/known.h", visited)
+
+    def test_active_directory_replacement_cannot_hide_behind_identical_files(self):
+        base, input_dir, root, seal = self.tree({"nested/known.h": b"same bytes"})
+        def replace_active():
+            original = base / "old-active"
+            (root / "nested").rename(original)
+            shutil.copytree(original, root / "nested")
+        self.reject_during_hash(input_dir, seal, root / "nested/known.h", replace_active)
+
+    def test_ancestor_replacement_with_preserved_root_inode_is_rejected(self):
+        base, input_dir, root, seal = self.tree({"nested/known.h": b"same leaf"})
+        original_root_inode = root.stat().st_ino
+        def replace_ancestor():
+            ancestor = input_dir.parent
+            old = base / "old-parent"
+            ancestor.rename(old)
+            ancestor.mkdir(mode=0o700)
+            (old / "input").rename(ancestor / "input")
+        self.reject_during_hash(input_dir, seal, root / "nested/known.h", replace_ancestor)
+        self.assertEqual(root.stat().st_ino, original_root_inode)
+
+    def test_late_directory_permission_change_is_rejected(self):
+        _, input_dir, root, seal = self.tree({
+            "a/trigger.h": b"trigger", "z/known.h": b"already hashed",
+        })
+        self.reject_during_hash(
+            input_dir, seal, root / "a/trigger.h", lambda: (root / "z").chmod(0o770))
+
+    def test_valid_deep_tree_and_empty_directories_keep_exact_seal(self):
+        deep = "/".join("level" + str(index) for index in range(12))
+        _, input_dir, root, seal = self.tree({
+            deep + "/known.h": b"deep header", "sibling.h": b"root header",
+        })
+        (root / deep / "empty").mkdir(mode=0o700)
+        (root / "empty").mkdir(mode=0o700)
+        checked = launcher.check_builtin_seals(input_dir, seal, deadline=task.time.monotonic() + 5)
+        self.assertEqual(task.image_builtin_identity(checked), task.image_builtin_identity(seal))
+        self.assertEqual(task.builtin_files(root, owned=False), seal["files"])
+
+    def test_directory_walk_keeps_count_and_deadline_bounds(self):
+        _, _, root, _ = self.tree({"nested/known.h": b"header"})
+        with mock.patch.object(task, "BUILTIN_MAX_ENTRIES", 2), \
+                self.assertRaisesRegex(ValueError, "count/time"):
+            task.builtin_files(root, owned=True)
+        with self.assertRaisesRegex(ValueError, "timeout"):
+            task.builtin_files(root, owned=True, deadline=0)
+
+
 class RealCompileHelperIntegrationTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory(prefix="e2-real-helper-")

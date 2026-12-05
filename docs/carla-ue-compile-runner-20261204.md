@@ -174,3 +174,47 @@ task `bdb148cf39b51e6ddd82f66d1bf9a9a498e44fe3287867ebbf993c7391ea315d`.
 Keep historical pairs intact and rerun the diagnostic suite; its historical
 fixture was already corrected by the coordinator. Diagnostic files remain outside
 this change. E3 producer replay integration and E4 review still gate any real run.
+
+## Read-Time Directory Drift Fix
+
+Addressed the P2 from independent review
+`e9f005870c6ca24e1b4943fd1eab48bdbbdcdbb4`. The previous inventory could miss an
+unlisted file added after its containing directory was enumerated but while a
+known header was being hashed. A later stable check rejected the extra file;
+the first call could incorrectly retain the original complete-file-set seal.
+
+`builtin_files()` now keeps one no-follow descriptor for each tree directory
+until the entire hash walk finishes. It binds the fixed root to held ancestor
+descriptors and checks ancestor namespace identity. Each tree directory records
+device/inode, mode, uid/gid, link count, size, and nanosecond mtime/ctime.
+Child descriptors must match their enumerated metadata before being queued;
+queued directories are checked again before processing. The current directory
+is checked after its enumeration and file hashing, and a final bounded metadata
+sweep rechecks every directory, including already completed siblings.
+
+The checks reject observed additions, replacements, metadata drift, and ancestor
+namespace changes during the walk, including when a moved leaf retains its inode.
+They do not claim an atomic filesystem snapshot or prevent mutation after the
+verification returns. Directory descriptors are bounded by the existing entry
+limit plus the root's ancestor chain, and are closed on success or failure.
+Existing no-follow/private checks, fixed image-path mapping, time/count/byte
+bounds, single-file hash checks, and APIs remain unchanged. There is one walk and
+one final metadata sweep; no retry or stabilization loop was added.
+
+Validation: the focused `ImageBuiltinDirectoryDriftTests` class passed all nine
+initial methods after correcting private permissions in its deep-tree fixture.
+The final scoped build command passes 139 tests with zero skips, including ten
+new directory methods, the deterministic first-call addition regression,
+previously visited root/sibling drift, restored file-set metadata drift, queued
+and active child replacement, preserved-leaf ancestor replacement, permission
+drift, valid deep/empty directories, and existing count/deadline bounds.
+`git diff --check` passes. No combined main suite or diagnostic suite was rerun,
+and no real preparation, Docker, compiler/preprocessor, UE, runtime, GPU, or
+ORIGINAL/build003 operation occurred.
+
+The runner source is unchanged at SHA256
+`bd58fd0371a19d04bc7c2dc2d86d3c55bd3d0e6e3a04258b59f51d635b73a0d3`.
+The corrected task SHA256 is
+`7826724c5d7ffab4c1d5aa9b037048a0b62fef67807062681dd515f6f99ea334`.
+The coordinator must add this exact reviewed pair to the diagnostic helper
+registry, preserve historical pairs, and arrange independent follow-up review.
