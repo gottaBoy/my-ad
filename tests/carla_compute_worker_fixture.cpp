@@ -150,10 +150,14 @@ struct Observation : carla_compute::Observer {
   Event closed;
   Event joined;
   std::atomic<int> finishes{0};
+  std::atomic<int> commits{0};
+  std::atomic<int> fallback_commits{0};
   void before_final_unlock() noexcept override {
     if (finishes++ == 0 && final_unlock) final_unlock->enter();
   }
   void after_backend_commit(bool fallback) noexcept override {
+    ++commits;
+    if (fallback) ++fallback_commits;
     if (fallback && fallback_commit) fallback_commit->enter();
   }
   void on_shutdown_closed() noexcept override { closed.set(); }

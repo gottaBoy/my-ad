@@ -14,6 +14,10 @@
 #include <type_traits>
 #include <utility>
 
+#if defined(__linux__)
+#include <pthread.h>
+#endif
+
 namespace carla_compute {
 
 enum class Outcome { Accepted, Declined, Completed, Cancelled, Rejected, Fatal, Unknown };
@@ -225,7 +229,17 @@ class Queue {
     close();
     std::lock_guard<std::mutex> shutdown_lock(shutdown_mutex_);
     if (joined()) return true;
+#if defined(__linux__)
+    // close() synchronized with start_locked(). No submit can start another
+    // thread now; shutdown_mutex_ gives exactly one native join attempt.
+    if (join_error_ != 0) return false;
+    if (worker_started_) {
+      join_error_ = pthread_join(worker_, nullptr);
+      if (join_error_ != 0) return false;  // Never report a failed join as joined.
+    }
+#else
     if (worker_.joinable()) worker_.join();
+#endif
     {
       std::lock_guard<std::mutex> lock(queue_mutex_);
       joined_ = true;
@@ -256,24 +270,40 @@ class Queue {
     return current;
   }
   bool start_locked() {
+#if defined(__linux__)
+    if (worker_started_) return true;
+    if (fail_start_) return false;
+    // pthread_create reports its error directly, including with exceptions
+    // disabled. Publish neither a job nor a joinable handle until it succeeds.
+    const int error = pthread_create(&worker_, nullptr, &Queue::run_native, this);
+    if (error != 0) return false;
+    worker_started_ = true;
+    return true;
+#else
     if (worker_.joinable()) return true;
     if (fail_start_) return false;
 #if defined(__cpp_exceptions)
     try {
-#endif
-      // A no-exceptions standard library may terminate on actual OS/thread or
-      // internal allocation failure. The injected preflight is recoverable;
-      // no-exceptions does NOT make std::thread's constructor recoverable.
       worker_ = std::thread(&Queue::run, this);
-#if defined(__cpp_exceptions)
     } catch (const std::system_error&) {
       return false;
     } catch (const std::bad_alloc&) {
       return false;
     }
-#endif
     return true;
+#else
+    // Other no-exceptions platforms need a reviewed error-returning launcher.
+    // Decline before acceptance instead of calling a throwing constructor.
+    return false;
+#endif
+#endif
   }
+#if defined(__linux__)
+  static void* run_native(void* queue) noexcept {
+    static_cast<Queue*>(queue)->run();
+    return nullptr;
+  }
+#endif
   void finish(Ref<Job> job, Value result) {
     Job* terminal = job.get();
     std::unique_lock<std::mutex> lock(terminal->mutex);
@@ -321,7 +351,13 @@ class Queue {
   bool fail_start_ = false;
   bool fail_allocation_ = false;
   bool joined_ = false;
+#if defined(__linux__)
+  pthread_t worker_{};
+  bool worker_started_ = false;  // queue_mutex_; immutable after close().
+  int join_error_ = 0;  // shutdown_mutex_; a failed join remains unsafe.
+#else
   std::thread worker_;
+#endif
   std::thread::id worker_id_;
   std::mutex shutdown_mutex_;
 };
