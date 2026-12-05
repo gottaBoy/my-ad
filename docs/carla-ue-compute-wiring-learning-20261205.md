@@ -327,6 +327,33 @@ profile像一份明确的解析契约，分别说明请求发什么版本、响�
 [设计独审](carla-metadata-first-failure-compatibility-independent-review-20261206.md)和
 [context续查](carla-immediate-contexts-callgraph-20261205.md)分别保留了当前可证明与未知范围。
 
+T9准备代码已审查合入，可以从两个新入口学习：
+
+```sh
+make carla-runtime-acceptance-plan
+make test-carla-runtime-acceptance
+```
+
+第一条只在内存里列出计划，实际输出PLAN_ONLY/PAUSED，不会探测2000端口。
+map、vehicle、cohort与actual_server_budget为null，表示真实运行输入尚未绑定；
+固定endpoint出现在计划里不表示连接过它。unresolved_bindings是保守静态列表，
+当前逐项进展仍看完整TODO，不能从这份列表重新打开已复审关闭的代码触发。
+第二条在独立Python进程运行CPU替身与故障测试，主目录实际28项通过、0skip、3.622秒。
+它没有运行真实CARLA，也不能与旧492/460等套件次数相加。
+
+新增文件各有分工：
+
+| 文件 | 怎样产生、有什么用 |
+| --- | --- |
+| `scripts/carla/runtime_acceptance_plan.py` | 已审作者准备代码；列出固定A/B/A计划、校验记录/传感器字节与退出事实，公开执行仍PAUSED |
+| `scripts/carla/runtime_acceptance_supervisor.py` | 已审固定CPU子进程替身；验证就绪/限额/原始退出/停止回收，不是通用CARLA服务器启动器 |
+| `tests/test_carla_runtime_acceptance_plan.py` | 合成API、离线记录与固定CPU子进程测试；注入错误，核对失败不能伪装通过 |
+| `docs/carla-runtime-acceptance-learning-20261205.md` | 作者记录具体API调用顺序、原失败、各轮修正和验证；历史结果按版本保留 |
+
+T9的原三触发与新增两触发均已有[最终精确复审](carla-runtime-acceptance-process-tail-rereview-20261206.md)。
+这只关闭五个具体问题，真实版本、地图、二进制、服务端预算以及T7/T8仍未齐备，
+完整T9.1/T9.2和GPU功能矩阵继续开放。
+
 ## InitGPU 新入口怎么看
 
 ```sh

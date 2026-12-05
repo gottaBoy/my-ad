@@ -1006,6 +1006,42 @@ learning报告40714B/e97dd90f8f47d504f3fb6ff977dcb3902ddf4efa9afcbad83f4d4222e6a
 原期限/资源、公开PAUSED/recorded未开放、14/41/82/38保持，无新third_party或GPU。
 root未合入候选生产代码，完整T9.1/T9.2/T7/T8与16项主验收继续OPEN。
 
+T9最终独审 `c724986` 已交付，P2-R1/R2对aa2ec1d CLOSED、无新具体发现，
+原三触发保持。独审无进程9方法/0.550秒与唯一完整28方法/3.597秒均无skip/exit0，
+重叠不相加；16直接Popen回收、13组消失、14非零信号核对ownedPGID/SID、
+四后代live父waitpid原status15/15/15/0、observer无补回收，属于该独审的观察。
+root将作者2b9d990/f0bf47d/b3746a0/aa2ec1d顺序以
+f77a703/0ee3950/7ba2e28/a723703合入，最终报告以828409e合入。
+四个作者文件与aa2ec1d逐字节相同；旧审查报告/失败历史保持。
+root仅新增Makefile的独立test-carla-runtime-acceptance与默认carla-runtime-acceptance-plan，
+前者独立Python/外层45秒，测试模块收紧父与固定子资源；不与旧native套件共用一个进程。
+主目录实际28方法/0skip/3.622秒/exit0；默认plan实际exit0且PLAN_ONLY/PAUSED，
+没有CARLA import/RPC/server/GPU。root这次未运行独审的全局Popen观察包装器，
+不把独审16/13等计数冒充root另一次测量；测试自身回收断言通过。
+完整T9.1的实际API/map/cohort/server预算、T7/T8与T9.2仍未完成，不增加主验收关闭数。
+
+metadata离线作者9599b7b只新增3文件，module10729B/
+dd8c4a65e1db113dfd303ffba875ed2924c66cef89771a40054fc52068f9de78，
+tests22046B/5a9153d73c4fdeae3e42f98be2d9115241f50aede29feb8ce3e9476c36195da9，
+report13952B/5d1d8941fb55aa67536d86610c48fd136a80320c4fd084688c039acdd3ab1245。
+作者先16方法无skip/4.493秒通过，编码前长度界限收尾后仅必要4方法/1.197秒复验；
+不是最终代码已完整重跑16。只读807B原失败叶，旧四helper前后身份不变，无新capture。
+独审ctx_8f93a4d65040/task_b2d788722a5b一次验证最终16模块及必要独立负例，
+保持pure离线/预算/旧schema，候选未经独审不合入。
+
+B的f28e98b以aaa06f0保存报告，RHICommandList.h两读/固定Gitblob比较一致，
+ORIGINAL4525794B、Git197847B、本轮缓存192000B分别记账；
+合计785541B小于768KiB786432B。新16文本断言不是C++/宏/线程或引擎执行。
+两续报告由ctx_e80f9566f167/task_b544ae82611c独审，固定6源最多477382B一次，
+先总stat<=512KiB、该dispatch累计ORIGINAL<=1MiB/其他repo-cache<=2MiB。
+作者续任务ctx_3332b7a60e8b/task_a5eb9e8fb255只追加精确RHICommandList.inl：
+先nofollow/stat，regular且<=128KiB才首末两读及一次固定UE5502950 Gitblob比较；
+另允许冻结VulkanRHI.cpp88265B/4f8725d209b81d479d8d8e60e2655710f3e6afb6f7ca840c414bac8f9a5474fd
+首末两读，缓存定位真实两个getter而不猜实现文件。
+已知ORIGINAL最多4525794+262144+176530=4964468B，仍<=5MiB；
+本dispatch全部正文<=1MiB，旧可靠缓存<=320KiB，unique cap55到57/unique4MiB不变。
+无其他ORIGINAL或目录扫描/自动include扩展，不改API或执行native/UE/GPU。
+
 各作者提交窄实现、测试、实际不足和关联源码身份，协调者安排独立审查。
 T5 完成必须是本轮实际阻塞已修复并验证；单纯记录失败只完成一次实验记录，
 不能勾选“问题已解决”或“全部能力完成”。

@@ -6,13 +6,12 @@
 
 最新：A最终metadata实现/复审以 `6c3c2ed` / `9734c3e` 合入；
 C最终W/provider实现/复审以 `98a2e31` / `bd0abd4` 合入；
-B PARTIAL Ready与首份callgraph/独审已合入；context续报告 `c63f70e` 待独审，
-唯一RHICommandList.h的inline/初态边 `ctx_1bc4bbd62fce` 继续。
-D PARTIAL `b3746a0` 的原三个触发已独审关闭；复审报告以 `0ede196` 合入。
-新增停服内部回收尾部/ECHILD未知退出两个P2作者修正 `aa2ec1d` 已交付，
-28项CPU通过/3.612秒；独审 `ctx_8a8ffd8b62b4` 继续，候选未合入、两个P2未关闭。
+B PARTIAL Ready与首份callgraph/独审已合入；context/inline报告 `c63f70e` / `aaa06f0`
+由 `ctx_e80f9566f167` 独审，下一inl/Vulkan getter任务 `ctx_3332b7a60e8b` 继续。
+D准备实现 `a723703`、最终独审 `828409e` 已合入，五个具体触发复审闭环；
+主目录新入口实际28项CPU通过/3.622秒，整体T9.1/真实绑定仍开放。
 首次metadata采集exit1：未审Docker29.2.1/API1.53语义阻断；
-只读方案的独审以 `747fc9e` 合入；离线实现 `ctx_7256c49f8bb7` 继续，生产兼容未修改。
+设计独审已合入；离线实现 `9599b7b` 待 `ctx_8f93a4d65040` 独审，生产兼容未修改。
 这些是任务状态，不是通过证据；21项仍关闭5项、开放16项。
 B已提出实际callee和getter阶段缺口，获准定点读取及新overlay的Ready检查。
 C已在host共享库复现backend marker分离和六guard绕过，唯一provider/W窄修正获准实施；
@@ -34,6 +33,7 @@ B后来加入的6项在新cohort下单独通过、无skip、9.055秒，不伪称
 T7 执行/证明代码和复审已合入，准备至链接的八模块组合
 409 项通过、无 skip，96.748 秒；两个结果各自记录，不相加。
 新metadata/design纳入后，构建链实际460项通过、无skip、130.733秒。
+T9独立新入口实际28项通过、无skip、3.622秒；不是与旧套件合成的一次运行。
 本清单随实际结果更新，不用任务启动回执代替通过证据。
 当前metadata各项P2/P3对最终 `8876d30` 均有复审闭环，已审代码合入。
 首次实际固定采集已按提交的执行前记录执行一次，exit1/INCOMPLETE、复制0文件；
@@ -412,3 +412,6 @@ OOMKilled=false、RestartCount=0、Pid=0、Running=false。
 - [T9原三项关闭与新增两项进程失败路径P2](carla-runtime-acceptance-independent-rereview-20261206.md)
 - [metadata兼容设计独立审查](carla-metadata-first-failure-compatibility-independent-review-20261206.md)
 - [publication前context路径续查](carla-immediate-contexts-callgraph-20261205.md)
+- [命令列表inline/录制条件续查](carla-command-list-inline-callgraph-20261205.md)
+- [T9进程尾部最终复审](carla-runtime-acceptance-process-tail-rereview-20261206.md)
+- [T9准备代码、CPU替身与失败历史学习记录](carla-runtime-acceptance-learning-20261205.md)

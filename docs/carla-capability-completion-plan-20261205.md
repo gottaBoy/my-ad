@@ -27,6 +27,7 @@ InitGPU 首批代码复审合入后，最新 `make test-carla-compat` 实际
 **483 项通过、无 skip，130.378 秒**，包含两个新模块和全部旧模块。
 本次C/meta集成组合实际492项通过、无skip、197.021秒；
 构建链460项通过、无skip、130.733秒。B随后聚焦6项通过/9.055秒，分别记账。
+T9准备代码集成后，新独立入口28项通过、无skip、3.622秒，不与旧组合相加。
 首批线程修正 `42f37f7`、`188421a` 及首 include `f5993ac` 保留。
 全部提案仍 default-off、UNAPPLIED，最终同版本 UE compile/link 尚未通过。
 
@@ -34,12 +35,12 @@ InitGPU 首批代码复审合入后，最新 `make test-carla-compat` 实际
 
 | 工作 | 当前任务 | 状态 |
 | --- | --- | --- |
-| T7 工具/链接与独审修正 | 兼容设计独审 `747fc9e`；离线实现 `ctx_7256c49f8bb7` | 仅独立profile/parser/tests，生产parser未改；真实daemon/闭包/工具/链接未完成 |
+| T7 工具/链接与独审修正 | 离线profile候选 `9599b7b`，独审 `ctx_8f93a4d65040` | 实现未合入、生产parser未改；真实daemon/闭包/工具/链接未完成 |
 | T5 实际 callback 转换错误 | 实现 `1b0f429`，独审 `1c46440` | StringCast 修正及 setup 回归已合入；最终新 cohort 实际编译仍待完成 |
 | T8.4 InitGPU/bootstrap/分阶段清理 | 最终实现 `0453bfb`，复审 `e2d0b3d` | 首批生命周期代码已合入，原P2独立复审关闭；整项T8.4及最终引擎验证仍开放 |
-| T8入口/bootstrap | context续报告 `c63f70e`，下一header任务 `ctx_1bc4bbd62fce` | 已到context getter但compute/inline/线程及寿命未闭合，registry等仍开放 |
+| T8入口/bootstrap | 两续报告 `c63f70e` / `aaa06f0` 独审 `ctx_e80f9566f167`，续查 `ctx_3332b7a60e8b` | 条件化inline局部结论已交；Bypass/getter/context寿命/compute及registry仍开放 |
 | T8跨模块/回调前提 | C实现 `98a2e31`、复审 `bd0abd4` | 模式P2关闭，主线host组合492通过；最终UE安装/宏/ABI仍未通过 |
-| T9.1默认关闭验收入口 | 作者修正 `aa2ec1d`，独审 `ctx_8a8ffd8b62b4` | 原三触发关闭；相邻两P2的28项CPU通过待复审，真实版本/地图/服务端/cohort未绑定 |
+| T9.1默认关闭验收入口 | 最终实现 `a723703`、独审 `828409e` 已合入 | 五触发复审关闭，主线28项通过；真实版本/地图/服务端/cohort未绑定 |
 
 完整初始化、真实 callback/extended-scope、未知 producer/getter/graphics、
 最终工具与源码 cohort、实际链接仍开放。文件归属及验收见

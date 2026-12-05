@@ -41,7 +41,7 @@ Waymax 数据实验不代替这份 CARLA 验收。
 | T8.6 | 完成真实VkResult/非空错误handle的保存、交接、最后清理与设备丢失策略 | CPU ledger及选定资源路径已覆盖 | 一次执行、原结果保留、正确归属与实际资源尾部验证 |
 | T8.7 | 将入口、资源、callback与同一W服务组合，确认join先于退休/销毁 | 选定CPU/源码组合已通过 | 全部目标入口及关闭路径同版通过，无detach、超时逃逸或接受后重试 |
 | T8.8 | 验证canonical安装、跨模块backend/TLS、可见性、ABI、PCH及完整补丁组合 | host DSO/模式修正及独审已合入；UE模块未知 | CPU共享库探针、真实目标参数/符号及同版UE编译链接均通过 |
-| T9.1 | 完成默认关闭的端到端验收入口、固定场景、指标、限额、失败保留和CPU编排测试 | 原三触发已关闭；相邻两个P2作者修正aa2ec1d交付，28项CPU通过待独审 | 未满足T7/T8或暂停状态时可靠拒绝；真实适配和输出校验有测试 |
+| T9.1 | 完成默认关闭的端到端验收入口、固定场景、指标、限额、失败保留和CPU编排测试 | 准备代码/五个触发复审均已合入；主线28项CPU通过，真实场景/cohort/server绑定未完成 | 未满足T7/T8或暂停状态时可靠拒绝；真实适配和输出校验有测试 |
 | T9.2 | 按固定A/B/A及CARLA功能矩阵执行真实验收，保存退出与重复结果 | PAUSED，未执行 | 用户明确恢复运行后，完整矩阵与资源/保全均通过 |
 
 ## 可执行顺序
@@ -100,10 +100,10 @@ flowchart TD
 
 | 角色 | 当前实际任务与状态 | 文件边界 |
 | --- | --- | --- |
-| A：元数据修正/复审 | 设计独审 `747fc9e` 已合入；离线实现 `ctx_7256c49f8bb7` / `task_b380d3d339ea` | 新增独立profile/parser/tests，旧生产cohort/schema/capture不改，不重试 |
-| B：入口/初始化 | context续报告 `c63f70e`；header续任务 `ctx_1bc4bbd62fce` / `task_f8ff24e95824` | 已到context getter但未到compute factory；继续inline/线程/初态边，续报告未独审 |
+| A：元数据修正/复审 | 候选 `9599b7b` 独审 `ctx_8f93a4d65040` / `task_b2d788722a5b` | 离线module/tests/报告已交付，未合入；旧生产cohort/schema/capture不改 |
+| B：入口/初始化 | inline报告 `aaa06f0`；两续报告独审 `ctx_e80f9566f167`，下一源 `ctx_3332b7a60e8b` | 合法稳定bypass条件下同线程/publication前context获取；实际Bypass/getter实现仍追踪 |
 | C：跨模块与回调前提 | 最终实现 `98a2e31`、复审 `bd0abd4` 已合入 | W/唯一CPP新pin接线已完成；UE统一宏/安装/ABI仍开放 |
-| D：默认关闭验收入口 | 修正 `aa2ec1d` 独审 `ctx_8a8ffd8b62b4` / `task_773467794aae` | 作者28方法通过/3.612秒；两个相邻P2待复审，真实server/地图/cohort未绑定 |
+| D：默认关闭验收入口 | 最终实现 `a723703`、独审 `828409e` 已合入 | 五触发复审闭环；主线28方法/3.622秒通过；真实server/地图/cohort仍未绑定 |
 | 协调者 | 总清单、接口决定、独审派发、合并、Makefile、学习记录、最终输入冻结 | 不覆盖作者分支或既有使用输入；继续安排传递callback与后续依赖任务 |
 
 每路交付代码、确切身份、实际命令/结果、失败历史和仍未知范围，再由另一位agent独审。
@@ -174,6 +174,14 @@ metadata设计独审 `6bc144d` 以 `747fc9e` 合入，未发现具体取证错�
 context续报告 `5e1e9fc` 以 `c63f70e` 保存，明确当前只能证明到context取得和设置路径。
 下一固定header197847B追加两读后，B已知ORIGINAL累计将为4525794B；
 root明确将该累计上限从4MiB扩大到5MiB，仅为此头，旧账不重置、其他源不自动授权。
+
+T9准备代码四份作者提交以 `f77a703` / `0ee3950` / `7ba2e28` / `a723703` 合入；
+最终独审 `c724986` 以 `828409e` 合入，R1/R2关闭且无新具体发现，原三触发保持关闭。
+四份实现/测试/作者报告在集成时与 `aa2ec1d` 逐字节一致。
+主目录实际 `make test-carla-runtime-acceptance`：28方法、0skip、3.622秒、exit0；
+`make carla-runtime-acceptance-plan`：exit0，只输出PLAN_ONLY/PAUSED。
+这两条独立入口不启动CARLA；真实地图/API/cohort/server与预算、完整T7/T8仍缺。
+28项不与旧兼容492/构建链460/B聚焦6或作者/独审测试相加。
 
 ## 保全与记录
 
