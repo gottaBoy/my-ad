@@ -356,6 +356,26 @@ def evidence_api():
     return SimpleNamespace(**{name: globals()[name] for name in names})
 
 
+def shared_proof_api(deadline=None):
+    """One hash allowance for the private bootstrap and all derived proofs."""
+    api = evidence_api()
+    original, counter = api.file_identity, {"bytes": 0}
+    def identify(path, limit=MAX_FILE, owned=True, deadline=None):
+        deadlines = [value for value in (deadline, shared_deadline) if value is not None]
+        effective_deadline = min(deadlines) if deadlines else None
+        if effective_deadline is not None and time.monotonic() >= effective_deadline:
+            raise ValueError("combined private/selected/link proof deadline")
+        remaining = api.MAX_HASH_BYTES - counter["bytes"]
+        identity = original(path, min(limit, remaining), owned, effective_deadline)
+        counter["bytes"] += identity["bytes"]
+        if counter["bytes"] > api.MAX_HASH_BYTES:
+            raise ValueError("combined private/selected/link proof hash budget")
+        return identity
+    shared_deadline = deadline
+    api.file_identity, api.hash_budget = identify, counter
+    return api
+
+
 def builtin_relative(path: object) -> str:
     prefix = str(IMAGE_BUILTIN_ROOT) + "/"
     if type(path) is not str or not path.startswith(prefix) or any(
@@ -1046,6 +1066,9 @@ def execute_task(output: Path = Path("/output"), profile: str = CONTROL) -> tupl
     code = 1
     helper = evidence = catalog = image_builtins = final_link = image_links = private = None
     private_catalog = private_patch = None
+    proof_api = shared_proof_api(deadline) if profile == COMPILE_LINK_PROFILE else None
+    sealed_private = sealed_selected = False
+    private_proof = None
 
     def check_deadline():
         if deadline is not None and time.monotonic() >= deadline:
@@ -1075,6 +1098,14 @@ def execute_task(output: Path = Path("/output"), profile: str = CONTROL) -> tupl
                                               actual=True, deadline=deadline)
                 result["image_link_seals"] = portable_image_links(image_links)
                 private, private_catalog, private_patch, result["private_support_sources"] = private_support()
+                result["failure_stage"] = "private-package-metadata"
+                result["package_metadata_inputs"] = private.load_copied_metadata(
+                    HERE, proof_api, deadline=deadline)
+                result["package_metadata_analysis"] = []
+                for index, relative in enumerate(private.PACKAGE_METADATA_FILES):
+                    result["package_metadata_analysis"].append(private.inspect_metadata_document(
+                        read_bytes(HERE / private.PACKAGE_METADATA_COPY / relative,
+                                   private.PACKAGE_METADATA_MAX_FILE), index))
         if deadline is not None:
             require_dependencies(ROOTS, deadline=deadline)
             result["tools"] = tool_identities(ROOTS, deadline=deadline)
@@ -1103,15 +1134,16 @@ def execute_task(output: Path = Path("/output"), profile: str = CONTROL) -> tupl
         if profile == COMPILE_LINK_PROFILE:
             result["failure_stage"] = "private-ubt-bootstrap"
             result["private_ubt"] = private.build_private_ubt(
-                ROOTS, output, task_api=evidence_api(), deadline=deadline, initial_free=initial_free,
+                ROOTS, output, task_api=proof_api, deadline=deadline, initial_free=initial_free,
                 catalog=private_catalog, patch=private_patch)
             private_proof = private.validate_private_ubt(
-                output, ROOTS, result["private_ubt"], task_api=evidence_api(),
+                output, ROOTS, result["private_ubt"], task_api=proof_api,
                 catalog=private_catalog, patch=private_patch, deadline=deadline)
+            sealed_private = True
             result["command"] = fixed_command(profile, private_ubt=True)
             result["failure_stage"] = "final-link-preflight"
             result["link_preflight"] = final_link.link_preflight(
-                ROOTS, task_api=evidence_api(), deadline=deadline, private_ubt=private_proof)
+                ROOTS, task_api=proof_api, deadline=deadline, private_ubt=private_proof)
             check_deadline()
         result["failure_stage"] = "ubt"
         result["ubt_exit"] = run_build(output, profile=profile, deadline=deadline,
@@ -1136,7 +1168,7 @@ def execute_task(output: Path = Path("/output"), profile: str = CONTROL) -> tupl
             validate_compile_inputs(before, after, helper, catalog)
             if result["ubt_exit"] == 0:
                 result["failure_stage"] = "selected-compile-evidence"
-                compile_api = evidence_api()
+                compile_api = proof_api or evidence_api()
                 if private is not None:
                     check_free = compile_api.check_disk_budget
                     def check_shared(output, initial_free, additional=0):
@@ -1150,7 +1182,8 @@ def execute_task(output: Path = Path("/output"), profile: str = CONTROL) -> tupl
                 check_deadline()
                 proof = evidence.validate_selected_evidence(
                     output, ROOTS, result["compile_evidence"], before, after,
-                    task_api=evidence_api(), catalog=catalog, image_builtins=image_builtins)
+                    task_api=proof_api or evidence_api(), catalog=catalog, image_builtins=image_builtins)
+                sealed_selected = profile == COMPILE_LINK_PROFILE
                 if image_builtin_identity(load_image_builtins(deadline=deadline)) != result["image_builtins"]:
                     raise ValueError("actual image builtin seal changed during selected evidence")
                 check_disk_budget(output, initial_free)
@@ -1161,11 +1194,11 @@ def execute_task(output: Path = Path("/output"), profile: str = CONTROL) -> tupl
                     result["failure_stage"] = "final-link-evidence"
                     result["link_evidence"] = final_link.collect_final_link_evidence(
                         ROOTS, output, before, after, deadline=deadline, initial_free=initial_free,
-                        task_api=evidence_api(), compile_evidence=proof, tools=result["tools"],
+                        task_api=proof_api, compile_evidence=proof, tools=result["tools"],
                         image_link_inputs=image_links)
                     linked = final_link.validate_final_link_evidence(
                         output, ROOTS, result["link_evidence"], before, after,
-                        task_api=evidence_api(), compile_evidence=proof, tools=result["tools"],
+                        task_api=proof_api, compile_evidence=proof, tools=result["tools"],
                         image_link_inputs=image_links, deadline=deadline)
                     check_deadline()
         classification = classify(before, after, actions, result["ubt_exit"],
@@ -1194,6 +1227,17 @@ def execute_task(output: Path = Path("/output"), profile: str = CONTROL) -> tupl
             else "BUILD_TASK_FAILED"
         result["errors"].append({"stage": result["failure_stage"], "error": str(error)})
         result["source_to_binary"] = "UNKNOWN"
+    if profile == COMPILE_LINK_PROFILE and code != 0 and private is not None:
+        # Every helper has reaped its controlled process group before returning.
+        # Cleanup may retain more than capacity only when required provenance
+        # itself cannot fit; that is an explicit failure, never a budget claim.
+        try:
+            result["derived_failure_retention"] = private.retain_failed_products(
+                output, evidence_api(), sealed_private=sealed_private, sealed_selected=sealed_selected,
+                private_proof=private_proof, deadline=deadline)
+        except (OSError, ValueError) as retention_error:
+            result["derived_failure_retention"] = {"status": "INCOMPLETE", "error": str(retention_error)}
+            result["errors"].append({"stage": "derived-failure-retention", "error": str(retention_error)})
     code = code if 0 <= code <= 255 else 1
     result["task_exit"] = code
     write_json(output / "task-result.json", result)

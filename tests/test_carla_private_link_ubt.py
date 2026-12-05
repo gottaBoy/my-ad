@@ -12,6 +12,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from types import SimpleNamespace
 import unittest
 from unittest import mock
 
@@ -267,6 +268,20 @@ class PrivateLinkTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "source cohort"):
                 run()
             self.assertFalse(children)
+
+    def test_private_selected_and_link_api_share_hash_and_deadline_allowance(self):
+        path = self.base / "hashed-file"
+        build.put(path, b"12345678")
+        with mock.patch.object(task, "MAX_HASH_BYTES", 20):
+            api = task.shared_proof_api(time.monotonic() + 5)
+            api.file_identity(path)
+            api.file_identity(path)
+            self.assertEqual(api.hash_budget["bytes"], 16)
+            with self.assertRaises(ValueError):
+                api.file_identity(path)
+        with self.assertRaisesRegex(ValueError, "deadline"):
+            task.shared_proof_api(0).file_identity(path)
+        self.assertEqual(task.evidence_api().file_identity(path)["bytes"], 8)
 
     def test_manifest_numeric_forgery_and_original_mutation_reject(self):
         with self.bootstrap() as (run, validate, area, _):
@@ -571,6 +586,688 @@ class AssetUnionTests(unittest.TestCase):
         path.symlink_to("/etc/passwd")
         with self.assertRaises(ValueError):
             self.union()
+
+
+class PackageMetadataTests(unittest.TestCase):
+    setUp = PrivateLinkTests.setUp
+    identifier = "b" * 64
+
+    @staticmethod
+    def response(index=0, *, stat=None, extra=b""):
+        stat = stat if stat is not None else {
+            "name": Path(private.metadata_parent_paths()[index]).name, "size": 0,
+            "mode": (1 << 31) | 0o700, "mtime": "2026-12-05T00:00:00Z", "linkTarget": ""}
+        return (b"HTTP/1.1 200 OK\r\nServer: Docker/27.5.1 (linux)\r\nApi-Version: 1.47\r\n"
+                b"X-Docker-Container-Path-Stat: " + private.base64.b64encode(json.dumps(stat).encode())
+                + b"\r\n" + extra + b"\r\n")
+
+    def parents(self):
+        return [private.parse_parent_head(self.identifier, index,
+                                         private.parent_head_request(self.identifier, index),
+                                         self.response(index))
+                for index in range(len(private.metadata_parent_paths()))]
+
+    def packet(self):
+        input_dir = self.base / "input"
+        for relative in private.PACKAGE_METADATA_FILES:
+            private.mkdir_private((input_dir / private.PACKAGE_METADATA_COPY / relative).parent, self.api)
+            build.put(input_dir / private.PACKAGE_METADATA_COPY / relative, b"<Project/>")
+            (input_dir / private.PACKAGE_METADATA_COPY / relative).chmod(0o600)
+        value = {"schema_version": 1, "profile": private.PROFILE, "image_id": private.IMAGE_ID,
+                 "container_id": self.identifier, "source_root": str(private.PACKAGE_METADATA_ROOT),
+                 "before": self.parents(), "after": self.parents()}
+        parent_data = json.dumps(value).encode()
+        build.put(input_dir / private.PACKAGE_PARENT_MANIFEST, parent_data)
+        files = private.metadata_file_seal(
+            input_dir / private.PACKAGE_METADATA_COPY, self.api, deadline=time.monotonic() + 5)
+        manifest = {
+            "schema_version": 1, "profile": private.PROFILE, "status": "METADATA_COPIED_UNEVALUATED",
+            "declaration": private.ASSET_UNION_IDENTITY, "image_id": private.IMAGE_ID,
+            "container_id": self.identifier, "source_root": str(private.PACKAGE_METADATA_ROOT),
+            "inspections": {"before": private.identity(b"inspection"), "after": private.identity(b"inspection")},
+            "parent_evidence": {"path": private.PACKAGE_PARENT_MANIFEST, **private.identity(parent_data)},
+            "files": [{"source_path": source, "relative_path": relative, **files[source]}
+                      for source, relative in zip(private.metadata_paths(), private.PACKAGE_METADATA_FILES)],
+        }
+        build.put(input_dir / private.PACKAGE_METADATA_MANIFEST, json.dumps(manifest).encode())
+        return input_dir, manifest
+
+    def test_exact_frozen_cohort_manifest_and_task_copy_only_loading(self):
+        data = (ROOT / "config/carla" / private.ASSET_UNION_NAME).read_bytes()
+        self.assertEqual(len(private.metadata_cohort(data)), 14)
+        self.assertEqual(len(private.metadata_parent_paths()), 41)
+        with self.assertRaises(ValueError):
+            private.metadata_cohort(data + b" ")
+        input_dir, manifest = self.packet()
+        value = private.load_copied_metadata(input_dir, self.api, deadline=time.monotonic() + 5)
+        self.assertEqual(value["portable"], manifest)
+        self.assertEqual(value["portable"]["status"], "METADATA_COPIED_UNEVALUATED")
+        self.assertNotIn("files_root", json.dumps(value))
+        self.assertEqual(private.inspect_metadata_document(b"<Project/>", 0)["build_authorized"], False)
+
+    def test_declarative_xml_never_evaluates_tasks_properties_or_new_imports(self):
+        for data in (
+            b'<!DOCTYPE Project [<!ENTITY x "x">]><Project>&x;</Project>',
+            b'<Project><Target Name="Build"/></Project>', b'<Project><UsingTask/></Project>',
+            b'<Project><Exec Command="anything"/></Project>',
+            b'<Project><Property>$([System.IO.File]::ReadAllText("/etc/passwd"))</Property></Project>',
+            b'<Project><Import Project="$(Unknown)/not-fixed.props"/></Project>',
+            b'<Project><Import Project="/root/.nuget/packages/new/1/new.props"/></Project>',
+            b'<Project><Property>$(Unknown)</Property></Project>',
+            "<Project/>".encode("utf-16"), bytes(private.PACKAGE_METADATA_MAX_FILE + 1),
+        ):
+            with self.subTest(data=data[:100]), self.assertRaises((ValueError, private.ET.ParseError)):
+                private.inspect_metadata_document(data, 0)
+        approved = ('<Project><Import Project="$(NuGetPackageRoot)'
+                    + private.PACKAGE_METADATA_FILES[1] + '"/></Project>').encode()
+        self.assertEqual(private.inspect_metadata_document(approved, 0)["imports"],
+                         [private.metadata_paths()[1]])
+
+    def test_parent_stat_go_modes_exact_types_name_and_link_target(self):
+        request = private.parent_head_request(self.identifier, 0)
+        baseline = {"name": "root", "size": 0, "mode": (1 << 31) | 0o700,
+                    "mtime": "2026-12-05T00:00:00Z", "linkTarget": ""}
+        for key, value in (("mode", True), ("mode", float(1 << 31)), ("mode", 0o40700),
+                           ("mode", (1 << 31) | (1 << 27)), ("linkTarget", "/elsewhere"),
+                           ("size", False), ("size", -1), ("name", "wrong"), ("mtime", True)):
+            with self.subTest(key=key, value=value), self.assertRaises(ValueError):
+                private.parse_parent_head(self.identifier, 0, request,
+                                          self.response(stat={**baseline, key: value}))
+
+    def test_parent_raw_http_size_duplicate_status_base64_and_unknown_daemon_reject(self):
+        request, good = private.parent_head_request(self.identifier, 0), self.response()
+        cases = [
+            good.replace(b"200 OK", b"302 Found"), good + b"body", good + bytes(16384),
+            self.response(extra=b"Content-Length: 5\r\n"),
+            self.response(extra=b"Transfer-Encoding: chunked\r\n"),
+            self.response(extra=b"Api-Version: 1.47\r\n"),
+            good.replace(b"Docker/27.5.1", b"Docker/unknown"),
+            good.replace(b"Api-Version: 1.47", b"Api-Version: 99.99"),
+            good.replace(b"X-Docker-Container-Path-Stat: ", b"X-Docker-Container-Path-Stat: !"),
+        ]
+        for data in cases:
+            with self.subTest(data=data[:100]), self.assertRaises(ValueError):
+                private.parse_parent_head(self.identifier, 0, request, data)
+        duplicate = b'{"name":"root","name":"root","size":0,"mode":2147484096,"mtime":"x","linkTarget":""}'
+        prefix = good.split(b"X-Docker-Container-Path-Stat: ")[0] + b"X-Docker-Container-Path-Stat: "
+        for data in (duplicate, b" " * (private.PARENT_STAT_MAX + 1)):
+            with self.assertRaises(ValueError):
+                private.parse_parent_head(self.identifier, 0, request,
+                                          prefix + private.base64.b64encode(data) + b"\r\n\r\n")
+
+    def test_parent_request_rejects_slash_coercion_and_container_path_injection(self):
+        request = private.parent_head_request(self.identifier, 0)
+        for raw in (request.replace(b"path=/root ", b"path=/root/ "),
+                    request.replace(b"path=/root ", b"path=/root/. "),
+                    request.replace(b"HEAD ", b"GET ")):
+            with self.assertRaises(ValueError):
+                private.parse_parent_head(self.identifier, 0, raw, self.response())
+        for identifier, index in (("b" * 63 + "/", 0), ("b" * 64 + "\r\nX:x", 0),
+                                   (self.identifier, True), (self.identifier, 41), (self.identifier, -1)):
+            with self.assertRaises(ValueError):
+                private.parent_head_request(identifier, index)
+
+    def test_parent_complete_before_after_and_manifest_forgery_reject(self):
+        input_dir, manifest = self.packet()
+        path = input_dir / private.PACKAGE_PARENT_MANIFEST
+        original = json.loads(path.read_bytes())
+        for mode in ("missing", "changed", "forged", "wrong-cid"):
+            value = copy.deepcopy(original)
+            if mode == "missing":
+                value["before"].pop()
+            elif mode == "changed":
+                record = self.parents()[0]
+                record = private.parse_parent_head(self.identifier, 0,
+                    private.parent_head_request(self.identifier, 0), self.response(stat={
+                        "name": "root", "size": 4096, "mode": (1 << 31) | 0o700,
+                        "mtime": "2026-12-05T00:00:00Z", "linkTarget": ""}))
+                value["after"][0] = record
+            elif mode == "forged":
+                value["after"][0]["stat"]["size"] = 123
+            else:
+                value["container_id"] = "c" * 64
+            with self.subTest(mode=mode), self.assertRaises(ValueError):
+                private.validate_parent_evidence(json.dumps(value).encode(), self.identifier)
+        files = private.metadata_file_seal(input_dir / private.PACKAGE_METADATA_COPY, self.api,
+                                           deadline=time.monotonic() + 5)
+        for mode in ("bool", "wrong-source", "local-path", "unknown-field", "parent-path"):
+            value = copy.deepcopy(manifest)
+            if mode == "bool":
+                value["files"][0]["bytes"] = True
+            elif mode == "wrong-source":
+                value["files"][0]["source_path"] = "/root/other"
+            elif mode == "local-path":
+                value["files_root"] = str(input_dir)
+            elif mode == "parent-path":
+                value["parent_evidence"]["path"] = "../outside"
+            else:
+                value["extra"] = "unknown"
+            with self.subTest(mode=mode), self.assertRaises(ValueError):
+                private.validate_metadata_manifest(json.dumps(value).encode(), files)
+
+    def test_private_tree_first_call_extra_and_late_file_mutation_reject(self):
+        input_dir, _ = self.packet()
+        root = input_dir / private.PACKAGE_METADATA_COPY
+        identity = self.api.file_identity
+        first = [None]
+        def mutate(path, *args, **kwargs):
+            if first[0] is None:
+                first[0] = path
+            elif path != first[0]:
+                build.put(first[0], b"mutated after hashing")
+            return identity(path, *args, **kwargs)
+        self.api.file_identity = mutate
+        with self.assertRaisesRegex(ValueError, "changed during other-file"):
+            private.metadata_file_seal(root, self.api, deadline=time.monotonic() + 5)
+        self.api.file_identity = identity
+        triggered = [False]
+        def add(path, *args, **kwargs):
+            if not triggered[0]:
+                triggered[0] = True
+                build.put(root / "unlisted.xml", b"x")
+            return identity(path, *args, **kwargs)
+        self.api.file_identity = add
+        with self.assertRaisesRegex(ValueError, "directory changed"):
+            private.metadata_file_seal(root, self.api, deadline=time.monotonic() + 5)
+
+    def test_fixed_socket_head_protocol_shared_bounds_timeout_and_cancel(self):
+        class Socket:
+            def __init__(inner, data):
+                inner.data, inner.closed, inner.sent, inner.connected = data, False, None, None
+            def __enter__(inner):
+                return inner
+            def __exit__(inner, *args):
+                inner.closed = True
+            def settimeout(inner, value):
+                self.assertGreater(value, 0)
+                self.assertLessEqual(value, 0.25)
+            def connect(inner, path):
+                inner.connected = path
+            def sendall(inner, data):
+                inner.sent = data
+            def recv(inner, size):
+                data, inner.data = inner.data[:size], inner.data[size:]
+                return data
+        docker = object.__new__(runner.DockerCLI)
+        watcher = type("Watcher", (), {"sample": mock.Mock()})()
+        for mode in ("success", "raw", "metadata", "count", "deadline", "socket", "endpoint"):
+            channel, state, budget = Socket(self.response()), {}, {}
+            if mode == "metadata":
+                budget["metadata_bytes"] = runner.BUILTIN_MAX_METADATA
+            if mode == "count":
+                budget["parent_head_requests"] = 82
+            if mode == "raw":
+                channel.data += b"x" * private.PARENT_RAW_MAX
+            with self.subTest(mode=mode), \
+                    mock.patch.object(runner.socket, "socket", return_value=channel) as factory, \
+                    mock.patch.object(runner, "DOCKER_ENDPOINT",
+                                      "unix:///other" if mode == "endpoint" else "unix:///var/run/docker.sock"):
+                if mode == "socket":
+                    channel.connect = mock.Mock(side_effect=OSError("synthetic unavailable socket"))
+                if mode == "success":
+                    row = docker._package_parent_head(
+                        self.identifier, 0, private, deadline=time.monotonic() + 2,
+                        watcher=watcher, state=state, budget=budget)
+                    self.assertEqual(row["path"], "/root")
+                    self.assertEqual(channel.connected, "/var/run/docker.sock")
+                    self.assertEqual(channel.sent, private.parent_head_request(self.identifier, 0))
+                    self.assertGreater(budget["metadata_bytes"], len(self.response()))
+                else:
+                    with self.assertRaises((OSError, ValueError)):
+                        docker._package_parent_head(
+                            self.identifier, 0, private, deadline=0 if mode == "deadline" else time.monotonic() + 2,
+                            watcher=watcher, state=state, budget=budget)
+                if factory.called:
+                    self.assertTrue(channel.closed)
+
+    def test_metadata_parser_exact_basename_index_size_and_shared_budget(self):
+        extractor = build.ImageBuiltinTarTests()
+        extractor.base, extractor.scenario = self.base, 0
+        for mode in ("valid", "path", "link", "size", "incremental", "aggregate"):
+            with self.subTest(mode=mode), extractor.extraction_case() as (artifacts, watcher):
+                copy_root = artifacts.pins.mkdir(artifacts.path / "input", private.PACKAGE_METADATA_COPY)
+                relative = Path(private.PACKAGE_METADATA_FILES[0])
+                for depth in range(1, len(relative.parts)):
+                    current = Path(*relative.parts[:depth])
+                    artifacts.pins.mkdir(copy_root / current.parent, current.name)
+                name = relative.name if mode != "path" else "bad/" + relative.name
+                data = b"<Project/>" if mode != "size" else bytes(private.PACKAGE_METADATA_MAX_FILE + 1)
+                kind = build.tarfile.SYMTYPE if mode == "link" else build.tarfile.REGTYPE
+                archive = build.builtin_tar([(name, kind, data, "")])
+                budget = {"package_metadata_payload": private.PACKAGE_METADATA_MAX_BYTES} \
+                    if mode == "incremental" else {"payload_bytes": task.BUILTIN_MAX_BYTES} \
+                    if mode == "aggregate" else {}
+                if mode == "valid":
+                    files = runner.extract_builtin_tar(io.BytesIO(archive), artifacts, deadline=time.monotonic()+5,
+                                                       watcher=watcher, metadata_index=0, budget=budget)
+                    self.assertEqual(set(files), {private.metadata_paths()[0]})
+                    self.assertEqual((copy_root / relative).read_bytes(), data)
+                else:
+                    with self.assertRaises(ValueError):
+                        runner.extract_builtin_tar(io.BytesIO(archive), artifacts, deadline=time.monotonic()+5,
+                                                   watcher=watcher, metadata_index=0, budget=budget)
+
+    def test_fixed_metadata_copy_python_protocol_preserves_exit_and_exact_argv(self):
+        actual_popen = subprocess.Popen
+        extractor = build.ImageBuiltinTarTests()
+        extractor.base, extractor.scenario = self.base, 0
+        for mode in ("success", "exit", "timeout"):
+            with self.subTest(mode=mode), extractor.extraction_case() as (artifacts, watcher):
+                root = artifacts.pins.mkdir(artifacts.path / "input", private.PACKAGE_METADATA_COPY)
+                relative = Path(private.PACKAGE_METADATA_FILES[0])
+                for depth in range(1, len(relative.parts)):
+                    child = Path(*relative.parts[:depth])
+                    artifacts.pins.mkdir(root / child.parent, child.name)
+                archive = build.builtin_tar([(relative.name, build.tarfile.REGTYPE, b"<Project/>", "")])
+                program = (
+                    "import sys,time;sys.stdout.buffer.write(" + repr(archive) + ");sys.stdout.flush();"
+                    + ("time.sleep(5)" if mode == "timeout" else "sys.exit(7)" if mode == "exit" else "sys.exit(0)")
+                )
+                children, commands = [], []
+                def popen(args, **kwargs):
+                    commands.append(args)
+                    process = actual_popen([sys.executable, "-I", "-B", "-S", "-c", program],
+                                           preexec_fn=fixture.child_limits, **kwargs)
+                    children.append(process)
+                    return process
+                docker = object.__new__(runner.DockerCLI)
+                docker.prefix, docker.client_fds = ["synthetic-docker"], ()
+                deadline = time.monotonic() + (0.05 if mode == "timeout" else 5)
+                state, budget = {}, {}
+                with mock.patch.object(runner.subprocess, "Popen", side_effect=popen):
+                    def copy():
+                        return docker.copy_package_metadata(
+                            self.identifier, 0, lambda stream: runner.extract_builtin_tar(
+                                stream, artifacts, deadline=deadline, watcher=watcher,
+                                metadata_index=0, budget=budget),
+                            deadline=deadline, watcher=watcher, stderr=io.BytesIO(), state=state, budget=budget)
+                    if mode == "success":
+                        copy()
+                    else:
+                        with self.assertRaises(ValueError):
+                            copy()
+                self.assertEqual(commands[0], ["synthetic-docker", "container", "cp",
+                                             self.identifier + ":" + private.metadata_paths()[0], "-"])
+                self.assertEqual(state["raw_returncode"], 0 if mode == "success" else 7 if mode == "exit" else -9)
+                self.assertIsNotNone(children[0].poll())
+                self.assertFalse((artifacts.path / "input" / private.PACKAGE_METADATA_MANIFEST).exists())
+
+    def test_socket_read_timeout_uses_shared_deadline_and_closes(self):
+        channel = mock.MagicMock()
+        channel.__enter__.return_value = channel
+        channel.recv.side_effect = runner.socket.timeout()
+        clock = [100.0]
+        def now():
+            clock[0] += 0.02
+            return clock[0]
+        docker = object.__new__(runner.DockerCLI)
+        state, budget = {}, {}
+        with mock.patch.object(runner.socket, "socket", return_value=channel), \
+                mock.patch.object(runner.time, "monotonic", side_effect=now), \
+                self.assertRaisesRegex(ValueError, "timeout"):
+            docker._package_parent_head(self.identifier, 0, private, deadline=100.15,
+                                        watcher=mock.Mock(), state=state, budget=budget)
+        channel.__exit__.assert_called_once()
+        self.assertIn("error", state)
+
+
+class SharedFailureRetentionTests(unittest.TestCase):
+    setUp = PrivateLinkTests.setUp
+
+    def put(self, name, data):
+        path = self.output / name
+        private.mkdir_private(path.parent, self.api)
+        build.put(path, data if type(data) is bytes else bytes(data))
+        path.chmod(0o600)
+        return path
+
+    def total(self):
+        return sum(path.stat().st_size for root in ("private-ubt", "selected", "link")
+                   if (self.output / root).exists()
+                   for path in (self.output / root).rglob("*") if path.is_file())
+
+    def api_limits(self):
+        self.api.MAX_JSON, self.api.MAX_LOG, self.api.MAX_FILE, self.api.MAX_ENTRIES = 64, 128, 4096, 1000
+
+    def test_root_p2_first_call_link_cleanup_counts_private_tree_and_raw_exit(self):
+        self.put("selected/compile.o", 100)
+        private_file = self.put("private-ubt/source/bin/generated.dll", 800)
+        self.put("link/final.elf", 400)
+        raw = b'{"kind":"final-link","exit":7}\n'
+        self.put("link/exit.json", raw)
+        self.api_limits()
+        self.api.MAX_JSON = 32
+        context = SimpleNamespace(output=self.output, api=self.api, parser=SimpleNamespace(_json=task.strict_json))
+        with mock.patch.object(fixture.link, "DERIVED_BYTES", 1024):
+            fixture.link.preserve_partial(context)
+        self.assertLessEqual(self.total(), 1024)
+        self.assertEqual(private_file.stat().st_size, 800)
+        self.assertEqual((self.output / "link/exit.json").read_bytes(), raw)
+        self.assertLess((self.output / "link/final.elf").stat().st_size, 400)
+
+    def test_combined_link_failure_preserves_complete_validated_stage_provenance(self):
+        source = self.put("private-ubt/source/Frozen.cs", 800)
+        selected = self.put("selected/replay.o", 100)
+        self.put("link/final.elf", 400)
+        self.put("link/link-evidence.json", b"invalid success seal")
+        raw = b'{"kind":"final-link","exit":7}\n'
+        self.put("link/exit.json", raw)
+        self.api_limits()
+        identities = (source.read_bytes(), selected.read_bytes())
+        with mock.patch.object(private, "MAX_DERIVED", 1024):
+            value = private.retain_failed_products(self.output, self.api, sealed_private=True, sealed_selected=True)
+        self.assertLessEqual(self.total(), 1024)
+        self.assertEqual((source.read_bytes(), selected.read_bytes()), identities)
+        self.assertEqual((self.output / "link/exit.json").read_bytes(), raw)
+        self.assertFalse((self.output / "link/link-evidence.json").exists())
+        self.assertTrue(value["sealed_private_preserved"])
+        self.assertGreater(value["truncated_files"], 0)
+
+    def test_failed_bootstrap_generated_bulk_is_bounded_and_original_source_preserved(self):
+        original = self.base / "original-source"
+        build.put(original, b"unchanged original")
+        self.put("private-ubt/source/generated.dll", 1600)
+        self.put("private-ubt/private-ubt.json", b"invalid success seal")
+        raw = b'{"exit":7}\n'
+        self.put("private-ubt/build-exit.json", raw)
+        self.put("private-ubt/build-incomplete.json", b'{"reason":"failed"}\n')
+        self.api_limits()
+        with mock.patch.object(private, "MAX_DERIVED", 1024):
+            private.retain_failed_products(self.output, self.api)
+        self.assertLessEqual(self.total(), 1024)
+        self.assertEqual((self.output / "private-ubt/build-exit.json").read_bytes(), raw)
+        self.assertFalse((self.output / "private-ubt/private-ubt.json").exists())
+        self.assertEqual(original.read_bytes(), b"unchanged original")
+
+    def test_selected_collection_failure_shares_private_allowance(self):
+        frozen = self.put("private-ubt/source/frozen.dll", 800)
+        self.put("selected/replay.o", 600)
+        self.put("selected/compile-evidence.json", b"invalid success seal")
+        raw = b'{"kind":"compile","exit":9}\n'
+        self.put("selected/action-00-compile-exit.json", raw)
+        self.put("selected/compile-incomplete.json", b'{"reason":"failed"}\n')
+        self.api_limits()
+        with mock.patch.object(private, "MAX_DERIVED", 1024):
+            private.retain_failed_products(self.output, self.api, sealed_private=True)
+        self.assertLessEqual(self.total(), 1024)
+        self.assertEqual(frozen.stat().st_size, 800)
+        self.assertEqual((self.output / "selected/action-00-compile-exit.json").read_bytes(), raw)
+        self.assertFalse((self.output / "selected/compile-evidence.json").exists())
+
+    def test_compound_unsealed_private_selected_link_failure_keeps_all_raw_exits(self):
+        raws = {"private-ubt/build-exit.json": b'{"exit":7}\n',
+                "selected/action-00-compile-exit.json": b'{"kind":"compile","exit":8}\n',
+                "link/exit.json": b'{"kind":"final-link","exit":9}\n'}
+        for name, data in raws.items():
+            self.put(name, data)
+        for name in ("private-ubt/source/generated.dll", "selected/replay.o", "link/final.elf"):
+            self.put(name, 800)
+        self.api_limits()
+        with mock.patch.object(private, "MAX_DERIVED", 1024):
+            value = private.retain_failed_products(self.output, self.api)
+        self.assertLessEqual(self.total(), 1024)
+        self.assertEqual(value["bytes"], self.total())
+        for name, data in raws.items():
+            self.assertEqual((self.output / name).read_bytes(), data)
+
+    def test_impossible_mandatory_capacity_is_explicit_and_bulk_zeroed(self):
+        frozen = self.put("private-ubt/source/frozen.dll", 1200)
+        bulk = self.put("link/final.elf", 400)
+        raw = b'{"kind":"final-link","exit":7}\n'
+        self.put("link/exit.json", raw)
+        self.api_limits()
+        with mock.patch.object(private, "MAX_DERIVED", 1024), \
+                self.assertRaisesRegex(ValueError, "DERIVED_FAILURE_RETENTION_IMPOSSIBLE"):
+            private.retain_failed_products(self.output, self.api, sealed_private=True)
+        self.assertEqual(bulk.stat().st_size, 0)
+        self.assertEqual(frozen.stat().st_size, 1200)
+        self.assertEqual((self.output / "link/exit.json").read_bytes(), raw)
+
+    def test_sealed_private_provenance_does_not_protect_later_unsealed_bulk(self):
+        source = self.put("private-ubt/source/Frozen.cs", 400)
+        extra = self.put("private-ubt/source/obj/new-unsealed.bin", 1800)
+        self.api_limits()
+        proof = {"source_inputs": {"files": {"Frozen.cs": private.identity(source.read_bytes())}}, "outputs": {}}
+        with mock.patch.object(private, "MAX_DERIVED", 1024):
+            private.retain_failed_products(self.output, self.api, sealed_private=True, private_proof=proof)
+        self.assertEqual(source.stat().st_size, 400)
+        self.assertLess(extra.stat().st_size, 1800)
+        self.assertLessEqual(self.total(), 1024)
+
+    def test_cleanup_detects_first_call_directory_drift_while_truncating(self):
+        self.put("link/final.elf", 1800)
+        self.api_limits()
+        truncate = os.ftruncate
+        def drift(fd, size):
+            truncate(fd, size)
+            self.put("link/unlisted-late-file", 100)
+        with mock.patch.object(private, "MAX_DERIVED", 1024), \
+                mock.patch.object(private.os, "ftruncate", side_effect=drift), \
+                self.assertRaisesRegex(ValueError, "directory changed"):
+            private.retain_failed_products(self.output, self.api)
+
+    def test_cleanup_rejects_symlink_without_mutating_external_bytes(self):
+        original = self.base / "outside-derived"
+        build.put(original, b"never truncate")
+        private.mkdir_private(self.output / "link", self.api)
+        (self.output / "link/final.elf").symlink_to(original)
+        self.api_limits()
+        with mock.patch.object(private, "MAX_DERIVED", 1), self.assertRaisesRegex(ValueError, "link/special"):
+            private.retain_failed_products(self.output, self.api)
+        self.assertEqual(original.read_bytes(), b"never truncate")
+
+
+class HostFailureRetentionTests(unittest.TestCase):
+    setUp = PrivateLinkTests.setUp
+    identifier = "b" * 64
+
+    @contextmanager
+    def case(self):
+        scenario = len(list(self.base.glob("baseline-*")))
+        preparation = self.base / ("baseline-" + str(scenario))
+        name = "carla-isolated-fixture"
+        attempt = preparation / "output" / name
+        attempt.mkdir(mode=0o700, parents=True)
+        preparation.chmod(0o700)
+        with runner.BindPins([preparation, attempt]) as pins:
+            artifacts = runner.AttemptDirectory(attempt, pins)
+            artifacts.mkdir("output")
+            artifacts.mkdir("input")
+            api = task.shared_proof_api(time.monotonic() + 5)
+            api.check_disk_budget = mock.Mock()
+            state = {"Running": False, "Pid": 0, "Restarting": False, "Paused": False,
+                     "Status": "exited", "OOMKilled": True, "ExitCode": 137}
+            inspection = {"Id": self.identifier, "Name": "/" + name, "Image": runner.IMAGE_ID,
+                          "Config": {"Image": runner.IMAGE_ID, "Labels": runner.labels(name)}, "State": state}
+            cleanup = {"stopped": True, "removed": True, "stopped_inspect": inspection,
+                       "remove_response": self.identifier}
+            def put(relative, data):
+                path = attempt / "output" / relative
+                private.mkdir_private(path.parent, api)
+                build.put(path, data if type(data) is bytes else bytes(data))
+                path.chmod(0o600)
+                return path
+            def run(**kwargs):
+                return runner.retain_host_failure(
+                    artifacts, pins, preparation, self.identifier, name, cleanup, {},
+                    api=api, deadline=kwargs.pop("deadline", time.monotonic() + 5), **kwargs)
+            value = SimpleNamespace(artifacts=artifacts, pins=pins, api=api, put=put, run=run,
+                                    cleanup=cleanup, output=attempt / "output", preparation=preparation)
+            with mock.patch.object(runner, "check_private_support", return_value=(private, {}, b"")), \
+                    mock.patch.object(private, "MAX_DERIVED", 4096):
+                yield value
+
+    def prior_private(self, case, *, malformed=False):
+        relative = "Engine/Source/Programs/UnrealBuildTool/Frozen.cs"
+        case.put("private-ubt/source/" + relative, b"frozen private source")
+        case.put("private-ubt/bin/UnrealBuildTool.dll", b"frozen output")
+        case.put("private-ubt/source/" + private.OUTPUT + "/UnrealBuildTool.dll", b"frozen output")
+        value = {"schema_version": 1, "profile": private.PROFILE, "source_commit": private.SOURCE_COMMIT,
+                 "status": "PRIVATE_UBT_BUILT", "source_inputs": {"files": {
+                     relative: private.identity(b"frozen private source")}},
+                 "outputs": {"UnrealBuildTool.dll": private.identity(b"frozen output")}}
+        if malformed:
+            value["source_inputs"]["files"] = {"../../outside": private.identity(b"x")}
+        data = json.dumps(value, sort_keys=True).encode()
+        manifest = case.put("private-ubt/private-ubt.json", data)
+        return manifest, data, value
+
+    def test_oom_missing_task_result_and_monitor_kill_keep_container_exit_separate(self):
+        for reason in ("OOM", "host-monitor-kill"):
+            with self.subTest(reason=reason), self.case() as case:
+                case.cleanup["stopped_inspect"]["State"]["OOMKilled"] = reason == "OOM"
+                before = copy.deepcopy(case.cleanup)
+                bulk = case.put("link/final.elf", 8000)
+                value = case.run()
+                self.assertEqual(value["status"], "BOUNDED_HOST_FAILURE_PRODUCTS")
+                self.assertLessEqual(bulk.stat().st_size, 4096)
+                self.assertEqual(value["missing_child_exit"], "UNKNOWN")
+                self.assertFalse((case.output / "link/exit.json").exists())
+                self.assertFalse((case.output / "task-result.json").exists())
+                self.assertEqual(case.cleanup, before)
+
+    def test_stop_remove_wrong_container_and_ancestry_uncertainty_never_mutate(self):
+        for mode in ("stop", "remove", "container", "ancestry", "remove-response"):
+            with self.subTest(mode=mode), self.case() as case:
+                manifest, data, _ = self.prior_private(case)
+                bulk = case.put("link/final.elf", 8000)
+                if mode == "stop":
+                    case.cleanup["stopped"] = False
+                elif mode == "remove":
+                    case.cleanup["removed"] = False
+                elif mode == "container":
+                    case.cleanup["stopped_inspect"]["Id"] = "c" * 64
+                elif mode == "remove-response":
+                    case.cleanup["remove_response"] = "c" * 64
+                if mode == "ancestry":
+                    with mock.patch.object(case.pins, "check", side_effect=ValueError("fixture ancestry drift")):
+                        value = case.run()
+                else:
+                    value = case.run()
+                self.assertEqual(value["status"], "INCOMPLETE")
+                self.assertEqual(manifest.read_bytes(), data)
+                self.assertEqual(bulk.stat().st_size, 8000)
+                self.assertFalse((manifest.parent / private.FAILED_PRIVATE_PROVENANCE).exists())
+
+    def test_source_drift_backup_is_exact_and_known_private_map_stays_mandatory(self):
+        with self.case() as case:
+            manifest, data, _ = self.prior_private(case)
+            bulk = case.put("private-ubt/source/obj/unsealed.bin", 8000)
+            with mock.patch.object(private, "validate_private_ubt", side_effect=ValueError("fixture source drift")):
+                value = case.run()
+            self.assertEqual(value["status"], "BOUNDED_HOST_FAILURE_PRODUCTS", value)
+            self.assertEqual(value["verification"], "INCOMPLETE")
+            backup = manifest.parent / private.FAILED_PRIVATE_PROVENANCE
+            self.assertEqual(backup.read_bytes(), data)
+            self.assertFalse(manifest.exists())
+            self.assertEqual(value["private_failure_backup"]["sha256"], private.identity(data)["sha256"])
+            self.assertEqual((case.output / "private-ubt/bin/UnrealBuildTool.dll").read_bytes(), b"frozen output")
+            self.assertEqual((case.output / "private-ubt/source/" / private.ROOT_SOURCE).exists(), False)
+            self.assertLess(bulk.stat().st_size, 8000)
+            self.assertFalse(value["retention"]["sealed_private_preserved"])
+            self.assertTrue(value["retention"]["prior_private_bytes_preserved"])
+
+    def test_verified_private_provenance_stays_at_original_name(self):
+        with self.case() as case:
+            manifest, data, proof = self.prior_private(case)
+            case.put("link/final.elf", 8000)
+            with mock.patch.object(private, "validate_private_ubt", return_value=proof):
+                value = case.run()
+            self.assertEqual(value["status"], "BOUNDED_HOST_FAILURE_PRODUCTS")
+            self.assertEqual(value["verification"], "PRIVATE_PROVENANCE_VERIFIED")
+            self.assertEqual(manifest.read_bytes(), data)
+            self.assertFalse((manifest.parent / private.FAILED_PRIVATE_PROVENANCE).exists())
+
+    def test_backup_collision_or_symlink_does_not_overwrite_or_remove_success_name(self):
+        for mode in ("collision", "symlink"):
+            with self.subTest(mode=mode), self.case() as case:
+                manifest, data, _ = self.prior_private(case)
+                outside = self.base / ("untouched-" + mode)
+                build.put(outside, b"never overwrite")
+                backup = manifest.parent / private.FAILED_PRIVATE_PROVENANCE
+                if mode == "collision":
+                    build.put(backup, b"preexisting backup")
+                else:
+                    backup.symlink_to(outside)
+                value = case.run()
+                self.assertEqual(value["status"], "INCOMPLETE")
+                self.assertEqual(manifest.read_bytes(), data)
+                self.assertEqual(outside.read_bytes(), b"never overwrite")
+
+    def test_malformed_map_preserves_whole_fixed_private_tree_and_reports_capacity(self):
+        with self.case() as case:
+            manifest, data, _ = self.prior_private(case, malformed=True)
+            bulk = case.put("private-ubt/source/unknown-prior.bin", 8000)
+            outside = self.base / "outside"
+            build.put(outside, b"untouched")
+            value = case.run()
+            self.assertEqual(value["status"], "INCOMPLETE")
+            self.assertIn("DERIVED_FAILURE_RETENTION_IMPOSSIBLE", value["error"])
+            self.assertGreater(value["actual_bytes"], 4096)
+            self.assertEqual(bulk.stat().st_size, 8000)
+            self.assertEqual((manifest.parent / private.FAILED_PRIVATE_PROVENANCE).read_bytes(), data)
+            self.assertEqual(outside.read_bytes(), b"untouched")
+
+    def test_completed_task_retention_uses_only_validated_read_only_recount(self):
+        with self.case() as case:
+            manifest, data, _ = self.prior_private(case)
+            actual = private.derived_budget(case.output, case.api, reserve_json=False)
+            completed = {"status": "BOUNDED_FAILURE_PRODUCTS", "bytes": actual, "limit_bytes": 4096}
+            with mock.patch.object(private, "validate_private_ubt") as validate, \
+                    mock.patch.object(private, "retain_failed_products") as truncate:
+                value = case.run(completed_retention=completed)
+            self.assertEqual(value["status"], "READ_ONLY_RECOUNT")
+            validate.assert_not_called()
+            truncate.assert_not_called()
+            self.assertEqual(manifest.read_bytes(), data)
+
+    def test_completed_or_post_cleanup_recount_mismatch_never_claims_bounded(self):
+        with self.case() as case:
+            case.put("link/final.elf", 100)
+            completed = {"status": "BOUNDED_FAILURE_PRODUCTS", "bytes": 1, "limit_bytes": 4096}
+            value = case.run(completed_retention=completed)
+            self.assertEqual(value["status"], "INCOMPLETE")
+            self.assertIn("read-only recount mismatch", value["error"])
+            self.assertEqual((case.output / "link/final.elf").stat().st_size, 100)
+        with self.case() as case:
+            case.put("link/final.elf", 8000)
+            with mock.patch.object(private, "derived_budget", return_value=123):
+                value = case.run()
+            self.assertEqual(value["status"], "INCOMPLETE")
+            self.assertIn("post-cleanup", value["error"])
+
+    def test_selected_proof_is_preserved_only_after_independent_validation(self):
+        for accepted in (True, False):
+            with self.subTest(accepted=accepted), self.case() as case:
+                selected = case.put("selected/compile-evidence.json", b"synthetic selected proof")
+                replay = case.put("selected/replay.o", 400)
+                case.put("artifacts-before.jsonl", b"")
+                case.put("artifacts-after.jsonl", b"")
+                case.put("link/final.elf", 8000)
+                evidence = SimpleNamespace(validate_selected_evidence=mock.Mock(
+                    side_effect=None if accepted else ValueError("synthetic proof drift")))
+                value = case.run(support=(None, evidence, {}, {}), image_builtins={"synthetic": True})
+                self.assertEqual(value["status"], "BOUNDED_HOST_FAILURE_PRODUCTS")
+                self.assertEqual(selected.exists(), accepted)
+                self.assertEqual(value["retention"]["sealed_selected_preserved"], accepted)
+                if accepted:
+                    self.assertEqual(replay.stat().st_size, 400)
+
+    def test_expired_hash_or_disk_allowance_is_explicit_without_loss(self):
+        for mode in ("hash", "disk", "time", "traversal"):
+            with self.subTest(mode=mode), self.case() as case:
+                manifest, data, _ = self.prior_private(case)
+                if mode == "hash":
+                    case.api.hash_budget["bytes"] = case.api.MAX_HASH_BYTES
+                elif mode == "disk":
+                    case.api.check_disk_budget.side_effect = ValueError("synthetic disk allowance")
+                elif mode == "traversal":
+                    case.api.cleanup_entry_remaining = 0
+                with mock.patch.object(private, "validate_private_ubt", side_effect=ValueError("source drift")):
+                    value = case.run(**({"deadline": 0} if mode == "time" else {}))
+                self.assertEqual(value["status"], "INCOMPLETE")
+                self.assertEqual(manifest.read_bytes(), data)
+                self.assertFalse((manifest.parent / private.FAILED_PRIVATE_PROVENANCE).exists())
 
 
 if __name__ == "__main__":

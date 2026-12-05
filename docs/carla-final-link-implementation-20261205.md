@@ -140,22 +140,98 @@ the pinned image is still unknown. The exact image SDK graph declaration is
 `/usr/share/dotnet/sdk/8.0.425/PortableRuntimeIdentifierGraph.json`; the host copy
 is not image authority.
 
-The next separately approved metadata-only cohort is limited to the 14 frozen
-import paths. It must use controlled stopped-container copies and independent
-complete seals, prove no overlapping mounts and unchanged image/container
-identity, and consume only readonly copies in the task. It must not attempt
-task reads of `/root`, execute imported XML, relocate assets silently or
-enable MSBuild. Its 64 KiB/file and 1 MiB incremental payload fit within the
-existing shared 160 MiB raw/16 MiB metadata/128 MiB payload/120-second budget;
-the limits do not reset per stream. Any new import needs a reviewed version.
+The approved metadata-only implementation is limited to the 14 frozen import
+paths, with exact integer indices 0 through 13 and no new CLI. Controlled
+stopped-container copies accept only one regular basename, and map it to
+`input/private-ubt-package-metadata/<lowerID>/<version>/<relative>`.
+The task consumes readonly copies and never reads image `/root`. Full retained
+before/after inspect JSON binds pinned image, full container ID, unchanged
+fresh state and no source-overlapping mounts. Independent host reconstruction
+checks copied content, complete file set, manifest and inspection identities.
+Its 64 KiB/file and 1 MiB incremental payload share the existing 160 MiB raw,
+16 MiB metadata, 128 MiB payload, 16384 entries and 120 seconds across all
+streams. Raw copy exits, stderr and partial files survive failure.
+
+Parent authority uses fixed read-only HEAD requests on the existing
+`unix:///var/run/docker.sock`, for exactly 41 canonical source ancestor paths
+before/after copying (82 requests maximum). No trailing slash or `/.` coercion
+is accepted. Raw headers cap at 16 KiB, decoded stat at 8 KiB; request, response
+and retained stat bytes count toward the same raw/metadata limits and sampled
+monitor. The parser requires HTTP 200, no body/chunk/redirect, strict duplicate
+keys/headers/base64/types, expected basename, empty LinkTarget and Go ModeDir
+without symlink/special bits. It records exact raw request/response/stat bytes.
+The narrow reviewed daemon semantic cohort is Docker/27.5.1 (linux), API
+headers 1.44 through 1.47; absent/other versions are explicitly incomplete,
+not automatically trusted. This proves bounded stable directory metadata on
+the fixed fresh immutable container, not inode/device/ctime identity, an
+atomic snapshot or protection against concurrent privileged daemon mutation.
+
+The portable manifest has exactly schema/profile/status/declaration/image ID/
+container ID/source root/inspection identities/sorted file rows plus fixed
+`parent_evidence` descriptor. It serializes no local root. The separate parent
+record contains exact before/after raw HEAD evidence and must reparse identically.
+Complete file sealing also checks directory and already-hashed file metadata
+after the walk, rejecting observed late additions/replacements/contents drift.
+
+Copied XML remains declarative only. UTF-8, byte/node bounds, DTD/entity,
+property-function, task/target, unknown property and outside-cohort import
+checks run without MSBuild evaluation. No package assets relocation or imported
+XML execution is enabled. Any new import needs a reviewed version.
 Full source/SDK/package closure and explicit original-to-treated assets/import
 relocation remain prerequisites for real bootstrap.
+
+## Shared Failure Retention
+
+The coordinator's scaled P2 reproduction exposed that link failure cleanup
+counted selected outputs but omitted the private tree. The link helper now
+counts both protected trees before allocating its remaining bulk allowance.
+The task adds one combined cleanup after all controlled descendants are reaped,
+covering private, selected and link roots together. It preserves raw exits and
+essential failure records first, then complete validated stage provenance,
+and trims only unsealed failed bulk. Actual sealed private source/bin/generated
+output records and build logs remain intact; later unsealed private temporary
+files do not gain protection merely by sharing that directory.
+
+Unvalidated stage success seals are removed. The original failure and raw return
+codes remain, and impossible mandatory capacity is an explicit incomplete
+retention result after unsealed bulk is truncated, never a bounded claim.
+The final walk checks observed file/directory drift; the host independently
+recounts a claimed bounded failed result. Selected evidence's original API is
+unchanged. Bootstrap and E3 partial cleanup cannot each spend a fresh 16 GiB.
+Private/bootstrap/selected/link evidence also shares one 600 GiB hash allowance
+and the original task deadline, while original inventory/old-profile behavior
+is retained.
+
+The host handles a hard OOM/monitor kill or missing task-finally report only
+after preserved no-follow attempt pins, exact owned stopped inspection and
+full-ID removal response are confirmed. Uncertain stop/removal/ancestry means
+INCOMPLETE with no truncation, unlink or rename. One cleanup episode shares the
+remaining original host time/hash allowance and a bounded traversal counter;
+it does not renew a budget per stage. If task cleanup already completed, the
+host performs a validated read-only recount.
+
+Where bounded revalidation succeeds, existing private/selected seals and all
+referenced stage bytes remain unchanged. Otherwise the private proof is copied
+exclusively, no-follow and byte-for-byte to fixed
+`private-ubt/failed-private-ubt-provenance.json`, measured again, and only then
+removed from its old success-name entry. Existing backup files/links refuse
+the operation. The host records verification INCOMPLETE, the original descriptor,
+backup identity and reason; it cannot upgrade prior proof into current success.
+Proof path maps must fit the fixed Programs source/bin/generated layout before
+they can select protected bytes. A malformed map preserves the entire fixed
+private tree instead of authorizing arbitrary paths or silent provenance loss.
+Mandatory capacity overflow and post-cleanup recount drift stay explicitly
+incomplete, with actual read-only totals where remaining bounds permit them.
+Missing child exits remain UNKNOWN; actual attach/container/OOM/stopped/removal
+evidence remains separate. The fallback cannot grant LINK_PASS_PARTIAL or
+promote/reseal an attempt.
 
 ## Concrete Current-Cohort Stop
 
 Read-only research used the fixed UE Git HEAD
 `5502950e1644fc3863fbd7274150d36c7ff3523c`, limited to selected UBT source,
-project files and one small existing assets JSON. No source was applied or built.
+project files and the bounded transitive metadata described above. No source
+was applied or built.
 `LinuxToolChain.cs` both emits `--unresolved-symbols=ignore-in-shared-libs`
 and executes final linking through `Link-*.link.sh`, including dump commands.
 `UEBuildTarget.cs` re-enables project/Rules/plugin post-build scripts after
@@ -167,6 +243,10 @@ cohort before UBT. It records the actual incompatible source identity in the
 diagnostic and never invents a suppression flag or treats source edits as a new
 DLL. The coordinator assigned a private-UBT proposal/build-provenance substep;
 that separate cohort needs exact source/DLL seals and review before real use.
+The current private bootstrap rejects unresolved real source/resource items
+(including the UBT HintPath/Compile declarations) before any build invocation;
+external package folders and unsealed SDK/import resolution are additional
+independent stops. Metadata availability or XML-copy success cannot bypass them.
 
 The UBT csproj targets net8.0, imports the generated/untracked
 `Shared/UnrealEngine.csproj.props`, references eight shared projects directly, and
@@ -179,8 +259,11 @@ INCOMPLETE; no private DLL has been built.
 ## Verification And Limits
 
 The existing isolated-build module passes 139 methods; the focused T7 module
-passes 14 methods and the private bootstrap/archive/union module passes 23 methods
-with zero skips. Focused T7 tests exercise
+passes 15 methods and the private bootstrap/archive/union/metadata module passes 54 methods
+with zero skips. The final scoped combination
+`python3 -m unittest tests.test_carla_isolated_build tests.test_carla_final_link tests.test_carla_private_link_ubt -q`
+passes all 208 methods in 45.670 seconds. `git diff --check` and bounded Python
+syntax checks pass. Focused T7 tests exercise
 synthetic ELF/link protocol success and host checks, mapping/freshness, missing
 and forged evidence, ignored-unresolved flags, wrong architecture/tool/output,
 tool/input drift, copied isolated imports, raw exits, timeout/log/disk failure and
@@ -197,8 +280,44 @@ Union fixtures include assets-only transitive projects, complete declared roles,
 unknown imports/RIDs, source identity drift on the first validation call,
 escaping/colliding/unlisted assets, missing inputs and all metadata research
 bounds. These are synthetic protocol tests, not package availability evidence.
+Metadata tests cover exact whitelist, real adjacent loading, strict portable
+receipts, first-call copied-tree drift, source parent symlinks/Go modes, HTTP
+status/headers/base64/JSON corruption, path/socket injection, fixed socket
+timeout/close, exact copy argv and real Python child exit/timeout retention.
+Nine focused shared-retention cases cover the scaled P2, compound private/
+selected/link exhaustion, failed bootstrap bulk, raw exits, validated provenance,
+later unsealed bulk, impossible mandatory capacity and cleanup directory drift.
+Ten host-retention methods cover OOM/missing task-finally and monitor kill,
+stopped/removal/identity/ancestry failures, exact private drift backup and map
+preservation, verified-stage preservation, backup collision/link, malformed
+map/mandatory overflow, completed retention, recount mismatches, selected
+revalidation and exhausted time/hash/disk/traversal allowances. The integrated
+runner also exercises OOM, missing task result and actual sampled monitor
+refusal using the synthetic container/link protocol.
 
 Actual T7 execution, final T8 cohort freezing, real private tool bootstrap/provenance,
-independent review, complete module combination and diagnostic hash registry
+independent review, root cross-suite integration and diagnostic hash registry
 integration remain coordinator gates. No Docker, full preparation, genuine UE
 compiler/linker/preprocessor, target, shader, device, runtime or GPU executed.
+
+## Delivery Identities
+
+Scoped implementation commits before the final metadata/retention delta are
+`f2d074f` (profile/link workflow), `e667666` (private tool/bootstrap and shared
+image archive streams) and `4adbf27` (non-executable declaration freeze).
+No main/E5, E1/E3 static source/catalog, canonical runtime proposal or diagnostic
+registry file changed here. Coordinator owns the next exact diagnostic pair
+revision and independent review before integration/execution.
+
+| Final Source | Bytes | SHA256 |
+| --- | --- | --- |
+| isolated_build_task.py | 63853 | `b5d8093331fabea8c12cb8913bd4eb9e3b1ade53e1cd15e2797222df1aa49ee1` |
+| run_isolated_baseline.py | 124523 | `787b0f131af98bf2191dc488470d0bd14b09a3b6f1a81231cbe9b3b16053e490` |
+| ue_private_link_ubt.py | 74730 | `7303e6d00c7358ae5078f5e920f2734fca54229bf37ebb1d83803ac862c0936c` |
+| ue_final_link_evidence.py | 43537 | `b0e92a0e5cc03ff58ac5a69d2dc9243a5a158fe0744a9b31a658d51697d414f5` |
+
+Remaining concrete work needs reviewed real image metadata/package availability,
+full source item/SDK/package import closure, explicitly frozen assets/import
+relocation, actual private tool build/provenance, and any additional observed
+link form support. No current result claims these complete or infers actual
+std::thread/pthread resolution from synthetic ELF/map fixtures.

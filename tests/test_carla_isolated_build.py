@@ -358,6 +358,31 @@ class FakeDocker:
         watcher.sample(force=True)
         return value
 
+    def copy_package_metadata(self, identifier, index, consume, *, deadline, watcher, stderr, state, budget):
+        module, _ = task.load_fixed_module(launcher.HERE / task.PRIVATE_HELPER, "ue_private_link_ubt")
+        self.calls.append("copy-package-metadata-" + str(index))
+        source = module.metadata_paths()[index]
+        data = builtin_tar([(Path(source).name, tarfile.REGTYPE, b"<Project/>", "")])
+        state.update(command=["container", "cp", f"{identifier}:{source}", "-"],
+                     stream_bytes=len(data), stderr_bytes=0, raw_returncode=0)
+        watcher.sample(force=True)
+        return consume(io.BytesIO(data))
+
+    def inspect_package_parents(self, identifier, *, deadline, watcher, state, budget):
+        module, _ = task.load_fixed_module(launcher.HERE / task.PRIVATE_HELPER, "ue_private_link_ubt")
+        rows = []
+        for index, path in enumerate(module.metadata_parent_paths()):
+            stat = {"name": Path(path).name, "size": 0, "mode": (1 << 31) | 0o700,
+                    "mtime": "2026-12-05T00:00:00Z", "linkTarget": ""}
+            raw = (b"HTTP/1.1 200 OK\r\nServer: Docker/27.5.1 (linux)\r\nApi-Version: 1.47\r\n"
+                   b"X-Docker-Container-Path-Stat: "
+                   + module.base64.b64encode(json.dumps(stat).encode()) + b"\r\n\r\n")
+            rows.append(module.parse_parent_head(identifier, index, module.parent_head_request(identifier, index), raw))
+        state.extend(rows)
+        budget["parent_head_requests"] = budget.get("parent_head_requests", 0) + len(rows)
+        watcher.sample(force=True)
+        return rows
+
     def start_attached(self, identifier, stdout, stderr, watcher=None, *, deadline=None):
         self.calls.append("start")
         self.host_deadline = deadline

@@ -590,17 +590,23 @@ def run_link(context, command):
 
 def preserve_partial(context):
     """Keep raw exit metadata; truncate only the fixed owned bulk replay outputs."""
-    selected = 0
-    path = context.output / "selected"
-    if path.exists():
-        with context.api.directory_fd(path) as directory:
-            with os.scandir(directory) as entries:
-                for count, entry in enumerate(entries, 1):
-                    require(count <= context.api.MAX_ENTRIES, "partial selected file count")
+    protected, count = 0, 0
+    for name in ("selected", "private-ubt"):
+        pending = [context.output / name] if (context.output / name).exists() else []
+        while pending:
+            path = pending.pop()
+            with context.api.directory_fd(path) as directory, os.scandir(directory) as entries:
+                for entry in entries:
+                    count += 1
+                    require(count <= context.api.MAX_ENTRIES, "partial protected file/directory count")
                     metadata = entry.stat(follow_symlinks=False)
-                    require(stat.S_ISREG(metadata.st_mode), "unsafe partial selected output")
-                    selected += metadata.st_size
-    remaining = max(0, DERIVED_BYTES - selected - 2 * context.api.MAX_JSON)
+                    if stat.S_ISDIR(metadata.st_mode) and name == "private-ubt":
+                        pending.append(path / entry.name)
+                        continue
+                    require(stat.S_ISREG(metadata.st_mode) and metadata.st_nlink == 1
+                            and metadata.st_uid == os.geteuid(), "unsafe partial protected output")
+                    protected += metadata.st_size
+    remaining = max(0, DERIVED_BYTES - protected - 2 * context.api.MAX_JSON)
     with context.api.directory_fd(context.output / "link") as directory:
         for name in ("exit.json", "final.rsp", "final.stdout", "final.stderr", "final.map", "final.elf"):
             try:
@@ -626,6 +632,8 @@ def preserve_partial(context):
                     os.ftruncate(fd, keep)
                 finally:
                     os.close(fd)
+    require(protected + 2 * context.api.MAX_JSON <= DERIVED_BYTES,
+            "mandatory protected provenance/failure reserve exceeds shared derived budget")
 
 
 def collect_final_link_evidence(roots, output, before, after, *, deadline, initial_free,
@@ -683,7 +691,8 @@ def collect_final_link_evidence(roots, output, before, after, *, deadline, initi
         descriptor = {"path": "link/link-evidence.json",
                       **context.hash(context.output / "link/link-evidence.json", task_api.MAX_JSON)}
         validate_final_link_evidence(output, roots, descriptor, before, after, task_api=task_api,
-                                     compile_evidence=compile_evidence, tools=tools, image_link_inputs=image_link_inputs)
+                                     compile_evidence=compile_evidence, tools=tools, image_link_inputs=image_link_inputs,
+                                     deadline=deadline)
         return descriptor
     except (OSError, ValueError, subprocess.SubprocessError) as error:
         with task_api.directory_fd(context.output / "link") as directory:
@@ -691,7 +700,10 @@ def collect_final_link_evidence(roots, output, before, after, *, deadline, initi
                 os.unlink("link-evidence.json", dir_fd=directory)
             except FileNotFoundError:
                 pass
-        preserve_partial(context)
+        try:
+            preserve_partial(context)
+        except (OSError, ValueError) as retention_error:
+            raise ValueError(f"{error}; FINAL_LINK_FAILURE_RETENTION_INCOMPLETE: {retention_error}") from error
         task_api.write_json(context.output / "link/link-incomplete.json", {
             "status": "FINAL_LINK_INCOMPLETE", "reason": str(error)[:4096]})
         raise

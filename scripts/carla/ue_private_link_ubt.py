@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from contextlib import ExitStack
+import base64
 import difflib
 import hashlib
 import json
@@ -40,6 +41,40 @@ CATALOG_IDENTITY = {"bytes": 1615, "sha256": "2968281bce4dd40c8b151596ba7adf8a0a
 ASSET_RESEARCH_BYTES = 4 * 1024**2
 ASSET_RESEARCH_FILES = 256
 ASSET_PACKAGE_FILES = 32768
+ASSET_UNION_NAME = "private-link-ubt-assets-20261205.json"
+ASSET_UNION_IDENTITY = {
+    "bytes": 824466, "sha256": "35ad8f17e6367c4c482382e0f7ddaeae1624ee811504345ad511de733ac7e082"}
+PACKAGE_METADATA_ROOT = PurePosixPath("/root/.nuget/packages")
+PACKAGE_METADATA_FILES = (
+    "grpc.tools/2.59.0/build/Grpc.Tools.props",
+    "grpc.tools/2.59.0/build/Grpc.Tools.targets",
+    "microsoft.build.locator/1.7.8/build/Microsoft.Build.Locator.props",
+    "microsoft.build.locator/1.7.8/build/Microsoft.Build.Locator.targets",
+    "microsoft.codeanalysis.analyzers/3.3.4/buildTransitive/Microsoft.CodeAnalysis.Analyzers.props",
+    "microsoft.codeanalysis.analyzers/3.3.4/buildTransitive/Microsoft.CodeAnalysis.Analyzers.targets",
+    "microsoft.extensions.configuration.binder/8.0.2/buildTransitive/netstandard2.0/"
+    "Microsoft.Extensions.Configuration.Binder.targets",
+    "microsoft.extensions.logging.abstractions/8.0.0/buildTransitive/net6.0/"
+    "Microsoft.Extensions.Logging.Abstractions.targets",
+    "microsoft.extensions.logging.abstractions/8.0.2/buildTransitive/net6.0/"
+    "Microsoft.Extensions.Logging.Abstractions.targets",
+    "microsoft.extensions.options/8.0.2/buildTransitive/net6.0/Microsoft.Extensions.Options.targets",
+    "microsoft.visualstudio.setup.configuration.interop/3.11.2177/build/"
+    "Microsoft.VisualStudio.Setup.Configuration.Interop.targets",
+    "microsoft.visualstudio.threading.analyzers/17.11.20/build/"
+    "Microsoft.VisualStudio.Threading.Analyzers.targets",
+    "sqlitepclraw.lib.e_sqlite3/2.1.6/buildTransitive/net8.0/SQLitePCLRaw.lib.e_sqlite3.targets",
+    "system.text.json/8.0.5/buildTransitive/net6.0/System.Text.Json.targets",
+)
+PACKAGE_METADATA_COPY = "private-ubt-package-metadata"
+PACKAGE_METADATA_MANIFEST = "private-ubt-package-metadata.json"
+PACKAGE_METADATA_MAX_FILE = 64 * 1024
+PACKAGE_METADATA_MAX_BYTES = 1024**2
+PACKAGE_PARENT_MANIFEST = "private-ubt-package-parents.json"
+PARENT_RAW_MAX = 16 * 1024
+PARENT_STAT_MAX = 8 * 1024
+IMAGE_ID = "sha256:6dd61c0cc7b860865e1b2ef14a54af1a097d7f6e5fed4a0bb9407a6cec79a064"
+FAILED_PRIVATE_PROVENANCE = "failed-private-ubt-provenance.json"
 
 
 def require(condition, reason):
@@ -66,6 +101,274 @@ def same(one, two):
 
 def identity(data):
     return {"bytes": len(data), "sha256": hashlib.sha256(data).hexdigest()}
+
+
+def metadata_paths():
+    return tuple(str(PACKAGE_METADATA_ROOT / name) for name in PACKAGE_METADATA_FILES)
+
+
+def metadata_parent_paths():
+    return tuple(sorted({str(parent) for name in metadata_paths()
+                         for parent in PurePosixPath(name).parents if str(parent) != "/"}))
+
+
+def parent_head_request(identifier, index):
+    require(type(identifier) is str and re.fullmatch(r"[0-9a-f]{64}", identifier),
+            "parent HEAD controlled full container ID")
+    require(type(index) is int and 0 <= index < len(metadata_parent_paths()), "parent HEAD fixed index")
+    path = metadata_parent_paths()[index]
+    # Every whitelist character is already an HTTP-safe ASCII path character.
+    require(re.fullmatch(r"/[A-Za-z0-9_./-]+", path) and not path.endswith(("/", "/.")),
+            "parent HEAD canonical path")
+    return (f"HEAD /containers/{identifier}/archive?path={path} HTTP/1.1\r\n"
+            "Host: docker\r\nConnection: close\r\n\r\n").encode("ascii")
+
+
+def parse_parent_head(identifier, index, request, response):
+    require(request == parent_head_request(identifier, index), "parent HEAD request injection/drift")
+    require(type(response) is bytes and len(response) <= PARENT_RAW_MAX
+            and response.endswith(b"\r\n\r\n"), "parent HEAD raw header/body bound")
+    lines = response[:-4].split(b"\r\n")
+    require(lines and lines[0] == b"HTTP/1.1 200 OK" and len(lines) <= 100,
+            "parent HEAD requires direct HTTP 200")
+    headers = {}
+    for line in lines[1:]:
+        name, separator, value = line.partition(b":")
+        require(separator and re.fullmatch(rb"[A-Za-z0-9-]+", name)
+                and name.lower() not in headers
+                and all(character == 9 or 32 <= character < 127 for character in value),
+                "parent HEAD duplicate/invalid header")
+        headers[name.lower()] = value.strip()
+    require(b"transfer-encoding" not in headers and headers.get(b"content-length", b"0") == b"0"
+            and b"location" not in headers, "parent HEAD body/chunk/redirect unsupported")
+    # This is a narrow reviewed semantic cohort, not trust in arbitrary Docker
+    # server versions or an attestation against a privileged daemon adversary.
+    require(headers.get(b"server") == b"Docker/27.5.1 (linux)"
+            and headers.get(b"api-version") in (b"1.44", b"1.45", b"1.46", b"1.47"),
+            "unknown daemon parent-Lstat semantics/server API cohort")
+    encoded = headers.get(b"x-docker-container-path-stat", b"")
+    require(len(encoded) <= 4 * ((PARENT_STAT_MAX + 2) // 3), "parent HEAD encoded stat byte bound")
+    try:
+        decoded = base64.b64decode(encoded, validate=True)
+    except ValueError as error:
+        raise ValueError("PRIVATE_UBT_INCOMPLETE: parent HEAD invalid stat base64") from error
+    require(len(decoded) <= PARENT_STAT_MAX, "parent HEAD decoded stat byte bound")
+    require(base64.b64encode(decoded) == encoded, "parent HEAD noncanonical stat base64")
+    value = strict_json(decoded)
+    require(type(value) is dict and set(value) == {"name", "size", "mode", "mtime", "linkTarget"},
+            "parent HEAD stat fields")
+    path = metadata_parent_paths()[index]
+    require(value["name"] == PurePosixPath(path).name and type(value["size"]) is int
+            and 0 <= value["size"] <= 2**63 - 1 and type(value["mode"]) is int
+            and 0 <= value["mode"] < 2**32 and value["mode"] & (1 << 31) != 0
+            and value["mode"] & ~((1 << 31) | 0o777) == 0
+            and type(value["linkTarget"]) is str and value["linkTarget"] == ""
+            and type(value["mtime"]) is str and len(value["mtime"]) <= 128
+            and re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:.]+(?:Z|[+-][0-9]{2}:[0-9]{2})",
+                             value["mtime"]), "parent HEAD is not a supported ordinary directory stat")
+    return {"path": path, "request": base64.b64encode(request).decode("ascii"),
+            "response": base64.b64encode(response).decode("ascii"), "stat": value,
+            "daemon": {"server": headers[b"server"].decode("ascii"),
+                       "api_version": headers[b"api-version"].decode("ascii")}}
+
+
+def validate_parent_evidence(data, identifier):
+    value = strict_json(data)
+    require(type(value) is dict and set(value) == {
+        "schema_version", "profile", "image_id", "container_id", "source_root", "before", "after"}
+        and type(value["schema_version"]) is int and value["schema_version"] == 1
+        and value["profile"] == PROFILE and value["image_id"] == IMAGE_ID
+        and value["container_id"] == identifier and value["source_root"] == str(PACKAGE_METADATA_ROOT),
+        "parent evidence identity/schema")
+    for phase in ("before", "after"):
+        rows = value[phase]
+        require(type(rows) is list and len(rows) == len(metadata_parent_paths()), "parent HEAD complete set")
+        for index, row in enumerate(rows):
+            require(type(row) is dict and set(row) == {"path", "request", "response", "stat", "daemon"}
+                    and type(row["request"]) is str and type(row["response"]) is str,
+                    "parent HEAD retained record schema")
+            require(len(row["request"]) <= 4096 and len(row["response"]) <= 4 * ((PARENT_RAW_MAX + 2) // 3),
+                    "parent retained base64 bound")
+            request = base64.b64decode(row["request"], validate=True)
+            response = base64.b64decode(row["response"], validate=True)
+            require(same(row, parse_parent_head(identifier, index, request, response)),
+                    "parent retained raw bytes disagree with parsed record")
+            if phase == "after":
+                require(same(row["stat"], value["before"][index]["stat"])
+                        and same(row["daemon"], value["before"][index]["daemon"]),
+                        "parent directory metadata/daemon changed")
+    return value
+
+
+def metadata_cohort(data):
+    require(same(identity(data), ASSET_UNION_IDENTITY), "declared metadata cohort/report bytes changed")
+    union = strict_json(data)
+    require(union.get("build_authorized") is False
+            and union.get("status") == "DECLARED_ASSET_UNION_INCOMPLETE", "declaration is not execution authority")
+    imports = {row["value"] for row in union["diagnostics"] if row["kind"] == "UNREAD_PACKAGE_IMPORT"}
+    require(imports == set(PACKAGE_METADATA_FILES) and len(imports) == 14,
+            "fixed fourteen metadata imports changed")
+    return metadata_paths()
+
+
+def inspect_metadata_document(data, index):
+    """Inspect a copied XML declaration; never evaluate or return executable input."""
+    require(type(index) is int and 0 <= index < len(PACKAGE_METADATA_FILES), "fixed metadata index")
+    require(type(data) is bytes and len(data) <= PACKAGE_METADATA_MAX_FILE, "metadata XML byte bound")
+    try:
+        text = data.decode("utf-8-sig", "strict")
+    except UnicodeError as error:
+        raise ValueError("PRIVATE_UBT_INCOMPLETE: metadata XML requires UTF-8") from error
+    require("<!DOCTYPE" not in text.upper() and "<!ENTITY" not in text.upper(),
+            "metadata XML DTD/entity is forbidden")
+    require(not re.search(r"\$\(\s*\[|::", text), "metadata XML property function is forbidden")
+    value = ET.fromstring(text)
+    require(value.tag.rsplit("}", 1)[-1] == "Project", "metadata XML Project root")
+    source = PACKAGE_METADATA_ROOT / PACKAGE_METADATA_FILES[index]
+    imports, nodes = [], 0
+    containers = {"Project", "PropertyGroup", "ItemGroup", "ImportGroup", "Choose", "When", "Otherwise"}
+    for node in value.iter():
+        nodes += 1
+        require(nodes <= 2048, "metadata XML node bound")
+        tag = node.tag.rsplit("}", 1)[-1]
+        require(tag not in ("Exec", "UsingTask", "Target", "CallTarget", "MSBuild"),
+                "metadata XML executable task/target is forbidden")
+        if tag == "Import":
+            operand = node.attrib.get("Project", "")
+            if operand.startswith("$(NuGetPackageRoot)"):
+                operand = str(PACKAGE_METADATA_ROOT) + "/" + operand[len("$(NuGetPackageRoot)"):]
+            else:
+                require("$" not in operand and "%" not in operand and "*" not in operand
+                        and ";" not in operand, "unknown metadata import property/glob")
+                if not PurePosixPath(operand.replace("\\", "/")).is_absolute():
+                    operand = os.path.normpath(str(source.parent / operand.replace("\\", "/")))
+            require(operand in metadata_paths(), "metadata import requires a new reviewed cohort: " + operand)
+            imports.append(operand)
+        elif tag not in containers:
+            # These values are retained for research, not interpreted as
+            # MSBuild properties/items. Unknown evaluation remains incomplete.
+            require(not list(node) and not node.attrib and "$" not in (node.text or "")
+                    and "%" not in (node.text or ""), "unknown metadata property/item evaluation")
+        require(all("$(" not in operand and "%(" not in operand
+                    for key, operand in node.attrib.items()
+                    if tag != "Import" or key != "Project"), "unknown metadata XML condition/property")
+    return {"path": str(source), "identity": identity(data), "imports": sorted(set(imports)),
+            "status": "DECLARATIVE_METADATA_ONLY", "build_authorized": False}
+
+
+def metadata_file_seal(root, api, *, deadline):
+    """Bound a private complete file map and detect observed namespace drift."""
+    root = Path(root)
+    require(root.is_absolute() and ".." not in root.parts, "metadata copy root")
+    wanted = set(PACKAGE_METADATA_FILES)
+    directories = {str(parent) for name in wanted for parent in PurePosixPath(name).parents
+                   if str(parent) != "."}
+    result, directory_records, file_records, count, total = {}, [], [], 0, 0
+    flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
+
+    def tick():
+        require(time.monotonic() < deadline, "metadata complete seal deadline")
+
+    def describe(value, tree=True):
+        return tuple(getattr(value, name) for name in (
+            "st_dev", "st_ino", "st_mode", "st_uid", "st_gid")) + (
+                tuple(getattr(value, name) for name in ("st_nlink", "st_size", "st_mtime_ns", "st_ctime_ns"))
+                if tree else ())
+
+    with ExitStack() as stack:
+        def pin(fd, parent, name, tree):
+            stack.callback(os.close, fd)
+            value = os.fstat(fd)
+            require(not tree or value.st_uid == os.geteuid() and value.st_mode & 0o022 == 0,
+                    "metadata copy directory is not private")
+            directory_records.append((fd, parent, name, tree, describe(value, tree)))
+            return fd
+        parent = pin(os.open("/", flags), None, "/", False)
+        path = Path("/")
+        for name in root.parts[1:]:
+            tick()
+            path /= name
+            parent = pin(os.open(name, flags, dir_fd=parent), parent, name, path == root)
+        pending = [(root, parent)]
+        while pending:
+            current, directory = pending.pop()
+            with os.scandir(directory) as entries:
+                for entry in entries:
+                    tick()
+                    count += 1
+                    require(count <= len(wanted) + len(directories), "metadata file/directory count bound")
+                    relative = (current / entry.name).relative_to(root).as_posix()
+                    value = entry.stat(follow_symlinks=False)
+                    if stat.S_ISDIR(value.st_mode):
+                        require(relative in directories, "unlisted metadata directory")
+                        child = pin(os.open(entry.name, flags, dir_fd=directory), directory, entry.name, True)
+                        require(describe(os.fstat(child)) == describe(value), "metadata queued directory changed")
+                        pending.append((current / entry.name, child))
+                    else:
+                        require(relative in wanted and stat.S_ISREG(value.st_mode)
+                                and value.st_nlink == 1 and value.st_uid == os.geteuid()
+                                and value.st_mode & 0o022 == 0, "unlisted/unsafe metadata file")
+                        total += value.st_size
+                        require(value.st_size <= PACKAGE_METADATA_MAX_FILE
+                                and total <= PACKAGE_METADATA_MAX_BYTES, "metadata copied byte bound")
+                        result[str(PACKAGE_METADATA_ROOT / relative)] = api.file_identity(
+                            current / entry.name, PACKAGE_METADATA_MAX_FILE, deadline=deadline)
+                        file_records.append((directory, entry.name, describe(value)))
+        require(set(result) == set(metadata_paths()), "metadata copied file set incomplete")
+        for directory, name, expected in file_records:
+            tick()
+            require(describe(os.stat(name, dir_fd=directory, follow_symlinks=False)) == expected,
+                    "metadata file changed during other-file hashing")
+        for fd, directory, name, tree, expected in directory_records:
+            tick()
+            linked = os.stat(name, dir_fd=directory, follow_symlinks=False) \
+                if directory is not None else os.stat("/", follow_symlinks=False)
+            require(describe(os.fstat(fd), tree) == expected and describe(linked, tree) == expected,
+                    "metadata directory changed during complete seal")
+    return dict(sorted(result.items()))
+
+
+def validate_metadata_manifest(data, files):
+    """Validate the portable copy receipt, without asserting image /root access."""
+    value = strict_json(data)
+    fields = {"schema_version", "profile", "status", "declaration", "image_id", "container_id",
+              "source_root", "inspections", "files", "parent_evidence"}
+    require(type(value) is dict and set(value) == fields and type(value["schema_version"]) is int
+            and value["schema_version"] == 1 and value["profile"] == PROFILE
+            and value["status"] == "METADATA_COPIED_UNEVALUATED"
+            and same(value["declaration"], ASSET_UNION_IDENTITY)
+            and value["image_id"] == IMAGE_ID
+            and type(value["container_id"]) is str and re.fullmatch(r"[0-9a-f]{64}", value["container_id"])
+            and value["source_root"] == str(PACKAGE_METADATA_ROOT), "metadata portable manifest identity")
+    require(type(value["inspections"]) is dict and set(value["inspections"]) == {"before", "after"},
+            "metadata inspection seals")
+    require(type(value["parent_evidence"]) is dict
+            and set(value["parent_evidence"]) == {"path", "bytes", "sha256"}
+            and value["parent_evidence"]["path"] == PACKAGE_PARENT_MANIFEST, "parent evidence descriptor")
+    for expected in [*value["inspections"].values(),
+                     {key: value["parent_evidence"][key] for key in ("bytes", "sha256")}]:
+        require(type(expected) is dict and set(expected) == {"bytes", "sha256"}
+                and type(expected["bytes"]) is int and 0 < expected["bytes"] <= 4 * 1024**2
+                and type(expected["sha256"]) is str and re.fullmatch(r"[0-9a-f]{64}", expected["sha256"]),
+                "metadata inspection identity types/bounds")
+    require(same(value["files"], [
+        {"source_path": source, "relative_path": source[len(str(PACKAGE_METADATA_ROOT)) + 1:],
+         **files[source]} for source in sorted(files)]) and set(files) == set(metadata_paths()),
+        "metadata manifest complete sorted file seals")
+    return value
+
+
+def load_copied_metadata(input_dir, api, *, deadline):
+    data = api.read_bytes(input_dir / PACKAGE_METADATA_MANIFEST, api.MAX_JSON)
+    files = metadata_file_seal(input_dir / PACKAGE_METADATA_COPY, api, deadline=deadline)
+    value = validate_metadata_manifest(data, files)
+    parent_data = api.read_bytes(input_dir / PACKAGE_PARENT_MANIFEST, api.MAX_JSON)
+    require(same(identity(parent_data), {key: value["parent_evidence"][key] for key in ("bytes", "sha256")}),
+            "metadata parent evidence source/copy bytes changed")
+    validate_parent_evidence(parent_data, value["container_id"])
+    # The task binds the host copy receipt only. The host separately validates
+    # its retained container/source inspection bytes; the task never reads /root.
+    return {"manifest": identity(data), "portable": value}
 
 
 def splice(data, start, end, replacement):
@@ -178,7 +481,7 @@ def mkdir_private(path, api):
         require(metadata.st_uid == os.geteuid() and metadata.st_mode & 0o022 == 0, "private directory mode")
 
 
-def derived_budget(output, api, deadline=None):
+def derived_budget(output, api, deadline=None, *, reserve_json=True, enforce=True):
     total, count = 0, 0
     for name in ("selected", "link", "private-ubt"):
         root = output / name
@@ -191,6 +494,9 @@ def derived_budget(output, api, deadline=None):
                 with os.scandir(directory) as entries:
                     for entry in entries:
                         count += 1
+                        if hasattr(api, "cleanup_entry_remaining"):
+                            api.cleanup_entry_remaining -= 1
+                            require(api.cleanup_entry_remaining >= 0, "shared cleanup traversal allowance")
                         require(deadline is None or time.monotonic() < deadline, "shared total deadline")
                         require(count <= api.MAX_ENTRIES, "shared derived entry bound")
                         metadata = entry.stat(follow_symlinks=False)
@@ -200,11 +506,158 @@ def derived_budget(output, api, deadline=None):
                             require(stat.S_ISREG(metadata.st_mode) and metadata.st_nlink == 1
                                     and metadata.st_uid == os.geteuid(), "unsafe derived output")
                             limit = api.MAX_LOG if entry.name.endswith((".stdout", ".stderr", ".map")) \
+                                else api.MAX_JSON if entry.name.endswith((".json", ".rsp", ".response")) \
                                 else api.MAX_FILE
-                            require(metadata.st_size <= limit, "derived file/log bound")
+                            require(not enforce or metadata.st_size <= limit, "derived file/log bound")
                             total += metadata.st_size
-                            require(total + 2 * api.MAX_JSON <= MAX_DERIVED, "shared 16 GiB derived bound")
+                            require(not enforce or total + (2 * api.MAX_JSON if reserve_json else 0) <= MAX_DERIVED,
+                                    "shared 16 GiB derived bound")
     return total
+
+
+def failure_private_map(value):
+    """Validate only fixed layout membership; this does not verify prior success."""
+    require(type(value) is dict and value.get("profile") == PROFILE and value.get("source_commit") == SOURCE_COMMIT
+            and value.get("status") == "PRIVATE_UBT_BUILT" and type(value.get("schema_version")) is int
+            and value["schema_version"] == 1 and type(value.get("source_inputs")) is dict
+            and type(value["source_inputs"].get("files")) is dict and type(value.get("outputs")) is dict,
+            "failed private provenance map schema")
+    source_files, outputs = value["source_inputs"]["files"], value["outputs"]
+    require(0 < len(source_files) <= MAX_FILES and 0 < len(outputs) <= 512, "failed private map count")
+    for relative, expected in [*source_files.items(), *outputs.items()]:
+        require(type(relative) is str and relative == str(PurePosixPath(relative))
+                and not PurePosixPath(relative).is_absolute() and all(
+                    part not in ("", ".", "..") for part in relative.split("/"))
+                and "\\" not in relative and "\0" not in relative, "failed private map canonical path")
+        require(type(expected) is dict and set(expected) == {"bytes", "sha256"}
+                and type(expected["bytes"]) is int and 0 <= expected["bytes"] <= 8 * 1024**3
+                and type(expected["sha256"]) is str and re.fullmatch(r"[0-9a-f]{64}", expected["sha256"]),
+                "failed private map content identity")
+    require(all(PurePosixPath(name).is_relative_to(PurePosixPath(PROGRAMS))
+                or name == "Engine/Build/Build.version" for name in source_files),
+            "failed private map source outside fixed layout")
+    require(all(PurePosixPath(name).name == name and name.endswith(
+        (".dll", ".deps.json", ".runtimeconfig.json", ".pdb", ".xml")) for name in outputs),
+        "failed private map output outside fixed bin/generated layout")
+    require(sum(row["bytes"] for row in source_files.values()) <= MAX_SOURCE,
+            "failed private map source byte bound")
+    return value
+
+
+def retain_failed_products(output, api, *, sealed_private=False, sealed_selected=False, private_proof=None,
+                           deadline=None):
+    """After group cleanup, bound all three trees while keeping stage provenance."""
+    output = Path(output)
+    deadline = min(time.monotonic() + 120, deadline) if deadline is not None else time.monotonic() + 120
+    require(time.monotonic() < deadline, "no remaining failure retention time allowance")
+    if not hasattr(api, "cleanup_entry_remaining"):
+        api.cleanup_entry_remaining = api.MAX_ENTRIES
+    require(api.cleanup_entry_remaining > 0, "no remaining shared cleanup traversal allowance")
+    entries, directories, count = [], [], 0
+    protected = {"private-ubt": sealed_private, "selected": sealed_selected, "link": False}
+    seals = {"private-ubt": "private-ubt.json", "selected": "compile-evidence.json",
+             "link": "link-evidence.json"}
+    private_files = None
+    if sealed_private and private_proof is not None and "source_inputs" in private_proof and "outputs" in private_proof:
+        private_files = {"private-ubt.json", FAILED_PRIVATE_PROVENANCE, "build-exit.json", "build.stdout", "build.stderr"}
+        private_files.update("source/" + relative for relative in private_proof["source_inputs"]["files"])
+        private_files.update(prefix + name for name in private_proof["outputs"]
+                             for prefix in ("bin/", "source/" + OUTPUT + "/"))
+    def describe(metadata):
+        return tuple(getattr(metadata, name) for name in (
+            "st_dev", "st_ino", "st_mode", "st_uid", "st_nlink", "st_size", "st_mtime_ns", "st_ctime_ns"))
+    for name, preserve in protected.items():
+        root = output / name
+        if not root.exists():
+            continue
+        with api.directory_fd(root) as root_fd:
+            root_metadata = os.fstat(root_fd)
+            require(root_metadata.st_uid == os.geteuid() and root_metadata.st_mode & 0o022 == 0,
+                    "failure cleanup root is not private")
+        if not preserve:
+            with api.directory_fd(root) as directory:
+                try:
+                    os.unlink(seals[name], dir_fd=directory)
+                except FileNotFoundError:
+                    pass
+        pending = [root]
+        while pending:
+            directory_path = pending.pop()
+            with api.directory_fd(directory_path) as directory, os.scandir(directory) as children:
+                directories.append((directory_path, describe(os.fstat(directory))))
+                for child in children:
+                    count += 1
+                    api.cleanup_entry_remaining -= 1
+                    require(api.cleanup_entry_remaining >= 0, "shared cleanup traversal allowance")
+                    require(count <= api.MAX_ENTRIES and time.monotonic() < deadline,
+                            "failure cleanup entry/time bound")
+                    metadata = child.stat(follow_symlinks=False)
+                    path = directory_path / child.name
+                    require(metadata.st_uid == os.geteuid(), "failure cleanup output is not owned")
+                    if stat.S_ISDIR(metadata.st_mode):
+                        pending.append(path)
+                        continue
+                    require(stat.S_ISREG(metadata.st_mode) and metadata.st_nlink == 1,
+                            "failure cleanup link/special output")
+                    raw = child.name in ("exit.json", "build-exit.json") or bool(re.fullmatch(
+                        r"(?:action|producer)-\d{2}-(?:compile|macros|includes)-exit\.json", child.name))
+                    failure = child.name in ("build-incomplete.json", "compile-incomplete.json",
+                                             "link-incomplete.json")
+                    stage_protected = preserve and (private_files is None or name != "private-ubt"
+                                                      or path.relative_to(root).as_posix() in private_files)
+                    mandatory = stage_protected or raw or failure
+                    if raw or failure:
+                        require(metadata.st_size <= api.MAX_JSON, "mandatory failure record exceeds JSON bound")
+                    limit = api.MAX_LOG if child.name.endswith(
+                        (".stdout", ".stderr", ".map", ".macros")) else api.MAX_JSON \
+                        if child.name.endswith((".json", ".rsp", ".response")) else api.MAX_FILE
+                    entries.append((path, metadata, mandatory, limit))
+    mandatory_bytes = sum(metadata.st_size for _, metadata, mandatory, _ in entries if mandatory)
+    remaining = max(0, MAX_DERIVED - mandatory_bytes)
+    truncated, kept, final_files = 0, mandatory_bytes, []
+    # Keep failure diagnostics before larger unsealed source/object/output files.
+    for path, before, mandatory, limit in sorted(entries, key=lambda row: (
+            row[2], not row[0].name.endswith((".stdout", ".stderr")), str(row[0]))):
+        require(time.monotonic() < deadline, "failure cleanup total deadline")
+        if mandatory:
+            final_files.append((path, describe(before)))
+            continue
+        keep = min(before.st_size, remaining, limit)
+        with api.directory_fd(path.parent) as directory:
+            fd = os.open(path.name, os.O_WRONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=directory)
+            try:
+                current = os.fstat(fd)
+                require(all(getattr(current, key) == getattr(before, key) for key in (
+                    "st_dev", "st_ino", "st_size", "st_mode", "st_mtime_ns", "st_ctime_ns"))
+                    and current.st_nlink == 1, "failure bulk output changed before truncation")
+                if keep < before.st_size:
+                    os.ftruncate(fd, keep)
+                    truncated += 1
+                final_files.append((path, describe(os.fstat(fd))))
+            finally:
+                os.close(fd)
+        kept += keep
+        remaining -= keep
+    for path, expected in final_files:
+        api.cleanup_entry_remaining -= 1
+        require(api.cleanup_entry_remaining >= 0, "shared cleanup final file allowance")
+        require(time.monotonic() < deadline, "failure cleanup final file deadline")
+        with api.directory_fd(path.parent) as directory:
+            require(describe(os.stat(path.name, dir_fd=directory, follow_symlinks=False)) == expected,
+                    "retained derived file changed during cleanup")
+    for path, expected in directories:
+        api.cleanup_entry_remaining -= 1
+        require(api.cleanup_entry_remaining >= 0, "shared cleanup final directory allowance")
+        require(time.monotonic() < deadline, "failure cleanup final directory deadline")
+        with api.directory_fd(path) as directory:
+            require(describe(os.fstat(directory)) == expected, "derived directory changed during failure cleanup")
+    require(mandatory_bytes <= MAX_DERIVED,
+            "DERIVED_FAILURE_RETENTION_IMPOSSIBLE: mandatory raw exits/sealed provenance exceed shared capacity; "
+            "unsealed bulk truncated, mandatory bytes preserved")
+    require(kept <= MAX_DERIVED, "combined retained derived bytes exceeded")
+    return {"status": "BOUNDED_FAILURE_PRODUCTS", "bytes": kept, "mandatory_bytes": mandatory_bytes,
+            "limit_bytes": MAX_DERIVED, "truncated_files": truncated,
+            "sealed_private_preserved": sealed_private, "sealed_selected_preserved": sealed_selected}
 
 
 def asset_metadata_union(root, api, *, deadline):

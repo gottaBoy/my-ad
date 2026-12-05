@@ -16,6 +16,7 @@ from pathlib import Path
 import re
 import selectors
 import shutil
+import socket
 import stat
 import subprocess
 import sys
@@ -235,6 +236,8 @@ def check_compile_support(input_dir: Path, identities: dict, *, builtin_package=
     extra = {task.IMAGE_BUILTIN_COPY, task.IMAGE_BUILTIN_MANIFEST} if builtin_package else set()
     if builtin_package and profile == task.COMPILE_LINK_PROFILE:
         extra.update((task.IMAGE_LINK_COPY, task.IMAGE_LINK_MANIFEST))
+        extra.update(("private-ubt-package-metadata", "private-ubt-package-metadata.json",
+                      "private-ubt-package-parents.json"))
     if set(identities) != set(paths) \
             or not expected <= names or names - expected - extra:
         raise ValueError("fixed compile task package file set differs")
@@ -263,9 +266,9 @@ def check_private_support(input_dir: Path, expected: dict):
     return module, catalog, task.read_bytes(paths[task.PRIVATE_PATCH])
 
 
-def validate_private_tool(output, roots, descriptor, sources, *, deadline=None):
+def validate_private_tool(output, roots, descriptor, sources, *, deadline=None, task_api=None):
     module, catalog, patch = check_private_support(output.parent / "input", sources)
-    return module.validate_private_ubt(output, roots, descriptor, task_api=task.evidence_api(),
+    return module.validate_private_ubt(output, roots, descriptor, task_api=task_api or task.evidence_api(),
                                        catalog=catalog, patch=patch, deadline=deadline)
 
 
@@ -438,16 +441,27 @@ def parse_builtin_pax(data: bytes) -> dict:
 
 
 def extract_builtin_tar(stream, artifacts: AttemptDirectory, *, deadline, watcher, state=None,
-                        image_archive=None, budget=None) -> dict:
+                        image_archive=None, budget=None, metadata_index=None) -> dict:
     """Read plain tar headers; never let an archive choose filesystem operations."""
-    if image_archive is not None:
+    package = source = destination_relative = None
+    if metadata_index is not None:
+        package, _ = task.load_fixed_module(HERE / task.PRIVATE_HELPER, "ue_private_link_ubt")
+        if type(metadata_index) is not int or not 0 <= metadata_index < len(package.metadata_paths()) \
+                or image_archive is not None:
+            raise ValueError("unknown fixed package metadata index/mode")
+        source = package.metadata_paths()[metadata_index]
+        destination_relative = package.PACKAGE_METADATA_FILES[metadata_index]
+        copy_root = artifacts.path / "input" / package.PACKAGE_METADATA_COPY
+        artifacts.pins.private_fd(copy_root)
+    elif image_archive is not None:
         if image_archive not in task.IMAGE_LINK_INPUTS:
             raise ValueError("unknown fixed image archive")
         copy_root = artifacts.path / "input" / task.IMAGE_LINK_COPY
         artifacts.pins.private_fd(copy_root)
     else:
         copy_root = artifacts.pins.mkdir(artifacts.path / "input", task.IMAGE_BUILTIN_COPY)
-    root_name = Path(image_archive).name if image_archive is not None else "include"
+    single_file = source or image_archive
+    root_name = Path(single_file).name if single_file is not None else "include"
     seen, directories, files, total, stream_bytes = set(), set(), {}, 0, 0
     metadata_bytes, headers, pax = 0, 0, None
     state = state if state is not None else {}
@@ -533,18 +547,18 @@ def extract_builtin_tar(stream, artifacts: AttemptDirectory, *, deadline, watche
         if member.isdir() and name.endswith("/"):
             name = name[:-1]
         name = task.relative_path(name)
-        valid_path = name == root_name if image_archive is not None \
+        valid_path = name == root_name if single_file is not None \
             else name == "include" or name.startswith("include/")
         if "\\" in name or "\n" in name or "\r" in name or not valid_path \
                 or name in seen or budget.get("logical_entries", 0) >= task.BUILTIN_MAX_ENTRIES:
             raise ValueError("image builtin tar path/duplicate/count differs")
-        if not seen and image_archive is None and (name != "include" or not member.isdir()):
+        if not seen and single_file is None and (name != "include" or not member.isdir()):
             raise ValueError("image builtin tar must start with its single include directory")
         seen.add(name)
         budget["logical_entries"] = budget.get("logical_entries", 0) + 1
         state["logical_entries"] = len(seen)
         if member.isdir():
-            if image_archive is not None:
+            if single_file is not None:
                 raise ValueError("image archive tar must contain only its regular basename member")
             if member.size != 0:
                 raise ValueError("image builtin tar directory has content")
@@ -556,16 +570,24 @@ def extract_builtin_tar(stream, artifacts: AttemptDirectory, *, deadline, watche
                     os.mkdir(path.name, mode=0o700, dir_fd=parent)
             directories.add(name)
             continue
-        if image_archive is None and (name == "include" or Path(name).parent.as_posix() not in directories) \
+        file_limit = package.PACKAGE_METADATA_MAX_FILE if package else task.MAX_FILE \
+            if image_archive is not None else task.BUILTIN_MAX_FILE
+        if single_file is None and (name == "include" or Path(name).parent.as_posix() not in directories) \
                 or type(member.size) is not int \
-                or not 0 <= member.size <= (task.MAX_FILE if image_archive is not None else task.BUILTIN_MAX_FILE):
+                or not 0 <= member.size <= file_limit:
             raise ValueError("image builtin tar file size/parent differs")
         total += member.size
         budget["payload_bytes"] = budget.get("payload_bytes", 0) + member.size
         state["payload_bytes"] = total
         if budget["payload_bytes"] > task.BUILTIN_MAX_BYTES:
             raise ValueError("image builtin tar total file bytes exceeded")
-        relative = name if image_archive is not None else name[len("include/"):]
+        if package:
+            budget["package_metadata_payload"] = budget.get("package_metadata_payload", 0) + member.size
+            budget["package_metadata_members"] = budget.get("package_metadata_members", 0) + 1
+            if budget["package_metadata_payload"] > package.PACKAGE_METADATA_MAX_BYTES \
+                    or budget["package_metadata_members"] > len(package.metadata_paths()):
+                raise ValueError("package metadata incremental byte/member bound exceeded")
+        relative = destination_relative if package else name if image_archive is not None else name[len("include/"):]
         destination = copy_root / relative
         digest, remaining = hashlib.sha256(), member.size
         with task.directory_fd(destination.parent) as parent:
@@ -587,13 +609,13 @@ def extract_builtin_tar(stream, artifacts: AttemptDirectory, *, deadline, watche
         padding = (-member.size) % 512
         if padding and any(metadata(padding)):
             raise ValueError("nonzero image builtin tar file padding")
-        files[image_archive if image_archive is not None else str(task.IMAGE_BUILTIN_ROOT / relative)] = {
+        files[single_file if single_file is not None else str(task.IMAGE_BUILTIN_ROOT / relative)] = {
             "bytes": member.size, "sha256": digest.hexdigest(),
         }
     if not files:
         raise ValueError("image builtin tar has no headers")
-    if image_archive is not None:
-        if set(files) != {image_archive}:
+    if single_file is not None:
+        if set(files) != {single_file}:
             raise ValueError("image archive tar file set differs")
         return files
     data = b"".join((json.dumps({"path": path, **identity}, sort_keys=True) + "\n").encode()
@@ -622,6 +644,79 @@ def check_image_link_seals(input_dir: Path, expected: dict, *, deadline=None) ->
             task.portable_image_links(expected), sort_keys=True):
         raise ValueError("independent image archive seals changed")
     return observed
+
+
+def check_package_metadata(attempt, expected, identifier, name, preparation, *, deadline=None):
+    module, _ = task.load_fixed_module(HERE / task.PRIVATE_HELPER, "ue_private_link_ubt")
+    observed = module.load_copied_metadata(
+        attempt / "input", task.evidence_api(), deadline=deadline or time.monotonic() + 120)
+    if not module.same(observed, expected) or observed["portable"]["container_id"] != identifier:
+        raise ValueError("independent package metadata copy/manifest seals changed")
+    for phase in ("before", "after"):
+        path = attempt / ("package-metadata-" + phase + ".json")
+        data = task.read_bytes(path)
+        if not module.same(module.identity(data), observed["portable"]["inspections"][phase]):
+            raise ValueError("package metadata full container inspection bytes changed")
+        inspection = task.strict_json(data)
+        validate_container(inspection, identifier, name, preparation, attempt, task.COMPILE_LINK_PROFILE)
+        for mount in inspection["Mounts"]:
+            destination = Path(mount["Destination"])
+            if any(Path(source).is_relative_to(destination) or destination.is_relative_to(Path(source))
+                   for source in module.metadata_parent_paths()):
+                raise ValueError("package metadata source has an overlapping mount")
+    return observed
+
+
+def collect_package_metadata(artifacts, docker, identifier, name, preparation, *,
+                             deadline, watcher, budget, state):
+    module, _ = task.load_fixed_module(HERE / task.PRIVATE_HELPER, "ue_private_link_ubt")
+    module.metadata_cohort(task.read_bytes(HERE.parent.parent / "config/carla" / module.ASSET_UNION_NAME))
+    root = artifacts.pins.mkdir(artifacts.path / "input", module.PACKAGE_METADATA_COPY)
+    directories = {parent for relative in module.PACKAGE_METADATA_FILES
+                   for parent in Path(relative).parents if str(parent) != "."}
+    for relative in sorted(directories, key=lambda path: (len(path.parts), str(path))):
+        artifacts.pins.mkdir(root / relative.parent, relative.name)
+    inspections, parent_sets, files = {}, {}, {}
+    state.update(copies=[], parents={})
+    for phase in ("before", "after"):
+        if phase == "after":
+            for index, source in enumerate(module.metadata_paths()):
+                copy_state = {}
+                state["copies"].append(copy_state)
+                with artifacts.open_new(f"package-metadata-{index}.stderr") as stderr:
+                    files.update(docker.copy_package_metadata(
+                        identifier, index, lambda stream, index=index, copy_state=copy_state: extract_builtin_tar(
+                            stream, artifacts, deadline=deadline, watcher=watcher,
+                            state=copy_state, budget=budget, metadata_index=index),
+                        deadline=deadline, watcher=watcher, stderr=stderr, state=copy_state, budget=budget))
+        inspection = docker.inspect(identifier)
+        validate_container(inspection, identifier, name, preparation, artifacts.path, task.COMPILE_LINK_PROFILE)
+        artifacts.write_json("package-metadata-" + phase + ".json", inspection)
+        inspections[phase] = task.file_identity(artifacts.path / ("package-metadata-" + phase + ".json"))
+        parent_state = []
+        state["parents"][phase] = parent_state
+        try:
+            parent_sets[phase] = docker.inspect_package_parents(
+                identifier, deadline=deadline, watcher=watcher, state=parent_state, budget=budget)
+        finally:
+            artifacts.write_json("package-parent-" + phase + ".json", parent_state)
+    parent_value = {"schema_version": 1, "profile": task.COMPILE_LINK_PROFILE, "image_id": IMAGE_ID,
+                    "container_id": identifier, "source_root": str(module.PACKAGE_METADATA_ROOT), **parent_sets}
+    parent_data = (json.dumps(parent_value, indent=2, sort_keys=True) + "\n").encode()
+    module.validate_parent_evidence(parent_data, identifier)
+    artifacts.write_new("input/" + module.PACKAGE_PARENT_MANIFEST, parent_data)
+    value = {
+        "schema_version": 1, "profile": task.COMPILE_LINK_PROFILE, "status": "METADATA_COPIED_UNEVALUATED",
+        "declaration": module.ASSET_UNION_IDENTITY, "image_id": IMAGE_ID, "container_id": identifier,
+        "source_root": str(module.PACKAGE_METADATA_ROOT), "inspections": inspections,
+        "parent_evidence": {"path": module.PACKAGE_PARENT_MANIFEST, **module.identity(parent_data)},
+        "files": [{"source_path": source, "relative_path": module.PACKAGE_METADATA_FILES[index], **files[source]}
+                  for index, source in enumerate(module.metadata_paths())],
+    }
+    module.validate_metadata_manifest(json.dumps(value).encode(), files)
+    artifacts.write_json("input/" + module.PACKAGE_METADATA_MANIFEST, value)
+    observed = module.load_copied_metadata(artifacts.path / "input", task.evidence_api(), deadline=deadline)
+    return check_package_metadata(artifacts.path, observed, identifier, name, preparation, deadline=deadline)
 
 
 def available_bytes(fd: int) -> int:
@@ -1131,10 +1226,86 @@ class DockerCLI:
         return self._copy_image_file(identifier, Path(task.IMAGE_LINK_INPUTS[index]), consume,
                                      deadline=deadline, watcher=watcher, stderr=stderr, state=state, budget=budget)
 
+    def copy_package_metadata(self, identifier, index, consume, *, deadline, watcher, stderr, state, budget):
+        module, _ = task.load_fixed_module(HERE / task.PRIVATE_HELPER, "ue_private_link_ubt")
+        if type(index) is not int or not 0 <= index < len(module.metadata_paths()):
+            raise ValueError("unknown fixed package metadata index")
+        return self._copy_image_file(identifier, Path(module.metadata_paths()[index]), consume,
+                                     deadline=deadline, watcher=watcher, stderr=stderr, state=state, budget=budget)
+
+    def inspect_package_parents(self, identifier, *, deadline, watcher, state, budget):
+        module, _ = task.load_fixed_module(HERE / task.PRIVATE_HELPER, "ue_private_link_ubt")
+        rows = []
+        for index, _ in enumerate(module.metadata_parent_paths()):
+            record = {}
+            state.append(record)
+            rows.append(self._package_parent_head(
+                identifier, index, module, deadline=deadline, watcher=watcher, state=record, budget=budget))
+        return rows
+
+    def _package_parent_head(self, identifier, index, module, *, deadline, watcher, state, budget):
+        if DOCKER_ENDPOINT != "unix:///var/run/docker.sock":
+            raise ValueError("package parent inspection requires the fixed local Docker socket")
+        request = module.parent_head_request(identifier, index)
+        state.update(path=module.metadata_parent_paths()[index],
+                     request=module.base64.b64encode(request).decode("ascii"), response="")
+        budget["parent_head_requests"] = budget.get("parent_head_requests", 0) + 1
+        if budget["parent_head_requests"] > 2 * len(module.metadata_parent_paths()):
+            raise ValueError("package parent HEAD request count bound")
+        for key in ("physical_headers", "logical_entries"):
+            budget[key] = budget.get(key, 0) + 1
+            if budget[key] > task.BUILTIN_MAX_ENTRIES:
+                raise ValueError("package parent HEAD shared entry bound")
+        def charge(size):
+            for key, limit in (("stream_bytes", BUILTIN_MAX_STREAM), ("transport_bytes", BUILTIN_MAX_STREAM),
+                               ("metadata_bytes", BUILTIN_MAX_METADATA)):
+                budget[key] = budget.get(key, 0) + size
+                if budget[key] > limit:
+                    raise ValueError("package parent HEAD shared raw/metadata byte bound")
+        received = bytearray()
+        try:
+            charge(len(request))
+            with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as connection:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    raise ValueError("package parent HEAD timeout")
+                connection.settimeout(min(0.25, remaining))
+                watcher.sample()
+                connection.connect("/var/run/docker.sock")
+                connection.sendall(request)
+                while not received.endswith(b"\r\n\r\n"):
+                    if time.monotonic() >= deadline:
+                        raise ValueError("package parent HEAD timeout")
+                    watcher.sample()
+                    connection.settimeout(min(0.25, max(0.001, deadline - time.monotonic())))
+                    try:
+                        block = connection.recv(min(2048, module.PARENT_RAW_MAX - len(received) + 1))
+                    except socket.timeout:
+                        continue
+                    if not block:
+                        raise ValueError("package parent HEAD truncated headers")
+                    received.extend(block)
+                    charge(len(block))
+                    if len(received) > module.PARENT_RAW_MAX or b"\r\n\r\n" in received[:-4]:
+                        raise ValueError("package parent HEAD header/body byte bound")
+            record = module.parse_parent_head(identifier, index, request, bytes(received))
+            charge(len(json.dumps(record["stat"], indent=2, sort_keys=True).encode()))
+            state.update(record)
+            return record
+        except (OSError, ValueError) as error:
+            state["error"] = str(error)[:4096]
+            raise
+        finally:
+            state["response"] = module.base64.b64encode(received).decode("ascii")
+
     def _copy_image_file(self, identifier, source, consume, *, deadline, watcher, stderr, state, budget):
         if not re.fullmatch(r"[0-9a-f]{64}", identifier):
             raise ValueError("image builtin copy requires the full controlled container ID")
-        if source not in (task.IMAGE_BUILTIN_ROOT, *(Path(path) for path in task.IMAGE_LINK_INPUTS)):
+        allowed = (task.IMAGE_BUILTIN_ROOT, *(Path(path) for path in task.IMAGE_LINK_INPUTS))
+        if source not in allowed:
+            module, _ = task.load_fixed_module(HERE / task.PRIVATE_HELPER, "ue_private_link_ubt")
+            allowed += tuple(Path(path) for path in module.metadata_paths())
+        if source not in allowed:
             raise ValueError("image copy path outside the exact allowlist")
         args = ["container", "cp", f"{identifier}:{source}", "-"]
         state.update(command=args, stream_bytes=0, stderr_bytes=0, raw_returncode=None)
@@ -1183,7 +1354,7 @@ class DockerCLI:
         return self.call(["container", "rm", identifier]).stdout.decode("ascii").strip()
 
 
-def cleanup_container(docker, identifier: str, name: str) -> dict:
+def cleanup_container(docker, identifier: str, name: str, *, record_removal=False) -> dict:
     result = {"attempted": True, "stopped": False, "removed": False}
     try:
         value = docker.inspect(identifier)
@@ -1207,7 +1378,10 @@ def cleanup_container(docker, identifier: str, name: str) -> dict:
             raise ValueError("container is not proven stopped")
         result["stopped"] = True
         result["stopped_inspect"] = value
-        if docker.remove(identifier) != identifier:
+        removed = docker.remove(identifier)
+        if record_removal:
+            result["remove_response"] = removed
+        if removed != identifier:
             raise ValueError("Docker rm did not confirm the full owned ID")
         result["removed"] = True
     except (OSError, ValueError, subprocess.SubprocessError) as error:
@@ -1215,9 +1389,127 @@ def cleanup_container(docker, identifier: str, name: str) -> dict:
     return result
 
 
-def read_inventory(path: Path, roots: dict[str, Path] | None = None) -> dict:
+def retain_host_failure(artifacts, pins, preparation, identifier, name, cleanup, private_sources, *,
+                        api, deadline, support=None, image_builtins=None, completed_retention=None,
+                        initial_free=None):
+    """One bounded fallback after exact owned container removal; no tool execution."""
+    record = {"status": "INCOMPLETE", "verification": "INCOMPLETE", "actual_bytes": None,
+              "missing_child_exit": "UNKNOWN"}
+    module = None
+    try:
+        pins.check()
+        attempt, output = artifacts.path, artifacts.path / "output"
+        if type(cleanup) is not dict or attempt.parent != preparation / "output" or attempt.name != name \
+                or not re.fullmatch(r"[0-9a-f]{64}", identifier) \
+                or cleanup.get("stopped") is not True or cleanup.get("removed") is not True \
+                or cleanup.get("remove_response") != identifier:
+            raise ValueError("derived retention requires the exact pinned stopped/removed attempt")
+        pins.private_fd(attempt)
+        pins.private_fd(output)
+        stopped = cleanup.get("stopped_inspect")
+        if type(stopped) is not dict or type(stopped.get("State")) is not dict:
+            raise ValueError("derived retention has no full stopped container inspection")
+        require_owned_container(stopped, identifier, name)
+        stopped_state = stopped["State"]
+        if stopped_state.get("Running") is not False or type(stopped_state.get("Pid")) is not int \
+                or stopped_state["Pid"] != 0 or stopped_state.get("Restarting") is not False \
+                or stopped_state.get("Paused") is not False:
+            raise ValueError("derived retention has no stopped container proof")
+        if time.monotonic() >= deadline or api.hash_budget["bytes"] >= api.MAX_HASH_BYTES:
+            raise ValueError("no remaining shared host retention time/hash allowance")
+        if not hasattr(api, "cleanup_entry_remaining"):
+            api.cleanup_entry_remaining = api.MAX_ENTRIES
+        if api.cleanup_entry_remaining <= 0:
+            raise ValueError("no remaining shared host cleanup traversal allowance")
+        module, catalog, patch = check_private_support(attempt / "input", private_sources)
+        if type(completed_retention) is dict and completed_retention.get("status") == "BOUNDED_FAILURE_PRODUCTS":
+            actual = module.derived_budget(output, api, deadline, reserve_json=False)
+            if not module.same(actual, completed_retention.get("bytes")) \
+                    or not module.same(completed_retention.get("limit_bytes"), module.MAX_DERIVED):
+                raise ValueError("completed retention read-only recount mismatch")
+            pins.check()
+            record.update(status="READ_ONLY_RECOUNT", actual_bytes=actual, verification="RESOURCE_BOUND_VERIFIED")
+            return record
+        private_proof, preserve_private, preserve_selected = None, False, False
+        manifest = output / "private-ubt/private-ubt.json"
+        backup = output / "private-ubt" / module.FAILED_PRIVATE_PROVENANCE
+        if os.path.lexists(backup):
+            raise ValueError("existing private provenance backup forbids another cleanup episode")
+        if os.path.lexists(manifest):
+            data = api.read_bytes(manifest, api.MAX_JSON)
+            identity = api.file_identity(manifest, api.MAX_JSON, deadline=deadline)
+            if not module.same(module.identity(data), identity):
+                raise ValueError("private provenance changed while measuring backup")
+            descriptor = {"path": "private-ubt/private-ubt.json", **identity}
+            record["private_original_descriptor"] = descriptor
+            preserve_private = True
+            try:
+                raw = module.strict_json(data)
+                private_proof = module.failure_private_map(raw)
+                verified = module.validate_private_ubt(
+                    output, {key: Path(value) for key, value in value_roots(preparation).items()},
+                    descriptor, task_api=api, catalog=catalog, patch=patch, deadline=deadline)
+                private_proof = verified
+                record["verification"] = "PRIVATE_PROVENANCE_VERIFIED"
+            except (OSError, ValueError, KeyError, TypeError, RecursionError) as error:
+                record["private_verification_error"] = str(error)[:4096]
+                # Even malformed maps preserve the entire fixed private tree;
+                # they cannot select arbitrary paths or silently lose prior bytes.
+                pins.check()
+                if api.cleanup_entry_remaining <= 0:
+                    raise ValueError("no remaining shared backup traversal allowance")
+                api.check_disk_budget(output, initial_free if initial_free is not None
+                                      else shutil.disk_usage(output).free, len(data))
+                api.write_new(backup, data)
+                if not module.same(api.file_identity(backup, api.MAX_JSON, deadline=deadline), identity) \
+                        or not module.same(api.file_identity(manifest, api.MAX_JSON, deadline=deadline), identity):
+                    raise ValueError("private provenance backup/source identity changed")
+                pins.check()
+                with task.directory_fd(manifest.parent) as directory:
+                    os.unlink(manifest.name, dir_fd=directory)
+                record["private_failure_backup"] = {
+                    "path": "private-ubt/" + module.FAILED_PRIVATE_PROVENANCE, **identity}
+        selected = output / "selected/compile-evidence.json"
+        if os.path.lexists(selected) and support is not None and image_builtins is not None:
+            try:
+                _, evidence, selected_catalog, _ = support
+                roots = {key: Path(value) for key, value in value_roots(preparation).items()}
+                descriptor = {"path": "selected/compile-evidence.json",
+                              **api.file_identity(selected, api.MAX_JSON, deadline=deadline)}
+                before = read_inventory(output / "artifacts-before.jsonl", deadline=deadline)
+                after = read_inventory(output / "artifacts-after.jsonl", roots, deadline=deadline)
+                evidence.validate_selected_evidence(
+                    output, roots, descriptor, before, after, task_api=api,
+                    catalog=selected_catalog, image_builtins=image_builtins)
+                preserve_selected = True
+            except (OSError, ValueError, KeyError, TypeError, RecursionError) as error:
+                record["selected_verification_error"] = str(error)[:4096]
+        pins.check()
+        retained = module.retain_failed_products(
+            output, api, sealed_private=preserve_private, sealed_selected=preserve_selected,
+            private_proof=private_proof, deadline=deadline)
+        actual = module.derived_budget(output, api, deadline, reserve_json=False)
+        if not module.same(actual, retained["bytes"]):
+            raise ValueError("post-cleanup retained file recount mismatch")
+        pins.check()
+        retained["prior_private_bytes_preserved"] = preserve_private
+        retained["sealed_private_preserved"] = record["verification"] == "PRIVATE_PROVENANCE_VERIFIED"
+        record.update(status="BOUNDED_HOST_FAILURE_PRODUCTS", actual_bytes=actual, retention=retained)
+    except (OSError, ValueError, KeyError, TypeError, RecursionError) as error:
+        record["error"] = str(error)[:4096]
+        if module is not None and time.monotonic() < deadline:
+            try:
+                pins.check()
+                record["actual_bytes"] = module.derived_budget(
+                    artifacts.path / "output", api, deadline, reserve_json=False, enforce=False)
+            except (OSError, ValueError) as scan_error:
+                record["actual_bytes_error"] = str(scan_error)[:4096]
+    return record
+
+
+def read_inventory(path: Path, roots: dict[str, Path] | None = None, *, deadline=None) -> dict:
     records, total = {}, 0
-    deadline = time.monotonic() + task.SCAN_SECONDS
+    deadline = deadline if deadline is not None else time.monotonic() + task.SCAN_SECONDS
     with task.regular_file(path, task.MAX_INVENTORY) as (stream, _):
         while line := stream.readline(65536):
             if len(line) >= 65536 or len(records) >= task.MAX_ENTRIES:
@@ -1273,7 +1565,7 @@ def prepared_inventory(path: Path, profile: str = task.CONTROL) -> dict:
 
 def validate_task_result(output: Path, path: Path, observed_exit: int,
                          profile: str = task.CONTROL, *, image_builtins=None, deadline=None,
-                         image_link_inputs=None) -> dict:
+                         image_link_inputs=None, package_metadata=None, proof_api=None) -> dict:
     fsize = task.process_fsize(profile)
     value = task.strict_json(task.read_bytes(output / "task-result.json"))
     expected_command = task.fixed_command(profile) if profile in task.TREATMENT_PROFILES else task.fixed_command()
@@ -1320,7 +1612,8 @@ def validate_task_result(output: Path, path: Path, observed_exit: int,
             raise ValueError("compile-only task support, scope, or no-stage evidence differs")
         if profile == task.COMPILE_LINK_PROFILE:
             final_link = check_link_support(output.parent / "input", value.get("link_helper_source"))
-            check_private_support(output.parent / "input", value.get("private_support_sources"))
+            private_helper, _, _ = check_private_support(
+                output.parent / "input", value.get("private_support_sources"))
             if image_link_inputs is None:
                 raise ValueError("no independent image archive input seals")
             image_link_inputs = check_image_link_seals(
@@ -1328,11 +1621,29 @@ def validate_task_result(output: Path, path: Path, observed_exit: int,
             if json.dumps(value.get("image_link_seals"), sort_keys=True) != json.dumps(
                     task.portable_image_links(image_link_inputs), sort_keys=True):
                 raise ValueError("task image archive seals differ from host authority")
+            if package_metadata is None:
+                raise ValueError("no independently retained package metadata input seals")
+            inspection = task.strict_json(task.read_bytes(output.parent / "package-metadata-before.json"))
+            observed_metadata = check_package_metadata(
+                output.parent, package_metadata, package_metadata["portable"]["container_id"],
+                inspection["Name"].removeprefix("/"), path, deadline=deadline)
+            if json.dumps(value.get("package_metadata_inputs"), sort_keys=True) != json.dumps(
+                    observed_metadata, sort_keys=True):
+                raise ValueError("task package metadata seals differ from host authority")
     task.validate_process_errors(value.get("ubt_exit"), value.get("errors"))
     if value.get("status") in ("MISSING_DEPENDENCY", "BUILD_TASK_FAILED"):
         if observed_exit == 0 or not value.get("errors") \
                 or value["source_to_binary"] != "UNKNOWN":
             raise ValueError("failed task has no real failure/exit evidence")
+        if profile == task.COMPILE_LINK_PROFILE:
+            retention = value.get("derived_failure_retention")
+            if type(retention) is not dict or retention.get("status") not in ("BOUNDED_FAILURE_PRODUCTS", "INCOMPLETE"):
+                raise ValueError("final-link failure has no explicit combined retention result")
+            if retention["status"] == "BOUNDED_FAILURE_PRODUCTS":
+                actual = private_helper.derived_budget(output, task.evidence_api(), deadline, reserve_json=False)
+                if not private_helper.same(actual, retention.get("bytes")) \
+                        or not private_helper.same(retention.get("limit_bytes"), private_helper.MAX_DERIVED):
+                    raise ValueError("combined retained failure byte claim differs from actual files")
         return value
     if effective is None:
         raise ValueError("fixed build task effective process fsize missing")
@@ -1390,29 +1701,32 @@ def validate_task_result(output: Path, path: Path, observed_exit: int,
     if type(ubt_exit) is not int:
         raise ValueError("missing UBT real exit")
     proof = None
+    proof_api = proof_api or (
+        task.shared_proof_api(deadline) if profile == task.COMPILE_LINK_PROFILE else task.evidence_api())
     if support is not None:
         helper, evidence, catalog, _ = support
         task.validate_compile_inputs(before, after, helper, catalog)
         if value.get("compile_evidence") is not None:
             proof = evidence.validate_selected_evidence(
                 output, roots, value["compile_evidence"], before, after,
-                task_api=task.evidence_api(), catalog=catalog, image_builtins=image_builtins)
+                task_api=proof_api, catalog=catalog, image_builtins=image_builtins)
     linked = None
     if final_link is not None:
         if any(("carla", relative) in before for relative in (task.BINARY, task.RECEIPT)):
             raise ValueError("final-link input contained cached final products")
         if value.get("link_evidence") is not None:
             private_proof = validate_private_tool(
-                output, roots, value.get("private_ubt"), value["private_support_sources"], deadline=deadline)
+                output, roots, value.get("private_ubt"), value["private_support_sources"],
+                deadline=deadline, task_api=proof_api)
             if value.get("command") != task.fixed_command(profile, private_ubt=True):
                 raise ValueError("final link did not use the verified private UBT")
-            if final_link.link_preflight(roots, task_api=task.evidence_api(),
+            if final_link.link_preflight(roots, task_api=proof_api,
                                          deadline=deadline or time.monotonic() + 1800,
                                          private_ubt=private_proof) != value.get("link_preflight"):
                 raise ValueError("final-link preflight audit changed")
             linked = final_link.validate_final_link_evidence(
                 output, roots, value["link_evidence"], before, after,
-                task_api=task.evidence_api(), compile_evidence=proof, tools=tools,
+                task_api=proof_api, compile_evidence=proof, tools=tools,
                 image_link_inputs=image_link_inputs, deadline=deadline)
     classification = task.classify(before, after, actions, ubt_exit,
                                    profile=profile, compile_evidence=proof, link_evidence=linked) if support is not None \
@@ -1495,6 +1809,8 @@ def execute(path: Path, docker_factory=DockerCLI, profile: str = task.CONTROL) -
     }
     docker = identifier = prep = receipt = seals = None
     artifacts = monitor = support = builtin_monitor = image_builtins = link_identity = image_links = None
+    package_metadata = None
+    host_proof_api = task.shared_proof_api(host_deadline) if profile == task.COMPILE_LINK_PROFILE else None
     private_sources = None
     builtin_attempted = False
 
@@ -1613,6 +1929,13 @@ def execute(path: Path, docker_factory=DockerCLI, profile: str = task.CONTROL) -
                             attempt / "input" / task.IMAGE_LINK_MANIFEST, attempt / "input" / task.IMAGE_LINK_COPY,
                             deadline=copy_deadline)
                         result["image_link_seals"] = task.portable_image_links(image_links)
+                        result["failure_stage"] = "image-package-metadata-extraction"
+                        result["package_metadata_extraction"] = {}
+                        package_metadata = collect_package_metadata(
+                            artifacts, docker, identifier, name, path, deadline=copy_deadline,
+                            watcher=builtin_monitor, budget=extraction_budget,
+                            state=result["package_metadata_extraction"])
+                        result["package_metadata_inputs"] = package_metadata
                         result["image_extraction_budget"] = extraction_budget.copy()
                 finally:
                     try:
@@ -1640,6 +1963,8 @@ def execute(path: Path, docker_factory=DockerCLI, profile: str = task.CONTROL) -
                     attempt / "input", image_builtins, deadline=host_deadline)
                 if image_links is not None:
                     image_links = check_image_link_seals(attempt / "input", image_links, deadline=host_deadline)
+                if package_metadata is not None:
+                    check_package_metadata(attempt, package_metadata, identifier, name, path, deadline=host_deadline)
             pins.check()
             # Full hashing can take time; inspect effective settings again at the start boundary.
             observed = docker.inspect(identifier)
@@ -1654,6 +1979,8 @@ def execute(path: Path, docker_factory=DockerCLI, profile: str = task.CONTROL) -
                     attempt / "input", image_builtins, deadline=host_deadline)
                 if image_links is not None:
                     image_links = check_image_link_seals(attempt / "input", image_links, deadline=host_deadline)
+                if package_metadata is not None:
+                    check_package_metadata(attempt, package_metadata, identifier, name, path, deadline=host_deadline)
                 if task.file_identity(attempt / "input/isolated_build_task.py", task.MAX_JSON) != task_hash:
                     raise ValueError("fixed task source changed at start boundary")
             pins.check()
@@ -1707,7 +2034,8 @@ def execute(path: Path, docker_factory=DockerCLI, profile: str = task.CONTROL) -
             built = validate_task_result(
                 attempt / "output", path, state["ExitCode"], profile,
                 image_builtins=image_builtins, deadline=host_deadline,
-                image_link_inputs=image_links) if image_builtins is not None \
+                image_link_inputs=image_links, package_metadata=package_metadata,
+                proof_api=host_proof_api) if image_builtins is not None \
                 else validate_task_result(attempt / "output", path, state["ExitCode"], profile)
             check_deadline()
             pins.check()
@@ -1733,10 +2061,20 @@ def execute(path: Path, docker_factory=DockerCLI, profile: str = task.CONTROL) -
                 fail("filesystem-ancestry", error)
             result["filesystem_ancestry_preserved"] = namespace_valid
             if docker is not None and identifier is not None:
-                result["cleanup"] = cleanup_container(docker, identifier, name)
+                result["cleanup"] = cleanup_container(
+                    docker, identifier, name, **({"record_removal": True} if profile == task.COMPILE_LINK_PROFILE else {}))
                 result["cleaned"] = result["cleanup"]["removed"] is True
                 if not result["cleaned"]:
                     fail("cleanup", "owned container cleanup not confirmed")
+                if profile == task.COMPILE_LINK_PROFILE and result["status"] != "LINK_PASS_PARTIAL":
+                    retained = retain_host_failure(
+                        artifacts, pins, path, identifier, name, result["cleanup"], private_sources,
+                        api=host_proof_api, deadline=host_deadline, support=support, image_builtins=image_builtins,
+                        completed_retention=(result.get("task_result") or {}).get("derived_failure_retention"),
+                        initial_free=monitor.baseline if monitor is not None else None)
+                    result["host_failure_retention"] = retained
+                    if retained["status"] == "INCOMPLETE":
+                        fail("derived-failure-retention", retained.get("error", "shared failure retention incomplete"))
             if namespace_valid and result["container_started"] \
                     and not result.get("original_sources_preserved") \
                     and prep is not None and receipt is not None:
@@ -1759,6 +2097,8 @@ def execute(path: Path, docker_factory=DockerCLI, profile: str = task.CONTROL) -
                         check_builtin_seals(attempt / "input", image_builtins)
                     if image_links is not None:
                         check_image_link_seals(attempt / "input", image_links)
+                    if package_metadata is not None:
+                        check_package_metadata(attempt, package_metadata, identifier, name, path)
                 except (OSError, ValueError) as error:
                     fail("compile-support", error)
             if builtin_monitor is not None:

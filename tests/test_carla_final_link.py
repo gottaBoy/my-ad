@@ -87,6 +87,8 @@ class FinalLinkTests(unittest.TestCase):
                       (ROOT / "scripts/carla/patches" / task.PRIVATE_PATCH).read_bytes())
             build.put(fixture.support.parent.parent / "config/carla" / task.PRIVATE_CATALOG,
                       (ROOT / "config/carla" / task.PRIVATE_CATALOG).read_bytes())
+            build.put(fixture.support.parent.parent / "config/carla/private-link-ubt-assets-20261205.json",
+                      (ROOT / "config/carla/private-link-ubt-assets-20261205.json").read_bytes())
             source = (ROOT / "scripts/carla/ue_compile_evidence.py").read_text()
             parser_functions = [
                 ast.get_source_segment(source, node) for node in ast.parse(source).body
@@ -283,11 +285,56 @@ class FinalLinkTests(unittest.TestCase):
                     result = self.execute()
                 self.assertEqual(result["status"], "BUILD_TASK_FAILED", result["errors"])
                 self.assertEqual(result["task_result"]["ubt_exit"], 0)
+                retention = result["task_result"]["derived_failure_retention"]
+                self.assertEqual(retention["status"], "BOUNDED_FAILURE_PRODUCTS")
+                self.assertTrue(retention["sealed_private_preserved"])
+                self.assertTrue(retention["sealed_selected_preserved"])
                 self.assertTrue(result["cleaned"])
                 output = Path(result["attempt_dir"]) / "output"
                 if mode in ("exit", "timeout"):
                     self.assertEqual(json.loads((output / "link/exit.json").read_bytes())["exit"],
                                      -9 if mode == "timeout" else 7)
+
+    def test_host_oom_missing_result_and_monitor_failures_use_reaped_fallback(self):
+        for mode in ("oom", "missing-result", "host-monitor"):
+            with self.subTest(mode=mode), self.case() as fixture:
+                original = fixture.task_run
+                def run_without_result(output, *args, **kwargs):
+                    value = original(output, *args, **kwargs)
+                    (output / "task-result.json").unlink()
+                    return value
+                low = [False]
+                def finished(value, docker):
+                    low[0] = True
+                def oom(value, docker):
+                    if docker.started:
+                        value["State"]["OOMKilled"] = True
+                        value["State"]["ExitCode"] = 137
+                from contextlib import ExitStack
+                with ExitStack() as stack:
+                    if mode == "missing-result":
+                        stack.enter_context(mock.patch.object(fixture, "task_run", side_effect=run_without_result))
+                    if mode == "host-monitor":
+                        stack.enter_context(mock.patch.object(runner, "available_bytes",
+                            side_effect=lambda fd: 0 if low[0] else build.FREE_SPACE.free))
+                    result = self.execute(**({"mutate": oom} if mode == "oom" else
+                                             {"result_mutation": finished} if mode == "host-monitor" else {}))
+                self.assertEqual(result["status"], "ISOLATED_BUILD_FAILED", result["errors"])
+                self.assertEqual(result["source_to_binary"], "UNKNOWN")
+                self.assertTrue(result["cleaned"], result["errors"])
+                self.assertTrue(result["cleanup"]["stopped"])
+                self.assertEqual(result["cleanup"]["remove_response"], result["container_id"])
+                retention = result["host_failure_retention"]
+                self.assertEqual(retention["status"], "BOUNDED_HOST_FAILURE_PRODUCTS", retention)
+                self.assertEqual(retention["verification"], "INCOMPLETE")
+                if mode == "oom":
+                    self.assertTrue(result["container_postbuild_state"]["OOMKilled"])
+                elif mode == "host-monitor":
+                    self.assertTrue(result["host_disk_monitor"]["errors"])
+                    self.assertIn("stop", self.docker.calls)
+                output = Path(result["attempt_dir"]) / "output"
+                self.assertFalse((output / "stage").exists())
+                self.assertTrue((output / "private-ubt/failed-private-ubt-provenance.json").exists())
 
     def test_supported_elf_architecture_symbols_and_missing_resolution(self):
         path = self.base / "synthetic.elf"
