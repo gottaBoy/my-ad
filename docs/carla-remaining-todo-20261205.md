@@ -54,8 +54,8 @@ T3/T4 的最高验收状态为 `COMPILE_ONLY_PASS_PARTIAL`：
 
 | 编号 | 后续待办 | 当前边界 |
 | --- | --- | --- |
-| T7 | 实现固定最终链接 profile、证据和回归，核对 `std::thread`、pthread、libc++/ABI 实际解析 | 代码可并行实现；真实链接等待 T3/T4 及最终输入冻结；目前 `thread_start_linkage=UNPROVEN` |
-| T8 | 分项实现真实运行前提，先修复无异常线程启动失败 | 源码实现与 CPU 验证可并行；分项勾选，不从编译通过推断运行安全 |
+| T7 | 实现固定最终链接 profile、证据和回归，核对 `std::thread`、pthread、libc++/ABI 实际解析 | 编码任务 `ctx_e9c3fc39a822` 已交付；真实链接等待 T3/T4 及最终输入冻结；目前 `thread_start_linkage=UNPROVEN` |
+| T8 | 分项实现真实运行前提，先修复无异常线程启动失败 | 编码任务 `ctx_706a57d619a2` 已交付；分项勾选，不从编译通过推断运行安全 |
 | T9 | 实现 GPU A/B/A、CARLA RPC/tick、传感器和退出验收入口 | 入口代码可准备；真实 GPU/生成目标执行仍为 `PAUSED` |
 
 - [ ] T7.1 固定 `ue-gbh-compile-link-20261205` 枚举、输入映射与无任意命令入口。
