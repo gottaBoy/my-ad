@@ -29,7 +29,7 @@ UBT/task/container 退出均为 6，未 OOM；宿主 CLI exit 1，来源/封存�
 | --- | --- | --- |
 | T7 工具/链接与独审修正 | 已合入 `881e7cf` / `145a9fb`；metadata 独审 `974bfed`，修正 `ctx_3f2efec6bbe5` | 主线构建链409项组合通过；新入口独审发现2项P2，候选未合入，实际采集/工具/链接仍待完成 |
 | T5 实际 callback 转换错误 | 实现 `1b0f429`，独审 `1c46440` | StringCast 修正及 setup 回归已合入；最终新 cohort 实际编译仍待完成 |
-| T8.4 InitGPU/bootstrap/分阶段清理 | 独审 `820fe65`；P2 修正 `ctx_e61bf70dcef8` | 候选未合入；包装问题已关闭，但早期 rollback 与真实 Pipeline 析构授权冲突，已交作者修正 |
+| T8.4 InitGPU/bootstrap/分阶段清理 | 独审 `820fe65`；修正 `7ffe3f8`，复审 `ctx_030e0b83caf0` | 候选未合入；P2修正已交付，真实析构守卫和失败保留正按精确新版本复审 |
 
 完整初始化、真实 callback/extended-scope、未知 producer/getter/graphics、
 最终工具与源码 cohort、实际链接仍开放。文件归属及验收见
@@ -868,3 +868,9 @@ Pipeline 已构造、首个 Immediate context 分配为空时，新增 rollback 
 原11项直接测试和5项兼容方法通过，不覆盖这个真实析构门槛的组合。
 已派 `ctx_e61bf70dcef8`，优先在无合法 construction cleanup 授权时 Failed/保留，
 加入真实析构守卫回归；不得弱化正常关闭保护。T8.4 候选代码继续不合入。
+
+作者现交付 `7ffe3f8`，已构造Pipeline的指针或completed bit任一存在时，
+rollback先Failed/保留全部依赖，不调用manager析构；null-Pipeline之前的清理保留。
+作者实际12项方法通过、无skip、15.726秒，覆盖真实组合析构guard和canonical predicate；
+协调者复核默认提交空白检查通过，已交 `ctx_030e0b83caf0` 精确复审。
+六份treated仅Device.cpp改变，G/W/H/owner未改；原P2待复审结论，整个T8.4仍开放。

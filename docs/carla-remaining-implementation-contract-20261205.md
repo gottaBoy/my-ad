@@ -598,6 +598,16 @@ Construction并未建立Closing/retirement-ready/RHI-cleanup/Running条件。
 新语义须重生成完整artifact/pin/六输出身份，默认包装策略继续通过并独立复审。
 原42文件/4MiB及native限额不变，没有新增引擎/SDK/运行权限或关闭整个T8.4。
 
+修正已以 `7ffe3f80cdd6072379271f05566b9962a0faa3a0` 交付，精确复审
+`ctx_030e0b83caf0` / `task_4059bcf7e60e` 已复用原审查工作区启动。
+新artifact为9132 B /
+`e8fe4b4f30afda70d387b015a28f9aaa4ddee93dff728d4ca9581616fc4ffe89`，
+checker为30513 B /
+`29bf230369a6e1d481a75340739e34ec104311a88ee4f78963d872fa602d0370`。
+六份treated仅Device.cpp为92815 B /
+`c2f6aa4882c5c662252b5cd697d38495bafddfdfb5700f24849fd3ab7b66c252`，
+其余五份不变。作者12项通过不替代独立复审；P2结论和主线集成均仍待完成。
+
 ## T9 验收入口
 
 待实际 compile/link cohort 和 T8 前提明确后，补齐只读配置检查、固定场景、
