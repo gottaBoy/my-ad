@@ -11,9 +11,10 @@ callback修复已经独立审查，无正确性阻塞，已以 `c61a918`、`0da4
 当前顺序是：T1 全新副本准备、T2 真实镜像头来源、
 T3 CPU NoLink、T4 六 TU/PCH 证据、T5 必要诊断修正、T6 记录提交。
 E5 执行 Agent `ctx_999b3dc6b05b` 最近状态为 live/working，
-真实新副本准备已通过，同一次固定 runner 已进入实际 UHT/clang；
-首个 include 顺序修正已以 `f5993ac` 合入并经协调者独立复核，
-最终编译结果尚未交付，旧 E5 不认证新修正。
+真实新副本准备已通过，同一次实际 UHT/clang 编译因 `FTCHARToANSI`
+未定义失败，UBT/task/container 退出均为 6，未 OOM；宿主保全/清理仍在收尾。
+首 include 顺序修正已以 `f5993ac` 合入并经协调者独立复核，
+旧 E5 不认证该修正或尚未冻结的资源新版本。
 用户要求全部实现，最终链接 T7 与运行前提 T8 的代码开始并行拆分，
 具体归属及验收见 [剩余实现契约](carla-remaining-implementation-contract-20261205.md)。
 T7 编码 `ctx_e9c3fc39a822`、T8 编码 `ctx_706a57d619a2` 均返回 `ready`，
@@ -30,7 +31,8 @@ T7 已交付最终作者提交 `4352836`，三模块合成协议组合 208 项�
 T8 两提交 `74fb2ff`、`58f20c3` 已独审无具体发现，审查 `2abda41` 已合入，
 实现分别以 `42f37f7`、`188421a` 合入主线，完整兼容 454 项通过、无 skip，
 未改变 E5 运行中的固定版本。
-后续资源/最后引用代码任务 `ctx_8c11b374f91c` 已交付，其他运行前提仍开放。
+资源/最后引用代码已以 `f89e6b3` 交付，独审 `ctx_ca937e20b80b` 已启动；
+完整初始化、实际 callback/extended-scope 等运行前提仍开放。
 E5 在 `2026-12-05T18:09:47+08:00` 实际准备退出 0，4895 秒，
 actual `baseline-20261205T084812Z-d4702f2c765e4af3bfa6652e1752a46e`
 为 `ISOLATED_BASELINE_PREPARED`；来源/独立 inode/完整 hash 通过，
@@ -46,7 +48,7 @@ scope 全 false。T1 已完成，T2-T4 由 Agent 继续固定 runner，结果待
 | V真实类型适配 | 独立审查及最终14项依赖复验通过，以`7bab766`、`8ae3a7c`合入 | INTEGRATED_CPU_VERIFIED |
 | H真实UE协议接合 | 两路审查通过，以`1cf41a5`、`866f4c4`合入接线提案与验证整理；完整UE未构建/应用 | INTEGRATED_PROPOSED |
 | I集成与审查 | G/W/V/H及首批T8已合入，主工作区完整兼容454项通过、无skip；学习记录与命令已补齐 | CHECKPOINT_COMPLETE |
-| E完整引擎接入 | 五组316项通过、独审问题关闭；实际UHT/clang已开始，首 include 修正已合入并通过16项聚焦组合，最终新版本编译仍待验证 | REAL_COMPILATION_IN_PROGRESS |
+| E完整引擎接入 | 实际编译因 VulkanDebug.cpp 的未知 FTCHARToANSI 类型 exit6；首 include 修正已合入，新增真正阻塞待修正，宿主保全/清理收尾 | REAL_COMPILE_FAILED_FINALIZATION_PENDING |
 | F运行验收 | GPU A/B/A和CARLA RPC/tick/传感器/退出 | PAUSED |
 
 本轮交付真实可复用C++组件与调用适配，不用新的独立模拟队列替代实际接合。

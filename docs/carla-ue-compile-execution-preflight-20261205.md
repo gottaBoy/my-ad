@@ -179,3 +179,42 @@ error: Expected PipelineStateCache.h to be first header included.
 六份 E5 执行文件 SHA256 复核不变，当前副本未修改。
 [复核报告](carla-parent-first-include-independent-review-20261205.md)
 记录精确输入与范围；本次源码修正没有重跑 UE 或替代最终同版本验收。
+
+## 同次真实编译失败，宿主收尾尚未完成
+
+E5 阶段消息 `msg_2225e9d5a605` 返回真实 clang 失败：
+
+```text
+VulkanRHI/Private/VulkanDebug.cpp:251:4:
+error: unknown type name 'FTCHARToANSI'; did you mean 'FTCHARToUTF8'?
+```
+
+协调者读取同一 attempt 的 357882 B task-result 与 12143 B postbuild JSON，
+独立确认 task `BUILD_FAILED` / `failure_stage=ubt` /
+`ubt_exit=6` / `task_exit=6`；固定 owned container 为 exited、
+ExitCode 6、Pid 0、Running/OOMKilled/Restarting/Paused 均 false、
+RestartCount 0。StartedAt 为 `2026-12-05T11:02:53.643153662Z`，
+FinishedAt 为 `2026-12-05T11:33:19.828225427Z`。
+这不是资源 OOM，也不能将前面的 include warning 当作真正 clang 阻塞。
+
+实际日志动作标签为 compile 483、link 0、other 33；
+六选定 TU 标签出现不等于六 TU/PCH 证明通过。
+本次没有 E3 success proof 或 COMPILE_ONLY_PASS，
+source-to-binary UNKNOWN、full-action binding false、
+thread-start linkage UNPROVEN、bridge NOT_IMPLEMENTED，所有 scope false。
+image builtin manifest 已保留：41110 B /
+`50fc3df80effcc2f34841f8e2b73468129d4a71d72242a14b723ddb75557846b`；
+单份 manifest 不替代 T2 的完整宿主复核。
+
+实际 task/container 已退出，但 managed wrapper 仍在完成 ORIGINAL/seal 保全、
+宿主验证和 owned-container 清理，最终报告与清理结果尚待交付。
+因此此时仍不改动 E5 的六份执行文件、不覆盖旧副本或重建同一 attempt。
+
+协调者核对固定 Core `Containers/StringConv.h`：当前支持
+`auto Conversion = StringCast<ANSICHAR>(*String)`，没有 `FTCHARToANSI` 别名。
+B 的 setup proposal 与 artifact 使用了后者；已有 B fixture 没有编译这段 setup，
+因此此前 CPU 通过没有覆盖该 API 错误。
+后续窄修正候选是保留具名转换对象和 Get/Length 寿命的 `StringCast<ANSICHAR>`，
+保持 ANSI 语义，不因编译器建议就改为 UTF8。
+须补实际选定 setup/API 回归、独审、最终新 cohort 冻结和新独立输入实际验证，
+不能在当前已失败副本热修后追认为原构建通过。

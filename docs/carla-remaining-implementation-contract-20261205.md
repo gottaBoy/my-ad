@@ -261,6 +261,28 @@ artifact 格式整理必须保持三个处理后源字节，更新实际 patch/c
 并通过基线至最终、暂存及工作区的默认空白检查，不排除路径或弱化 apply。
 作者需交付对应确定性回归和具体提交，独立复审关闭后才进行主线执行入口集成。
 
+问题 `msg_28f9a6a0d214` / 回复 `msg_5502a8febf6a` 固定了进程组证明：
+专用 group 在 leader poll/wait 前取得并验证，leader 已退出时也执行受控清理；
+一次有界 group-existence 检查只有 ESRCH 才作为不存在证据，
+仍存在或其他不确定结果均记 INCOMPLETE，不在 task 修改派生文件。
+E3 冻结接口没有 group-absence receipt，故其收集尝试后的失败保留保守交给
+既有 stopped+removed 宿主分支，不修改 E3 或逐阶段刷新预算。
+
+作者随后确认现有 tools.dotnet 只在 task-result 中报告，宿主原来只核对 shape/path，
+不能把它与 private proof 互相比较当作独立来源。
+问题 `msg_ee2a7829aeee` / 回复 `msg_cc2f27f4ea57` 批准固定来源记录的隔离实现：
+sealed task 在任何 bootstrap/UBT/proof child 之前发出并 flush 一条
+`CARLA_FIXED_IMAGE_DOTNET_V1 ` + canonical JSON + LF，整条最多 4096 B。
+JSON 只含 `image_id,path,resolved_path,bytes,sha256`；
+固定 image/path、实际 image resolution、严格正整数和 canonical hash 均须验证。
+宿主只从它自己捕获、位于容器 writable bind 之外的原始 `container.stdout`
+有界流式解析唯一完整记录，绑定该原始流 identity、offset、同 attempt 的
+prestart pinned image/full container ID、sealed task 与 attach 调用。
+不接受 task 提供的文件路径、两份自报 JSON、重编码副本或 host `/usr`。
+缺失、重复、截断、漂移或 OOM 未发出记录均为 INCOMPLETE，沿用原预算和失败备份。
+该来源记录不替代 SDK/package/source/output/exit 的其他门槛，实际代码/回归仍待交付。
+补丁 artifact 采用可直接默认 Git apply 的标准格式，未批准额外 base64 包装语言。
+
 ## T8 运行前提分项
 
 | 编号 | 必须解决的具体问题 | 验收 |
@@ -367,6 +389,31 @@ Reset 不是减引用；不能为了排空错误地 Release 未拥有引用。
 ShaderModules 的 TRefCountPtr 持有才是需要实际释放的边之一。
 作者须先确定 ShaderFactory/ref 图、支持路径的 cache release 和 progress 锚点，
 保证不持有析构会反向获取的锁。上述是实现接口决定，不是资源安全已通过。
+
+### 首批实际资源实现
+
+作者提交 `f89e6b35386dec3d04bb34625f10df0463ff70b2` 已交付九文件实现，
+没有修改 W/V/owner/AH 原有字节。新增实际 class 位于
+`VulkanRHI/Private/VulkanResources.h`，不是只含 metadata 的 public ShaderResources。
+本契约接受该窄来源选择：41105 B /
+`0656ea5a4a74717bd1f20996e540cc04aad56ab443d3ea3e193dbf88823c65d9`，
+另选定 VulkanShaders.cpp、RHIResources.h 和 proof-only
+RHIResources.cpp/RHICommandList.cpp/RefCounting.h；精确集合保存在新 checker，
+不扩大到引擎或资源目录扫描。
+
+最终 canonical G 21222 B /
+`72f84e36f8dae729e40c7d2066d12fba1f4e9d22a953323bac43b8d1029e83b4`；
+H 7051 B /
+`86a99e40c201eb67a1a147250a63fc14b4969c14b1a8a6cdd0f12a1c9b4b0023`；
+checker 36901 B /
+`e79a55027ce7bd54ebf905499ea4a570932a8b0b7d31f18f3438297ee3c43569`；
+overlay 12636 B /
+`18395bd6e48a6366fea41c9b18b1858d27090df4792206856dce2ac6593b28e3`。
+协调者独立核对大小/SHA、干净状态和五份不变依赖；实现尚未合入 main。
+独审 `ctx_ca937e20b80b` 已复用已有工作区派发，需关闭最终缓存测试与直接入口的
+差别并核对真实 base/member/ref-tail/flush/wake/capacity/失败路径。
+新增 resource 宏仍 default 0、启用无条件 #error；ABI/全目标宏、新 catalog、
+同版本实际编译/链接及其他 T8 开放项不因作者交付而通过。
 
 ## T9 验收入口
 

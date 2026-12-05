@@ -5,8 +5,9 @@
 `2026-12-05T18:09:47+08:00` 退出 0，耗时 4895 秒，
 actual run 为 `baseline-20261205T084812Z-d4702f2c765e4af3bfa6652e1752a46e`。
 准备 receipt/overlay 及文件大小已由协调者独立核对，完整 hash/source 校验由准备器完成。
-同一次固定 runner 已进入真实 UHT/clang 流程，出现首个 include 顺序诊断；
-最终 UBT/container/task 退出与编译取证结果尚未交付。
+同一次固定 runner 的真实编译已失败：UBT/task/container 退出均为 6，
+具体 clang 错误为 VulkanDebug.cpp 的未知类型 `FTCHARToANSI`。
+执行 Agent 继续 ORIGINAL/seal 保全与容器清理，宿主最终报告尚未交付。
 本清单随实际结果更新，不用任务启动回执代替通过证据。
 用户已要求全部实现；具体文件归属、固定链接接口和运行前提见
 [剩余实现契约](carla-remaining-implementation-contract-20261205.md)。
@@ -29,9 +30,9 @@ actual run 为 `baseline-20261205T084812Z-d4702f2c765e4af3bfa6652e1752a46e`。
 | --- | --- | --- | --- |
 | T1 | 从固定 ORIGINAL 准备全新副本，保留原始与处理后两份清单 | 已通过，4895 秒 / exit 0 | schema 2 / `ISOLATED_BASELINE_PREPARED`，来源、独立 inode、完整哈希及 overlay 通过；不宣称 atomic snapshot |
 | T2 | 核验固定隔离容器及真实镜像 builtin 头来源 | 容器已启动，最终来源验收待报告 | 固定镜像和容器配置匹配；有界 tar 提取、host 副本 seal、task 实际镜像树复核通过 |
-| T3 | 执行 CarlaUnreal / LinuxArm64 / Development 的 CPU `-NoLink` 构建 | 真实 UHT/clang 已开始，最终结果待回报 | 原始 UBT/container 退出码、日志、动作与资源监测记录；不能只凭日志标签判成功 |
-| T4 | 对六个实际 TU 及其 PCH producer 取得编译、宏和 include 证据 | 待 T3 成功 | 真实 rsp/工具/输入/输出身份、producer 重放、五宏一致和 canonical/Vulkan 头来源齐全，host 独立复核通过 |
-| T5 | 根据真实首个诊断做必要修正并复审 | PSC 首 include 修正以 `f5993ac` 合入，协调者复核及 16 项组合通过；待新 cohort 实际验证 | 明确错误、窄修正、对应回归及独审；变更执行字节后重新冻结，不沿用已构建副本冒充新输入 |
+| T3 | 执行 CarlaUnreal / LinuxArm64 / Development 的 CPU `-NoLink` 构建 | 本次 BUILD_FAILED：UBT/task/container 均 exit 6，未 OOM | 原始 UBT/container 退出码、日志、动作与资源监测记录；不能只凭日志标签判成功 |
+| T4 | 对六个实际 TU 及其 PCH producer 取得编译、宏和 include 证据 | 本次没有 E3 成功证明，六 TU 标签不作通过依据 | 真实 rsp/工具/输入/输出身份、producer 重放、五宏一致和 canonical/Vulkan 头来源齐全，host 独立复核通过 |
+| T5 | 根据真实诊断做必要修正并复审 | 首 include 修正已合入；新增 FTCHARToANSI 真正编译阻塞已定位，待窄修正/复审/新输入验证 | 明确错误、窄修正、对应回归及独审；变更执行字节后重新冻结，不沿用已构建副本冒充新输入 |
 | T6 | 归档结果和学习说明，提交并推送 | 随阶段推进，最终收尾待结果 | 可定位的新 baseline/attempt、命令/退出、资源与原始输入保全结论、通过范围和剩余限制 |
 
 - [x] T1 完整新副本准备通过。
@@ -58,7 +59,7 @@ T3/T4 的最高验收状态为 `COMPILE_ONLY_PASS_PARTIAL`：
 | 编号 | 后续待办 | 当前边界 |
 | --- | --- | --- |
 | T7 | 实现固定最终链接 profile、证据和回归，核对 `std::thread`、pthread、libc++/ABI 实际解析 | `4352836` 独审返回：旧容量 P2 关闭，另有 2 P2/2 P3；修正 `ctx_2dc1c56ebcb6` 已派发；真实闭包/工具/链接待完成 |
-| T8 | 分项实现真实运行前提，先修复无异常线程启动失败 | 首批两提交以 `42f37f7`、`188421a` 合入，独审 `2abda41`；主线兼容 454 项通过；资源/返回引用任务 `ctx_8c11b374f91c` 进行中 |
+| T8 | 分项实现真实运行前提，先修复无异常线程启动失败 | 首批线程修正已合入；资源实现 `f89e6b3` 已交付，独审 `ctx_ca937e20b80b` 已启动；完整初始化/回调等仍开放 |
 | T9 | 实现 GPU A/B/A、CARLA RPC/tick、传感器和退出验收入口 | 入口代码可准备；真实 GPU/生成目标执行仍为 `PAUSED` |
 
 - [ ] T7.1 固定 link 枚举及 schema 3：明确 treatment/execution 映射，准备时排除旧最终 ELF/receipt，拒绝已有 attempt。
@@ -97,6 +98,17 @@ T8 下一实际代码任务针对 compute 资源最后引用与 cache drain/Devi
 resource lease/wake 与 RHI Release 的接口方向已批准进入隔离实现，
 并明确延迟删除队列推进、先取 epoch 再等待、扩展寿命门槛与 raw map 非拥有关系；
 接口决定没有关闭 T8.2/T8.3/T8.6 的代码或真实验证项。
+
+资源作者已以 `f89e6b3` 交付九文件实际实现：同一 G 的 lease/wake、H parent
+传递、pipeline/shader/module 析构尾部保护、owning cache refs 的锁外释放及
+真实 flush progress 接线。源码仍在作者分支，协调者核对四份最终文件 identity、
+干净状态及 W/V/owner/AH 五份依赖对 `58f20c3` 不变。
+最终 source 四方法通过是明确标注的固定缓存重放，不冒充新 ORIGINAL 取证；
+此前最终十六方法组合曾有一项 checker ERROR，已单独修正并复验 source。
+独审 `ctx_ca937e20b80b` / `task_30d5b2d89e64` 复用原审查工作区，
+要求直接标准入口验证最终输入和实际析构/引用/等待路径。
+完整 InitGPU/bootstrap/replacement、真实 callback/log/allocator 等 sink、
+extended-lifetime 调度及未知 producer/getter/graphics 仍未完成。
 
 T7 新的传递声明报告 `4adbf27` 在作者分支，824466 B，
 列出 11 projects、123 package/version、4094 路径和 1139 角色；
@@ -168,6 +180,17 @@ UHT 写出 6164 次，日志列出 516 个动作、并行 2、clang 18.1.8/AArch
 另一个独立 old/new binary patch 应用探针通过，完整变化只有预期 include 重排。
 E5 六份固定执行文件 hash 不变，新 cohort 的实际验证仍待完成，T5 不提前勾选。
 详见 [首 include 独立复核](carla-parent-first-include-independent-review-20261205.md)。
+
+后续阶段消息 `msg_2225e9d5a605` 已报告实际编译失败。
+协调者直接读取同一 attempt 的 task-result/postbuild JSON，独立确认
+`BUILD_FAILED`、`failure_stage=ubt`、UBT/task/container exit 6、
+OOMKilled=false、RestartCount=0、Pid=0、Running=false。
+实际阻塞为 `VulkanDebug.cpp:251:4` 的 `FTCHARToANSI` 未定义；
+原 include 消息仍是独立 warning。483 个 compile 标签、0 link、33 other
+均不是完成证明，source-to-binary UNKNOWN、thread linkage UNPROVEN、全部 scope false。
+固定 Core StringConv.h 的实际接口为 `StringCast<ANSICHAR>`；
+已有 B 测试没有编译 setup 的转换代码，后续窄修正必须补该实际 API 边界。
+当前只继续原始输入保全和清理，未覆盖、重签或重建已使用副本。
 
 ## 查阅入口
 
