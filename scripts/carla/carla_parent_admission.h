@@ -1,6 +1,8 @@
 #ifndef CARLA_PARENT_ADMISSION_H
 #define CARLA_PARENT_ADMISSION_H
 
+#include "carla_compute_worker.h"
+
 #include <atomic>
 #include <condition_variable>
 #include <cstddef>
@@ -9,13 +11,14 @@
 #include <limits>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <thread>
 #include <utility>
 
 // One externally owned publication slot, not a queue or a raw-pointer registry.
 namespace carla_parent {
 
-enum class Lifecycle { Empty, Open, Closing, Deleting, Deleted, Failed };
+enum class Lifecycle { Empty, Constructing, Open, Closing, Deleting, Deleted, Failed };
 enum class Rejection {
   None, NotPublished, Closed, Failed, ForeignController, StaleGeneration, Capacity
 };
@@ -24,7 +27,8 @@ enum class CloseResult { Started, AlreadyClosing, AlreadyDeleted, NotPublished,
 enum class RetirementKind { Leader, AlreadyDeleted, NotPublished, Failed,
                             ForeignController, StaleGeneration, Reentrant };
 enum class Failure { None, AbandonedParent, AbandonedRetirement, CleanupFailed,
-                     ControllerDestroyed, ResourceEpochOverflow };
+                     ControllerDestroyed, ResourceEpochOverflow,
+                     ConstructionClosed, ConstructionFailed, AbandonedConstruction };
 
 struct Key {
   std::uint64_t controller = 0;
@@ -40,6 +44,7 @@ struct Snapshot {
   Failure failure;
   std::size_t resources;
   std::uint64_t resource_epoch;
+  std::size_t constructions;
 };
 
 namespace detail {
@@ -72,6 +77,8 @@ template <class T> struct State {
   std::size_t resources = 0;
   std::uint64_t resource_epoch = 0;
   bool resource_drain_complete = false;
+  std::size_t constructions = 0;
+  std::thread::id constructing_thread;
   std::size_t retirement_waiters = 0;
   std::thread::id retiring_thread;
   Failure failure = Failure::None;
@@ -96,6 +103,7 @@ template <class T> class Controller;
 template <class T> class Retirement;
 template <class T> class Permit;
 template <class T> class ResourceLease;
+template <class T> class Construction;
 
 // Notification only: no pointer-fetch authority and no active resource count.
 // Safe to copy while a ref is live and notify AFTER its last Release queued it.
@@ -119,7 +127,8 @@ template <class T> class ResourceWake {
 };
 
 // Pins the exact object adopted by Controller, through the final cleanup scope.
-// Minting belongs to an executing accepted parent, never a raw-pointer lookup.
+// Minted by an executing accepted parent or explicit Construction capability;
+// neither minting path is a raw-pointer lookup or a device-readiness proof.
 template <class T> class ResourceLease {
  public:
   ResourceLease() = default;
@@ -162,6 +171,88 @@ template <class T> class ResourceLease {
   std::shared_ptr<detail::State<T>> state_;
   Key key_;
   friend class Permit<T>;
+  friend class Construction<T>;
+};
+
+// Explicit prepublication ownership of a complete C++ object. No public
+// enrollment, backend or raw-pointer lookup manufactures this capability.
+template <class T> class Construction {
+ public:
+  Construction(Construction&& other) noexcept
+      : state_(std::move(other.state_)), key_(other.key_), owner_(other.owner_),
+        caller_(other.caller_), active_(other.active_) { other.active_ = false; }
+  Construction(const Construction&) = delete;
+  Construction& operator=(const Construction&) = delete;
+  Construction& operator=(Construction&&) = delete;
+  ~Construction() {
+    if (!active_) return;
+    std::lock_guard<std::mutex> lock(state_->mutex);
+    detail::require(state_->constructions == 1);
+    --state_->constructions;
+    state_->constructing_thread = {};
+    detail::fail(*state_, Failure::AbandonedConstruction);
+  }
+  Key key() const { return key_; }
+  T* access() const {
+    if (!state_) return nullptr;
+    std::lock_guard<std::mutex> lock(state_->mutex);
+    return valid_locked() ? owner_ : nullptr;
+  }
+  std::optional<Snapshot> snapshot() const {
+    if (!state_) return std::nullopt;
+    std::lock_guard<std::mutex> lock(state_->mutex);
+    if (!valid_locked()) return std::nullopt;
+    return Snapshot{state_->lifecycle, key_, state_->parents, state_->schedulers,
+                    state_->retirement_waiters, state_->failure, state_->resources,
+                    state_->resource_epoch, state_->constructions};
+  }
+  ResourceLease<T> borrow_resource() {
+    if (!state_) return {};
+    std::lock_guard<std::mutex> lock(state_->mutex);
+    if (!valid_locked() || state_->resources == state_->resource_capacity) return {};
+    ++state_->resources;
+    return ResourceLease<T>(state_, key_);
+  }
+  // The caller must establish actual Init/PostInit success before publication.
+  // This changes admission only; it never declares a device stage successful.
+  bool publish() {
+    if (!state_) return false;
+    std::lock_guard<std::mutex> lock(state_->mutex);
+    if (!valid_locked()) return false;
+    --state_->constructions;
+    state_->constructing_thread = {};
+    state_->lifecycle = Lifecycle::Open;
+    active_ = false;
+    state_->cv.notify_all();
+    return true;
+  }
+  bool fail() {
+    if (!state_) return false;
+    std::lock_guard<std::mutex> lock(state_->mutex);
+    if (!valid_locked()) return false;
+    // Failed ownership is retained. No generic rollback boolean permits delete.
+    detail::fail(*state_, Failure::ConstructionFailed);
+    return true;
+  }
+
+ private:
+  Construction(std::shared_ptr<detail::State<T>> state, Key key)
+      : state_(std::move(state)), key_(key), owner_(state_->object),
+        caller_(std::this_thread::get_id()) {}
+  bool valid_locked() const {
+    return !carla_compute::detail::in_backend() &&
+           active_ && caller_ == std::this_thread::get_id() &&
+           state_->constructing_thread == caller_ && state_->constructions == 1 &&
+           state_->lifecycle == Lifecycle::Constructing &&
+           state_->failure == Failure::None && state_->object == owner_ &&
+           state_->id == key_.controller && state_->generation == key_.generation;
+  }
+  std::shared_ptr<detail::State<T>> state_;
+  const Key key_;
+  T* const owner_;
+  const std::thread::id caller_;
+  bool active_ = true;
+  friend class Controller<T>;
 };
 
 // Move-only authorization issued before scheduling. A caller may retain this
@@ -352,7 +443,7 @@ template <class T> class Retirement {
       finished_ = true;
       return false;
     }
-    if (state_->resources != 0) return false;
+    if (state_->resources != 0 || state_->constructions != 0) return false;
     cleanup_ = true;
     return true;
   }
@@ -362,7 +453,7 @@ template <class T> class Retirement {
     {
       std::lock_guard<std::mutex> lock(state_->mutex);
       if (!leader_locked() || !drained_ || !cleanup_ || state_->parents != 0 ||
-          state_->resources != 0) return false;
+          state_->resources != 0 || state_->constructions != 0) return false;
       state_->lifecycle = Lifecycle::Deleting;
       object = state_->object;
     }
@@ -388,6 +479,7 @@ template <class T> class Retirement {
     return kind_ == RetirementKind::Leader && !finished_ &&
            state_->lifecycle == Lifecycle::Closing && state_->failure == Failure::None &&
            key_.controller == state_->id && key_.generation == state_->generation &&
+           state_->constructions == 0 &&
            state_->retiring_thread == std::this_thread::get_id();
   }
   std::shared_ptr<detail::State<T>> state_;
@@ -428,6 +520,24 @@ template <class T> class Controller {
     state_->cv.notify_all();
     return true;
   }
+  std::optional<Construction<T>> adopt_for_construction(std::unique_ptr<T>& object) {
+    if (carla_compute::detail::in_backend()) return std::nullopt;
+    std::lock_guard<std::mutex> lock(state_->mutex);
+    if (!object || (state_->lifecycle != Lifecycle::Empty &&
+                    state_->lifecycle != Lifecycle::Deleted) ||
+        state_->retirement_waiters != 0 || state_->constructions != 0 ||
+        state_->generation == std::numeric_limits<std::uint64_t>::max()) return std::nullopt;
+    detail::require(!state_->object && state_->parents == 0 &&
+                    state_->schedulers == 0 && state_->resources == 0);
+    state_->object = object.release();
+    ++state_->generation;
+    state_->constructions = 1;
+    state_->constructing_thread = std::this_thread::get_id();
+    state_->resource_drain_complete = false;
+    state_->lifecycle = Lifecycle::Constructing;
+    state_->cv.notify_all();
+    return Construction<T>(state_, Key{state_->id, state_->generation});
+  }
   Key key() const {
     std::lock_guard<std::mutex> lock(state_->mutex);
     return {state_->id, state_->generation};
@@ -436,7 +546,8 @@ template <class T> class Controller {
     std::lock_guard<std::mutex> lock(state_->mutex);
     return state_->object == expected_owner && state_->lifecycle == Lifecycle::Closing &&
            state_->failure == Failure::None && state_->parents == 0 &&
-           state_->resources == 0 && state_->resource_drain_complete &&
+           state_->resources == 0 && state_->constructions == 0 &&
+           state_->resource_drain_complete &&
            state_->retiring_thread == std::this_thread::get_id();
   }
   Permit<T> enroll() const {
@@ -453,6 +564,10 @@ template <class T> class Controller {
     if (expected.generation != state_->generation) return CloseResult::StaleGeneration;
     if (state_->lifecycle == Lifecycle::Empty) return CloseResult::NotPublished;
     if (state_->lifecycle == Lifecycle::Failed) return CloseResult::Failed;
+    if (state_->lifecycle == Lifecycle::Constructing) {
+      detail::fail(*state_, Failure::ConstructionClosed);
+      return CloseResult::Failed;
+    }
     if (state_->lifecycle == Lifecycle::Deleted) return CloseResult::AlreadyDeleted;
     if (state_->lifecycle != Lifecycle::Open) return CloseResult::AlreadyClosing;
     if (state_->lifecycle == Lifecycle::Open) state_->lifecycle = Lifecycle::Closing;
@@ -466,6 +581,10 @@ template <class T> class Controller {
     auto result = [&](RetirementKind kind) { return Retirement<T>(state_, expected, kind); };
     if (expected.controller != state_->id) return result(RetirementKind::ForeignController);
     if (expected.generation != state_->generation) return result(RetirementKind::StaleGeneration);
+    if (state_->lifecycle == Lifecycle::Constructing) {
+      detail::fail(*state_, Failure::ConstructionClosed);
+      return result(RetirementKind::Failed);
+    }
     if (state_->lifecycle == Lifecycle::Empty) return result(RetirementKind::NotPublished);
     if (state_->lifecycle == Lifecycle::Failed) return result(RetirementKind::Failed);
     if (state_->lifecycle == Lifecycle::Deleted) return result(RetirementKind::AlreadyDeleted);
@@ -491,7 +610,8 @@ template <class T> class Controller {
   Snapshot snapshot() const {
     std::lock_guard<std::mutex> lock(state_->mutex);
     return {state_->lifecycle, {state_->id, state_->generation}, state_->parents, state_->schedulers,
-            state_->retirement_waiters, state_->failure, state_->resources, state_->resource_epoch};
+            state_->retirement_waiters, state_->failure, state_->resources, state_->resource_epoch,
+            state_->constructions};
   }
   void wait_for_closing() const {
     std::unique_lock<std::mutex> lock(state_->mutex);
@@ -508,7 +628,8 @@ template <class T> class Controller {
   Permit<T> enroll_locked(Key expected) const {
     if (expected.controller != state_->id) return Permit<T>(Rejection::ForeignController);
     if (expected.generation != state_->generation) return Permit<T>(Rejection::StaleGeneration);
-    if (state_->lifecycle == Lifecycle::Empty) return Permit<T>(Rejection::NotPublished);
+    if (state_->lifecycle == Lifecycle::Empty || state_->lifecycle == Lifecycle::Constructing)
+      return Permit<T>(Rejection::NotPublished);
     if (state_->lifecycle == Lifecycle::Failed) return Permit<T>(Rejection::Failed);
     if (state_->lifecycle != Lifecycle::Open) return Permit<T>(Rejection::Closed);
     if (state_->parents == state_->capacity) return Permit<T>(Rejection::Capacity);

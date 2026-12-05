@@ -1,0 +1,159 @@
+diff --git a/Engine/Source/Runtime/RHI/Private/DynamicRHI.cpp b/Engine/Source/Runtime/RHI/Private/DynamicRHI.cpp
+index 9196c435af7eed02179d203c3777cf94ee36afc9..6b258d6689f8f2358d100fc32aeeba28965cd66a 100644
+GIT binary patch
+delta 413
+zcmaE}h-uF<rVZ`-GR}@cK92EWp+4S@e(|1uo+0r*o^Gzrk<LD@T$AsbsGB+G=M|R}
+zl_r;D=I8mB=cN{DxVu#5CFW)(2YGmET61v%L1Jl1zJhaNQBERE^<+bLiMYg+{DPAB
+zwEUv@WF$j0P!z(Ag&LKarl6sSp+ZxkTA{ck#mXu%DZi*hL(^KJmTPijhUjEBUXjg9
+z^rKkPm4O=Z`32-mB!}zTf$i|j%Ph%E%*m`ug*hDL9t|x_2Uv3{r{)x=PX22w#ipE^
+rmy($_S<K{wGcnd;_mZw%L1|J>W^u-30WS$=kkNNdCT>nQWsLy<Kpl(p
+
+delta 31
+ncmdn9jOooHrVZ`-o0|;EStci%N=|MxJwAE4*@Vq@=KrDr;V}*l
+
+diff --git a/Engine/Source/Runtime/RHI/Public/DynamicRHI.h b/Engine/Source/Runtime/RHI/Public/DynamicRHI.h
+index e31e82c5b0a1b1a945f8c7c429d5560d89d7c729..0e3cd8ca642420a199fcb8de8aa63dbaf25028e6 100644
+GIT binary patch
+delta 520
+zcmaKp%}T^D6h;vgu{(bjB8Yb!5Em|7%B-xlj=|1Y)C#&OndBCOHK}P@QIvUzzJs7E
+z!M$r&E`1Jt0!<we1)1Fq_X|1S$=&Vf`~B#{+DQK}3U=IXOuFPC4#<}89eIK8G&v?h
+zB6#jz;Ku)EVAW}&<RWpJA{iF6F|CyzM1V+P+F=B#NRVB!FhvkK6q06HDv-CJr<BQ!
+zrWr7rraj6|^A&J62vEtvLeUhMI#Jqy#xp9Uy_;!OBLCuORBzJ@V{m;9jq2rTuKzXt
+zY2od5!sx({_x-&?;`wzT^5cz&1e@{xHVH%0Z4X7Z#2U{Fp)m(@QXfiz7s&09t3oqe
+zfsAUD#u6`a$WfPq*_JXZO#b6+psr??94q&A{;@N1H+B54YG<Mp+7z~VsRRd)>Xg<V
+q1x>{jdP-Vf1v5g)WmfOv!TYV&?^Sg(vpD|!W7Yce(&OaJ?8hg1F0fYs
+
+delta 27
+lcmV+$0ObGissyQ~1h6;(lb6*Mvj+pI5|j4U8?#v!82_vO3>yFd
+
+diff --git a/Engine/Source/Runtime/VulkanRHI/Private/VulkanDevice.cpp b/Engine/Source/Runtime/VulkanRHI/Private/VulkanDevice.cpp
+index 5c9983833a16d3de3005deb23ea3e2e401b1fa3e..71a50fb3442aacdc46430f40325f33685adb590b 100644
+GIT binary patch
+delta 13779
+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
+
+delta 67
+zcmV-J0KET=)dkG|1F$eDld@qHv*Sj`8kaX+0T#2zVYY#j1l1I`#4Z8v7n1|k6_?LO
+Z0bG-w9uK$3NC9{blb#+Fx2IPD<`VqI9Do1-
+
+diff --git a/Engine/Source/Runtime/VulkanRHI/Private/VulkanDevice.h b/Engine/Source/Runtime/VulkanRHI/Private/VulkanDevice.h
+index c158befd7b0838c92bfd8ffaa5dad9e1d46bb795..37dad16640a2b439c7352b2a786f3e34d8a548ec 100644
+GIT binary patch
+delta 1698
+zcmcIl&2HL25LR-79(sr>wNeioMT$VOs{SblAeF#@#0sSd2vvJQi#-V|*1Ohvot8wA
+zZ@u=wx#}xa%FFZ(`WWr3!2}3VT8Um*k9U5)@0(%#>+8nPZyP`Mit!FRC3d-0FZa49
+z_2Y7*=QNy7ukO^U_6NIO&1N$oBA>XNh9RliRB?J3L~TtqkV{fi5DqNj2&Nh3?1G6i
+zi?o1xBRnMMXjiB^oEYFuo@<nG@GNowp^lXtfk&>2ch!La%QU0_i!_z&<8c7z%rz#b
+z`cx|4A~pP_I!v$Lf-e;UNY5Gw<Byon5`4Cz26PLA2eE1*u>^~&SfHh{sXIujgwq#I
+zDLHynnD96l-zEzHnW2;8``|H@!XmcxgUCF*mud*gmO{g4gQ<(UcvLef&}k5fp`o6p
+zsK=6`*`|KLL0P1OF_FS7EjsEb>Lz%bGSrDeOY$!^V}GeTg+kIC6m~8Q)l8$xu4d;D
+zlZ7}43I!uJMnz2Mz1K5$!;gc;UhR|Tc<q`==mk`P(1pS=j3%DQJJc$|+*07nOVij8
+zhlROhDPe`_T-A<e1BKAq8iG8wTLFq7rUAJZc~UAR#;cdP#HC2CvY9@%WrpsEhM4Sj
+zF4w@h$(T!BW^7`zJ4<2^CHeDY+mO6fr5x#jRO|x0+#>yX)}`9PNKl`-tt00RCZ7`o
+zC$$^#Ar&_s@h*AyNr1|e1S+bvz^ei{vMZQbWK95KCk3!vI+f^uR(E#eDgA}&9W^o=
+z<*<3OHl0_pv=xl$(~t4m)Lbp5S%iJuf_HI>Z~ij>HasgyO{>h>cmJU5{oSah)zV45
+zepY<Av3=k7BQyTJ`FPwdZEfM=5E18rR>kZN@DQ@;-J{G7?qYU|ADi*_%_rAiO7y`W
+D6pm0#
+
+delta 36
+scmcaHm+^T&;|4S9&4(P>85ubz|7Vhz?BFcQ#Kk#zK9l6;a_2;D0Qdb1=>Px#
+
+diff --git a/Engine/Source/Runtime/VulkanRHI/Private/VulkanRHI.cpp b/Engine/Source/Runtime/VulkanRHI/Private/VulkanRHI.cpp
+index 226bd66a6beb3aee7cc15fdd33d30aa5ea4fafdb..fd49a745f8d11a8af99ae71a0c7dda79cc745407 100644
+GIT binary patch
+delta 1582
+zcmcgs&ui0A9A{t$$)Ri@x`}146lx>=ao9mf=cHt<7E6_;6FP+QmcH7jX%doGv39k0
+zFSfjc-n<ANya+jY@iOr0-!P8@5xfh&myR@{9gZHnCHa0|KHtxe?>qh$`T1q_^A8my
+za2qIvTBXo@v|qVjs5Z;ha=lq8mx@Y5sT4)}zLB8TK}1tb!y$H0BiJ<d&~vPzlm=}b
+zHZ5o)gUE8QVW+g$H((cQwR`2=BnXxypz%M615semsbGo559+XNV1l8JU!q`XNvv~F
+zk|PhAk6-IxjtJtnK~V{OkmZt%oQ?zrq3N@2i1n0|2M%e;GCVYG!rz9X5IhX#e&(~n
+z#*@4#jHXh8l6NXdRMkuii2_qcSW4b}m_`z)1QNs`g;xQv(V3ART8fk8f_SY9l&B%t
+z>hq>)!yLI1(*(8hi-j6;afZMn>cI^d-EBWg>1pN6h9Mi&>*RWcvLWT^`eb7Sj*dWl
+z8o$6}X4gM-_u;-`b}bzd6gr;<H%SLOlEk!KJm^InUGoDY%bqH4SGHHK^Zgik6E9_%
+zv?!%nsA<S?m^Un$d~#0LW4So7YnZKIFlBVCUf!CCS!O#24Ystwu(|8?KbI(dycrE|
+zJv~tqrLZ2k94Nl9bgZ#m(E?WifIZSNZA|)r&De!T3lh`rXT_nIK)Qq66EzcAO(3I%
+z+cf_BntP-1@z&NqZXJfd>5J-5{{O|@m|YO_;?f83DveIQGh!fhZYJw?pS!|h8B*Sl
+z;|1>*_t)fgda+Y6dOD8YnRBaZ0t?w0^YAIsNUmN{!?x+B`K)L8HZjFx?&<hVW@c54
+N?i^onKYe}o;V%ONF(Ci|
+
+delta 56
+zcmaF6lkM;^)(ww>Cp-U_n0!B$YjaQ>7wdG^d`8L5HOb4(r>hDuN=%kNCA4|=sYYFp
+MxYTCb9~+hc0J=OEhyVZp
+
+diff --git a/Engine/Source/Runtime/VulkanRHI/Public/VulkanDynamicRHI.h b/Engine/Source/Runtime/VulkanRHI/Public/VulkanDynamicRHI.h
+index fbd19757c5f498bcd9c6e43e26e3f0c30219065b..b0bf8cc363529d4ca520a1d9f6abb6ad0a274d06 100644
+GIT binary patch
+delta 540
+zcmaEMj&a{*#tpy3qryUcydC}GJ^egG;(a{bT%9AGeO$RX%QA~fN)vMw%JMT)6r2-_
+zauPlBGD|WOb26(^o%8dGONvU9OEUBGG?GDb@db%Rsd*(<R>)G58zmGb&lh0d{9atk
+zdGfX>!Fn`H3W_qz5=&C8xHwbuN^=#Ga}tY-6<ooV1!ZJ{>{F;#a4SkJ&d^bS+n$-1
+zuA>l?nwV0lqu`d9nUk8LP;1S_iK-373|p9)^$<g?tiWahHKBSAk5_EmTq^Stb2F2J
+zJUs2x6p($XiD8Z>Fmw|0l2b9vt49PI0R!E_N^`Ok^ITHPGLuuaAmNW}DMSLp0s`jq
+mL844kAsG~b){_^;h)wQg;ovGL$}dSxE=f(X+AJ6y$^!u4u){Y1
+
+delta 19
+bcmdmYneo{<#tpy3H@8X1J8v$G_2mHoV;BgQ
+
