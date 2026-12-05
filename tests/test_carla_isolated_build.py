@@ -1940,14 +1940,16 @@ class IsolatedBuildTests(unittest.TestCase):
 
     def test_missing_or_nonexecutable_image_tool_fails_without_running_it(self):
         with mock.patch.object(Path, "exists", return_value=False), \
-                mock.patch.object(task.subprocess, "Popen") as process:
+                mock.patch.object(task.subprocess, "Popen", side_effect=AssertionError(
+                    "missing tool must not start a process")) as process:
             with self.assertRaisesRegex(ValueError, "MISSING_DEPENDENCY"):
                 task.tool_identities(self.fixture.roots)
             process.assert_not_called()
         with mock.patch.object(Path, "exists", return_value=True), \
                 mock.patch.object(Path, "resolve", return_value=Path("/usr/share/dotnet/dotnet")), \
                 mock.patch.object(task.os, "access", return_value=False), \
-                mock.patch.object(task.subprocess, "Popen") as process:
+                mock.patch.object(task.subprocess, "Popen", side_effect=AssertionError(
+                    "non-executable tool must not start a process")) as process:
             with self.assertRaisesRegex(ValueError, "non-executable"):
                 task.tool_identities(self.fixture.roots)
             process.assert_not_called()
@@ -2403,7 +2405,8 @@ class CompileOnlyRunnerTests(unittest.TestCase):
             self.assertEqual(fixture.build_options["initial_free"], FREE_SPACE.free)
             empty_output = self.base / "expired-build"
             empty_output.mkdir()
-            with mock.patch.object(task.subprocess, "Popen") as process, \
+            with mock.patch.object(task.subprocess, "Popen", side_effect=AssertionError(
+                    "expired build must not start a process")) as process, \
                     self.assertRaisesRegex(ValueError, "BUILD_TIMEOUT"):
                 task.run_build(empty_output, profile=task.COMPILE_ONLY_PROFILE,
                                deadline=0, initial_free=FREE_SPACE.free)

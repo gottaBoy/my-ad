@@ -841,8 +841,13 @@ def _sealed_output_set(context, records):
 
 def _kill_group(process):
     # Also kill descendants that outlive a successfully exited parent.
+    pid = process.pid
+    # killpg(1, ...) becomes kill(-1, ...); mocks can coerce to 1.
+    _require(type(pid) is int and pid > 1, "refusing unsafe process group PID")
+    _require(pid not in (os.getpid(), os.getpgrp(), os.getsid(0)),
+             "refusing to signal the caller's process group or session")
     try:
-        os.killpg(process.pid, signal.SIGKILL)
+        os.killpg(pid, signal.SIGKILL)
     except ProcessLookupError:
         pass
 

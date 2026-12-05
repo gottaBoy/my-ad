@@ -344,6 +344,46 @@ class Fixture:
                 **task.file_identity(self.output / descriptor["path"])}
 
 
+class ProcessGroupSafetyTest(unittest.TestCase):
+    def test_unsafe_pids_never_reach_the_signal_syscall_or_coerce(self):
+        class IntegerPID(int):
+            pass
+
+        pid_mock = mock.MagicMock()
+        for pid in (None, False, True, -10, -1, 0, 1, "42", 42.0, IntegerPID(42), pid_mock):
+            with self.subTest(pid=repr(pid)), mock.patch.object(evidence.os, "killpg") as kill:
+                with self.assertRaisesRegex(ValueError, "unsafe process group PID"):
+                    evidence._kill_group(SimpleNamespace(pid=pid))
+                kill.assert_not_called()
+        pid_mock.__index__.assert_not_called()
+
+    def test_caller_process_group_and_session_never_receive_a_signal(self):
+        with mock.patch.object(evidence.os, "getpid", return_value=41), \
+                mock.patch.object(evidence.os, "getpgrp", return_value=42), \
+                mock.patch.object(evidence.os, "getsid", return_value=43), \
+                mock.patch.object(evidence.os, "killpg") as kill:
+            for pid in (41, 42, 43):
+                with self.subTest(pid=pid), self.assertRaisesRegex(ValueError, "caller"):
+                    evidence._kill_group(SimpleNamespace(pid=pid))
+            kill.assert_not_called()
+
+    def test_owned_group_cleanup_handles_exit_but_surfaces_permission_errors(self):
+        process = SimpleNamespace(pid=44)
+        with mock.patch.object(evidence.os, "getpid", return_value=41), \
+                mock.patch.object(evidence.os, "getpgrp", return_value=42), \
+                mock.patch.object(evidence.os, "getsid", return_value=43), \
+                mock.patch.object(evidence.os, "killpg") as kill:
+            evidence._kill_group(process)
+            kill.assert_called_once_with(44, signal.SIGKILL)
+            kill.reset_mock()
+            kill.side_effect = ProcessLookupError
+            evidence._kill_group(process)
+            kill.assert_called_once_with(44, signal.SIGKILL)
+            kill.side_effect = PermissionError
+            with self.assertRaises(PermissionError):
+                evidence._kill_group(process)
+
+
 class SelectedEvidenceTest(unittest.TestCase):
     def setUp(self):
         self.temporary = tempfile.TemporaryDirectory(prefix="selected fixture ")
@@ -356,6 +396,16 @@ class SelectedEvidenceTest(unittest.TestCase):
         with self.assertRaisesRegex((ValueError, OSError), pattern):
             self.fixture.collect(**kwargs)
         self.assertFalse((self.fixture.output / "selected/compile-evidence.json").exists())
+
+    def test_mocked_process_on_pipe_error_never_sends_a_signal(self):
+        with mock.patch.object(evidence.subprocess, "Popen") as launched, \
+                mock.patch.object(evidence.selectors.DefaultSelector, "register",
+                                  side_effect=OSError("synthetic pipe failure")), \
+                mock.patch.object(evidence.os, "killpg") as kill:
+            self.rejected("refusing unsafe process group PID")
+            launched.assert_called_once()
+            kill.assert_not_called()
+            launched.return_value.pid.__index__.assert_not_called()
 
     def test_valid_real_format_protocol_and_host_mapping(self):
         fixture = self.fixture
