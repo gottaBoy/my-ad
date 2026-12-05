@@ -591,6 +591,9 @@ def persist_result(artifacts, result, evidence):
                 raise ValueError("metadata inventory held publication parent changed")
             _absent_publication_leaf(parent, "inventory-result.pending")
             _absent_publication_leaf(parent, "inventory-result.failure.json")
+            linked = os.stat("inventory-result.json", dir_fd=parent, follow_symlinks=False)
+            if _candidate_state(linked) != _candidate_state(published):
+                raise ValueError("metadata inventory published leaf changed after candidate close")
             evidence.check()
             return
         except _CandidateCloseUncertain as error:

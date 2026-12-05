@@ -641,6 +641,12 @@ class MetadataPublicationTests(unittest.TestCase):
     def after_candidate_close(self, mode):
         opening, closing, state = os.open, os.close, {}
         marker = b"late publication failure facts\n"
+        if mode in ("regular", "symlink"):
+            foreign = self.base / "foreign-close-tail.json"
+            foreign_data = b'{"status":"FOREIGN_UNVERIFIED"}\n'
+            foreign.write_bytes(foreign_data)
+            state.update(foreign=foreign, foreign_data=foreign_data,
+                         foreign_state=entry._candidate_state(foreign.stat()))
         def open_file(path, flags, *args, **kwargs):
             fd = opening(path, flags, *args, **kwargs)
             if flags & os.O_TMPFILE == os.O_TMPFILE:
@@ -659,6 +665,15 @@ class MetadataPublicationTests(unittest.TestCase):
                         state["marker_inode"] = os.fstat(output).st_ino
                     finally:
                         closing(output)
+                elif mode == "regular":
+                    os.replace(foreign, "inventory-result.json", dst_dir_fd=state["parent"])
+                    state["leaf_state"] = entry._candidate_state(os.stat(
+                        "inventory-result.json", dir_fd=state["parent"], follow_symlinks=False))
+                elif mode == "symlink":
+                    os.unlink("inventory-result.json", dir_fd=state["parent"])
+                    os.symlink(foreign, "inventory-result.json", dir_fd=state["parent"])
+                    state["leaf_state"] = entry._candidate_state(os.stat(
+                        "inventory-result.json", dir_fd=state["parent"], follow_symlinks=False))
                 else:
                     self.clock = 121.0
                 return
@@ -695,6 +710,34 @@ class MetadataPublicationTests(unittest.TestCase):
         self.assertEqual(json.loads(marker.read_bytes()), result)
         self.assertEqual(json.loads((attempt / "inventory-result.json").read_bytes())["status"],
                          "METADATA_INVENTORY_CAPTURED_UNEVALUATED")
+        self.assertEqual(len(list(attempt.glob("inventory-result*"))), 2)
+
+    def test_normal_candidate_close_tail_regular_final_replacement_refuses_success(self):
+        result, state, _ = self.after_candidate_close("regular")
+        attempt = Path(result["attempt_dir"])
+        final = attempt / "inventory-result.json"
+        marker = attempt / "inventory-result.failure.json"
+        self.assertFalse(final.is_symlink())
+        self.assertEqual(final.read_bytes(), state["foreign_data"])
+        self.assertEqual(entry._candidate_state(final.lstat()), state["leaf_state"])
+        self.assertEqual(final.stat().st_ino, state["foreign_state"][1])
+        self.assertEqual(result["publication_failure_path"], marker.name)
+        self.assertTrue(any("changed after candidate close" in error for error in result["errors"]))
+        self.assertEqual(json.loads(marker.read_bytes()), result)
+        self.assertEqual(len(list(attempt.glob("inventory-result*"))), 2)
+
+    def test_normal_candidate_close_tail_symlink_final_replacement_refuses_success(self):
+        result, state, _ = self.after_candidate_close("symlink")
+        attempt = Path(result["attempt_dir"])
+        final = attempt / "inventory-result.json"
+        marker = attempt / "inventory-result.failure.json"
+        self.assertTrue(final.is_symlink())
+        self.assertEqual(entry._candidate_state(final.lstat()), state["leaf_state"])
+        self.assertEqual(state["foreign"].read_bytes(), state["foreign_data"])
+        self.assertEqual(entry._candidate_state(state["foreign"].stat()), state["foreign_state"])
+        self.assertEqual(result["publication_failure_path"], marker.name)
+        self.assertTrue(any("changed after candidate close" in error for error in result["errors"]))
+        self.assertEqual(json.loads(marker.read_bytes()), result)
         self.assertEqual(len(list(attempt.glob("inventory-result*"))), 2)
 
     def test_final_collision_in_publication_gap_preserves_sentinel(self):

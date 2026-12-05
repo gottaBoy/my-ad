@@ -685,3 +685,73 @@ Whole T7.5/closure/private DLL/link remains INCOMPLETE. Current authority
 is still 14/41/82; no actual capture, Docker/socket, SDK/NuGet/39th call,
 .NET/UE/compiler/link/target/GPU or integration was performed. Exact-byte
 independent rereview remains required before integration or capture.
+
+## Final Leaf Rebinding After Normal Close
+
+Rereview `04fe11b27a8667c41bb2538bc8510aab5eb2a3c3` closed the previous
+normal-close marker/deadline triggers at `7ae79ab`, but found that the
+actual final leaf was not rebound after that same synchronous close.
+Its 22-method/43.444-second pass and four direct cases/9.084 seconds are
+historical reviewer evidence, not this correction's passing validation.
+
+This correction adds three production lines to the existing after-close
+guard block. It performs a no-follow stat of only the fixed
+`inventory-result.json` through the same held parent FD and compares
+the existing complete `_candidate_state` with the verified `published`
+snapshot saved inside the candidate context. That comparison includes
+device/inode, regular-file type/mode, uid/gid, size, nlink, mtime and ctime;
+it is not inode-only and remains effective when an inode number is reused.
+Missing, replaced or symlink final evidence refuses success via the
+existing exclusive fixed failure-facts path. No body is reread or hashed,
+and no path, API, report inode, hash/capture/time allowance or publisher
+behavior is added.
+
+The two new complete-entry regressions first close the actual Linux
+candidate FD normally, then inject one synchronous regular-file
+replacement or symlink replacement of the fixed final. Both return
+INCOMPLETE, keep cleaned=true and all fourteen recorded synthetic copy
+raw-zero exits, preserve foreign bytes/inodes and symlink targets, and
+write only the existing fixed failure marker. The marker body matches
+the returned failure facts and the report-name count stays two.
+Previous pending/failure/pins/deadline checks and the close-uncertain
+memory-only path remain unchanged.
+
+Final exact-revision result: **24 methods, 0 skips, 0 failures, 0 errors,
+41.385 seconds, exit 0**. This focused selection includes all sixteen
+publication/accounting methods, the three original raw/source-deadline
+triggers, PLAN_ONLY checks, unchanged capture and cleanup constraints.
+The earlier five-method run of both new replacements, the old marker/
+clock tails and valid publication passed in 9.202 seconds; it overlaps
+the 24 and is not added to the method count.
+
+Actual final command:
+
+```sh
+timeout 90s env -u LD_LIBRARY_PATH -u LD_DEBUG -u LD_DEBUG_OUTPUT -u LD_AUDIT -u LD_PRELOAD \
+  python3 -I -B -S -c 'import json,os,resource,sys,time,unittest;os.sched_setaffinity(0,sorted(os.sched_getaffinity(0))[:2])
+for kind,ceiling in ((resource.RLIMIT_AS,1073741824),(resource.RLIMIT_CPU,60),(resource.RLIMIT_CORE,0),(resource.RLIMIT_FSIZE,16777216)):
+ soft,hard=resource.getrlimit(kind);bound=min([ceiling]+[value for value in(soft,hard) if value!=resource.RLIM_INFINITY]);resource.setrlimit(kind,(bound,bound))
+sys.path.insert(0,"tests");prefix="test_carla_private_ubt_metadata_inventory.";names=[prefix+"MetadataPublicationTests",prefix+"MetadataReviewRegressionTests.test_resealed_different_raw_payload_is_rejected_by_actual_helper",prefix+"MetadataReviewRegressionTests.test_retained_and_parser_split_fails_complete_entry_after_cleanup",prefix+"MetadataReviewRegressionTests.test_original_deadline_expires_during_final_source_seals_after_successful_cleanup",prefix+"MetadataInventoryTests.test_default_plan_has_no_transport_snapshot_or_filesystem_side_effect",prefix+"MetadataInventoryTests.test_no_argument_entrypoint_prints_plan_without_capture",prefix+"MetadataInventoryTests.test_previously_started_running_and_identity_drift_never_remove",prefix+"MetadataInventoryTests.test_single_deadline_cannot_be_renewed_for_copy_or_cleanup",prefix+"MetadataInventoryTests.test_capture_reuses_real_collectors_and_seals_original_streams_without_start"];suite=unittest.defaultTestLoader.loadTestsFromNames(names);print(json.dumps({"planned_methods":suite.countTestCases(),"names":names,"affinity":sorted(os.sched_getaffinity(0)),"limits":{str(k):resource.getrlimit(k)for k in(resource.RLIMIT_AS,resource.RLIMIT_CPU,resource.RLIMIT_CORE,resource.RLIMIT_FSIZE)}}),flush=True);started=time.monotonic();result=unittest.TextTestRunner(verbosity=1).run(suite);print(json.dumps({"actual_methods":result.testsRun,"skips":len(result.skipped),"failures":len(result.failures),"errors":len(result.errors),"elapsed_seconds":round(time.monotonic()-started,3)}),flush=True);sys.exit(not result.wasSuccessful())'
+```
+
+Observed affinity `[0,1]`, AS 1 GiB, CPU 60 seconds, core zero and file
+16 MiB preserve tighter inherited limits. These are synthetic protocol
+and bounded real temporary-filesystem tests. No actual capture, Docker/
+socket, SDK/NuGet content, .NET/UE/compiler/link/target/GPU, installation
+or system mutation was performed. No broad or old interrupted harness
+was rerun; old exit137 remains INCOMPLETE/cause unknown.
+
+Exact corrected identities:
+
+| File | Bytes | SHA256 |
+| --- | ---: | --- |
+| `inventory_private_ubt_metadata.py` | 40264 | `691c9681b534dae9147d106face4a171813ac08a427c8d1fd42f6ae641b8fe8d` |
+| `test_carla_private_ubt_metadata_inventory.py` | 65777 | `b5bad3f0c2e0950d66392dc1f431bcc74d02c772ce7407ab583bb3e33723a8e1` |
+| `run_isolated_baseline.py` (unchanged) | 141477 | `f961901eeed4cfd2066931451cbb64563ecab98ffdc51061898fb18b2d35b883` |
+| `isolated_build_task.py` (unchanged) | 69241 | `c7b6c9cc6f0727a4d592cea5f151caf234f320407c7c76e47559233ee9c96451` |
+
+Only the entry, focused tests and this report changed. Current authority
+is still 14/41/82 with no SDK seeds/NuGet/39th call. Whole T7.5/closure/
+private DLL/link remains INCOMPLETE. The bounded-observation limitations
+and need for exact-byte independent rereview before integration or capture
+are unchanged.
