@@ -1221,6 +1221,31 @@ compile wall45/CPU35/输出64MiB，run wall10/CPU5/输出4MiB且更紧继承保�
 不detach/遗留所需子进程，不运行完整UE compiler/link、Docker/SDK/CARLA/GPU。
 仅CPU源片段协议证据，整体T7/T8/T9、生产14/41/82/38/120秒与runtime PAUSED不变。
 
+原计划独审者5f79d45已复核5ff7ba8，两P2/一P3在文本层CLOSED、无新具体矛盾；
+作者修订与复审分别以24fba3e/5283d34合入，plan42493B身份保持。
+静态16行清理必要门槛真值表确认UNKNOWN无image删除资格，
+P5/F14/19commands/13paths26HEAD/90+30/原deadline均保持；
+显式repo298236B、保守822524B<2MiB，没有执行A、P/F或实际来源动作。
+具体无效果证据类别、B代码、CLI适配/proc权限/source与真实语义仍未证。
+
+B新任务ctx_d2427aef72d8/task_9591aa42b968由实现作者承接，不承担自己的独审：
+仅新增observe_daemon_fixture.py、test_carla_daemon_fixture_transport.py和实现报告，
+固定P5/F14表、四态/owned清理、原deadline/raw/accounting/packet/source校验与fake流程；
+默认PLAN_ONLY、--execute无条件PAUSED、live review pin=None，不能由JSON/env/CLI打开。
+真实adapter可以有受固定pin门控的实现定义，但本次任何真实P/F、宿主binary/proc/
+package、Docker/socket、来源目录创建均禁止；fake接口不产生来源/live证明。
+未具体独审的no-effect类别第一版可全部不接受，F7未知一律UNKNOWN，
+不name搜索/重发/补轮询/image-rm试探，UNKNOWN跳过F10-F13并保留未知效果。
+保持HOME存在/值、唯一--config/host、入场AS保留不抬限，P与F不自动衔接。
+纯fake tests用独立2CPU/AS1GiB/CPU10s/core0/file16MiB/wall20s，
+不在shared setUpModule写资源；旧A/metadata/生产helper和14/41/82/38保持。
+
+Native任务收到msg_stop_da8b82b65fb7e9c29e212ac0的10分钟无进展提示，
+该通知明确still running/nothing stopped。root只读worker-show见liveness=live、
+activity=working、input_accepted；worker-read返回历史分页，分页时sourceIdentity变化，
+按原来源绑定停止翻页，未据此认定最新编译结果/进程退出或自动恢复。
+没有stop/abandon/retry native任务，它继续active；迟缓/无新交付不是产品编译失败证据。
+
 各作者提交窄实现、测试、实际不足和关联源码身份，协调者安排独立审查。
 T5 完成必须是本轮实际阻塞已修复并验证；单纯记录失败只完成一次实验记录，
 不能勾选“问题已解决”或“全部能力完成”。

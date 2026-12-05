@@ -100,7 +100,7 @@ flowchart TD
 
 | 角色 | 当前实际任务与状态 | 文件边界 |
 | --- | --- | --- |
-| A：元数据修正/复审 | 纯A实现/独审 `27ae62e` / `06f7961` 已合入；计划修订 `5ff7ba8` 待 `ctx_29002ef2eeae` 复审 | 主线21项/0.295秒通过，仅离线；三计划发现未自动关闭，P/F未执行或获准 |
+| A：元数据修正/复审 | 纯A已合入；计划修订/复审 `24fba3e` / `5283d34` 已合入；B实现 `ctx_d2427aef72d8` | 三发现仅文本层关闭；固定transport/state-machine与fake测试实施，P/F仍未执行或获准 |
 | B：入口/初始化 | capstone独审 `4fc814a` 已合入；native CPU组合 `ctx_5d619be0f407` / `task_e126f4cdc9d5` | 完整reader pin已补齐，未确认UAF；用限定真实函数/typed fake leaves验证，不改生产API |
 | C：跨模块与回调前提 | 最终实现 `98a2e31`、复审 `bd0abd4` 已合入 | W/唯一CPP新pin接线已完成；UE统一宏/安装/ABI仍开放 |
 | D：默认关闭验收入口 | 产品实现/独审、测试隔离 `31db8af` 与组合独审 `98f33ce` 已合入 | 主线独立入口29方法/3.617秒通过；产品五触发与测试污染触发关闭，真实server/地图/cohort未绑定 |
@@ -227,10 +227,17 @@ RHIGetCommandContext:1022、RHIFinalizeContext:1049，未来可据此限定实�
 root `make test-carla-daemon-semantics-fixture` 实际21方法/0skip/0.295秒/exit0。
 固定CPU入口仅增加第三个明确suite，前两项映射/资源值保持，旧生产helpers/config不变。
 这21项是离线测试方法，不是21项主验收完成；没有装载image或发HEAD。
-计划修订5ff7ba8已交，三发现需原独审者ctx_29002ef2eeae复核，当前仍不授权P/F。
+计划修订5ff7ba8及原独审5f79d45已分别以24fba3e/5283d34合入，
+两P2/一P3文本层关闭，不代表CLI/proc/source或P/F真实前提通过。
 capstone独审385e24e以4fc814a合入，无具体新发现，
 真实ShouldEmitBreadcrumbs函数壳137B/行1442-1445已补，未据此确认post-delete reader。
 下一实现仅是受限native CPU片段组合，不能代替完整UE编译/链接或真实GPU。
+
+后续B仅新增固定provenance/fixture observer、假传输测试和报告，默认PLAN_ONLY、
+--execute无条件PAUSED且真实review pin为None；P不自动F，F不自动production。
+无效果proof尚未具体证明的create拒绝一律UNKNOWN，不以非零exit取得image清理资格。
+native探针仍工作中；收到10分钟无进展提示后只读检查确认live，尚无可验收的编译交付，
+没有因此停止、重启或把超时提示当作编译失败。
 
 ## 保全与记录
 

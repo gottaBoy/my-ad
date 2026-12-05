@@ -38,7 +38,7 @@ T9准备代码集成后，新独立入口28项通过、无skip、3.622秒，不�
 
 | 工作 | 当前任务 | 状态 |
 | --- | --- | --- |
-| T7 工具/链接与独审修正 | 纯A实现/独审 `27ae62e` / `06f7961` 已合入；计划5ff7ba8复审 `ctx_29002ef2eeae` | 主线21项离线通过；P/F及production未获准，真实闭包/工具/链接未完成 |
+| T7 工具/链接与独审修正 | 纯A与计划复审 `5283d34` 已合入；固定transport B实现 `ctx_d2427aef72d8` | 主线21项离线通过，三计划发现文本关闭；P/F及production未获准，真实闭包/工具/链接未完成 |
 | T5 实际 callback 转换错误 | 实现 `1b0f429`，独审 `1c46440` | StringCast 修正及 setup 回归已合入；最终新 cohort 实际编译仍待完成 |
 | T8.4 InitGPU/bootstrap/分阶段清理 | 最终实现 `0453bfb`，复审 `e2d0b3d` | 首批生命周期代码已合入，原P2独立复审关闭；整项T8.4及最终引擎验证仍开放 |
 | T8入口/bootstrap | capstone独审 `4fc814a` 已合入；native CPU组合 `ctx_5d619be0f407` | 用精确函数片段与typed fake leaves组合验证；未确认新UAF，完整寿命/compute/registry仍开放 |

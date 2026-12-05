@@ -412,7 +412,11 @@ make test-carla-daemon-semantics-fixture
 测试既不load image，也不发HEAD。data-only packet有效与daemon语义通过仍是两个层次。
 [实现报告](carla-daemon-semantics-offline-implementation-20261205.md)和
 [独审](carla-daemon-semantics-offline-independent-review-20261206.md)保留了文件身份与独立重建结果。
-计划修订仍待原审查者复核，真实P/F继续关闭。
+[计划修订复审](carla-daemon-semantics-fixture-plan-independent-rereview-20261206.md)
+现已关闭三项文字问题，真实P/F继续关闭。
+下一步的B准备代码用假传输注入成功、超时、缺ID、迟到效果和清理拒绝，
+验证原始事实与状态机；默认入口仍只PLAN_ONLY，执行入口仍PAUSED。
+“计划文字正确”“假传输流程通过”“真实来源与HEAD通过”要分别记录，不能互相代替。
 
 ## InitGPU 新入口怎么看
 

@@ -18,7 +18,8 @@ D准备实现 `a723703`、最终独审 `828409e` 已合入，五个具体触发�
 离线实现/独审 `b61e53b` / `a0ac91e` 已合入，主目录16项/4.572秒通过；
 只解析不授权，生产兼容未修改；夹具计划 `4e059c9` 独审 `ctx_9fe1911979e2`，
 纯离线A实现/独审 `27ae62e` / `06f7961` 已合入，主目录21方法/0.295秒通过；
-计划三发现修订 `5ff7ba8` 待原独审者 `ctx_29002ef2eeae` 复审，真实P/F未执行或获准。
+计划三发现修订/复审 `24fba3e` / `5283d34` 已合入，文本层关闭；
+固定observer/state-machine准备代码 `ctx_d2427aef72d8` 仅fake验证，真实P/F未执行或获准。
 这些是任务状态，不是通过证据；21项仍关闭5项、开放16项。
 B已提出实际callee和getter阶段缺口，获准定点读取及新overlay的Ready检查。
 C已在host共享库复现backend marker分离和六guard绕过，唯一provider/W窄修正获准实施；
@@ -438,3 +439,4 @@ OOMKilled=false、RestartCount=0、Pid=0、Running=false。
 - [纯离线daemon夹具实现与文件用途](carla-daemon-semantics-offline-implementation-20261205.md)
 - [纯离线daemon夹具独立代码审查](carla-daemon-semantics-offline-independent-review-20261206.md)
 - [context capstone独审与完整reader函数pin](carla-context-interface-capstone-independent-review-20261206.md)
+- [daemon fixture三项计划修订独立复审](carla-daemon-semantics-fixture-plan-independent-rereview-20261206.md)
