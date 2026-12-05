@@ -145,6 +145,16 @@ class MetadataInventoryTests(unittest.TestCase):
                 mock.patch.object(runner.socket, "socket", side_effect=self.socket):
             yield
 
+    def verify_result(self, result):
+        attempt = Path(result["attempt_dir"])
+        evidence = entry.EvidenceIO(result["local_evidence_io"]["deadline"])
+        controls = entry.validate_control_records(
+            SimpleNamespace(path=attempt), result["commands"], self.identifier, result["name"],
+            build.FakeDocker(None, None).image_inspect(), evidence=evidence)
+        return entry.validate_copy_records(
+            attempt, result["extraction"]["copies"], self.identifier, evidence=evidence,
+            control_budget=controls, capture_budget=result["shared_budget"])
+
     def test_default_plan_has_no_transport_snapshot_or_filesystem_side_effect(self):
         with mock.patch.object(entry, "OUTPUT_ROOT", self.root), \
                 mock.patch.object(runner.subprocess, "Popen", side_effect=AssertionError("no child")), \
@@ -180,6 +190,9 @@ class MetadataInventoryTests(unittest.TestCase):
         self.assertTrue(result["cleaned"])
         self.assertEqual(result["shared_budget"]["parent_head_requests"], 82)
         self.assertEqual(result["shared_budget"]["package_metadata_members"], 14)
+        self.assertEqual(result["verified_original_input_budget"], result["shared_budget"])
+        self.assertLessEqual(result["local_evidence_io"]["completed_read_bytes"],
+                             result["local_evidence_io"]["reserved_read_bytes"])
         self.assertEqual(result["metadata"]["portable"]["container_id"], self.identifier)
         attempt = Path(result["attempt_dir"])
         self.assertEqual(json.loads((attempt / "inventory-result.json").read_bytes()), result)
@@ -317,12 +330,13 @@ class MetadataInventoryTests(unittest.TestCase):
             result = entry.execute()
         attempt = Path(result["attempt_dir"])
         (attempt / "package-metadata-0.tar").write_bytes(b"changed")
-        with self.assertRaisesRegex(ValueError, "original copy stream changed"):
-            entry.validate_copy_records(attempt, result["extraction"]["copies"], self.identifier)
+        with self.assertRaises(ValueError):
+            self.verify_result(result)
         (attempt / "control-0.stdout").write_bytes(b"[]")
         with self.assertRaisesRegex(ValueError, "original control stream changed"):
             entry.validate_control_records(SimpleNamespace(path=attempt), result["commands"], self.identifier,
-                                           result["name"], build.FakeDocker(None, None).image_inspect())
+                                           result["name"], build.FakeDocker(None, None).image_inspect(),
+                                           evidence=entry.EvidenceIO(result["local_evidence_io"]["deadline"]))
 
     def test_shared_sink_bounds_and_transport_operations_cannot_expand(self):
         budget = {"metadata_bytes": runner.BUILTIN_MAX_METADATA}
@@ -366,6 +380,253 @@ class MetadataInventoryTests(unittest.TestCase):
                     capture_output=True, timeout=5, preexec_fn=fixtures.child_limits)
                 self.assertEqual(completed.returncode, 0, completed.stderr)
                 self.assertFalse((packet / "__pycache__").exists())
+
+
+class MetadataReviewRegressionTests(unittest.TestCase):
+    setUp = MetadataInventoryTests.setUp
+    inspection = MetadataInventoryTests.inspection
+    control = MetadataInventoryTests.control
+    raw_copy = MetadataInventoryTests.raw_copy
+    socket = MetadataInventoryTests.socket
+    protocol = MetadataInventoryTests.protocol
+    verify_result = MetadataInventoryTests.verify_result
+
+    def capture(self):
+        with self.protocol():
+            value = entry.execute()
+        self.assertEqual(value["status"], "METADATA_INVENTORY_CAPTURED_UNEVALUATED", value["errors"])
+        return value
+
+    def reseal_raw(self, result, data):
+        row = result["extraction"]["copies"][0]
+        path = Path(result["attempt_dir"]) / row["raw_stdout"]["path"]
+        path.write_bytes(data)
+        row["raw_stdout"].update(private.identity(data))
+        row.update(raw_stdout_observed_bytes=len(data), raw_stdout_retained_bytes=len(data))
+
+    def tar(self, content=b"<Project/>", name=None, kind=build.tarfile.REGTYPE):
+        return build.builtin_tar([(name or Path(private.metadata_paths()[0]).name, kind, content, "")])
+
+    @contextmanager
+    def no_writes(self):
+        original_open = os.open
+        def readonly(path, flags, *args, **kwargs):
+            self.assertFalse(flags & (os.O_WRONLY | os.O_RDWR | os.O_CREAT | os.O_TRUNC | os.O_APPEND))
+            return original_open(path, flags, *args, **kwargs)
+        with mock.patch.object(os, "open", side_effect=readonly), \
+                mock.patch.object(os, "mkdir", side_effect=AssertionError("validation mkdir")), \
+                mock.patch.object(os, "unlink", side_effect=AssertionError("validation unlink")), \
+                mock.patch.object(os, "rename", side_effect=AssertionError("validation rename")):
+            yield
+
+    def test_resealed_different_raw_payload_is_rejected_by_actual_helper(self):
+        result = self.capture()
+        self.reseal_raw(result, self.tar(b"<Different/>"))
+        with self.no_writes(), self.assertRaisesRegex(ValueError, "raw payload differs"):
+            self.verify_result(result)
+        copied = Path(result["attempt_dir"]) / "input" / private.PACKAGE_METADATA_COPY
+        self.assertEqual((copied / private.PACKAGE_METADATA_FILES[0]).read_bytes(), b"<Project/>")
+
+    def test_retained_and_parser_split_fails_complete_entry_after_cleanup(self):
+        actual = self.raw_copy
+        def split(docker, identifier, source, consume, **kwargs):
+            def different(stream):
+                stream.read()
+                other = build.builtin_tar([(Path(source).name, build.tarfile.REGTYPE, b"<Different/>", "")])
+                return consume(io.BytesIO(other))
+            return actual(docker, identifier, source, different, **kwargs)
+        with mock.patch.object(self, "raw_copy", side_effect=split), self.protocol():
+            result = entry.execute()
+        self.assertEqual(result["status"], "METADATA_INVENTORY_INCOMPLETE")
+        self.assertTrue(result["cleaned"])
+        self.assertTrue(any("raw payload differs" in error for error in result["errors"]))
+        self.assertTrue(all(row["raw_returncode"] == 0 for row in result["extraction"]["copies"]))
+        self.assertEqual(len(self.copies), 14)
+
+    def test_write_free_verification_preserves_files_and_original_capture_counters(self):
+        result = self.capture()
+        attempt = Path(result["attempt_dir"])
+        def snapshot():
+            return {path.relative_to(attempt).as_posix(): (path.read_bytes(), path.stat().st_ino,
+                    path.stat().st_mtime_ns, path.stat().st_ctime_ns)
+                    for path in attempt.rglob("*") if path.is_file()}
+        before, counters = snapshot(), copy.deepcopy(result["shared_budget"])
+        with self.no_writes():
+            observed = self.verify_result(result)
+        self.assertEqual(observed, counters)
+        self.assertEqual(result["shared_budget"], counters)
+        self.assertEqual(snapshot(), before)
+        self.assertEqual(len(self.copies), 14)
+
+    def test_malformed_extra_link_pax_padding_and_trailer_reject_after_descriptor_reseal(self):
+        result = self.capture()
+        regular, basename = self.tar(), Path(private.metadata_paths()[0]).name
+        padding = bytearray(regular)
+        padding[512 + len(b"<Project/>")] = 1
+        trailer = bytearray(regular)
+        trailer[2048] = 1
+        cases = {
+            "truncated-header": regular[:511],
+            "duplicate": build.builtin_tar([(basename, build.tarfile.REGTYPE, b"<Project/>", ""),
+                                            (basename, build.tarfile.REGTYPE, b"<Project/>", "")]),
+            "extra-member": build.builtin_tar([(basename, build.tarfile.REGTYPE, b"<Project/>", ""),
+                                               ("extra", build.tarfile.REGTYPE, b"x", "")]),
+            "wrong-basename": self.tar(name="Other.props"),
+            "symlink": self.tar(kind=build.tarfile.SYMTYPE),
+            "sparse": self.tar(kind=build.tarfile.GNUTYPE_SPARSE),
+            "directory": self.tar(content=b"", kind=build.tarfile.DIRTYPE),
+            "global-pax": build.builtin_tar([("pax", build.tarfile.XGLTYPE, b"11 mtime=0\n", ""),
+                                             (basename, build.tarfile.REGTYPE, b"<Project/>", "")]),
+            "unsupported-pax": build.builtin_tar([("pax", build.tarfile.XHDTYPE, b"10 size=0\n", ""),
+                                                  (basename, build.tarfile.REGTYPE, b"<Project/>", "")]),
+            "payload-over-member-bound": self.tar(bytes(private.PACKAGE_METADATA_MAX_FILE + 1)),
+            "padding": bytes(padding), "trailer": bytes(trailer), "missing-end-block": regular[:1536],
+        }
+        for name, data in cases.items():
+            with self.subTest(name=name):
+                self.reseal_raw(result, data)
+                with self.no_writes(), self.assertRaises(ValueError):
+                    self.verify_result(result)
+
+    def test_verify_only_exact_modes_and_valid_bounded_pax_never_access_artifacts(self):
+        class NoArtifacts:
+            def __getattribute__(self, name):
+                raise AssertionError("verify-only artifact access: " + name)
+        evidence = entry.EvidenceIO(time.monotonic() + 10)
+        for options in (
+            {"verify_only": True}, {"verify_only": True, "metadata_index": True},
+            {"verify_only": True, "metadata_index": 14},
+            {"verify_only": True, "metadata_index": 0, "image_archive": task.IMAGE_LINK_INPUTS[0]},
+            {"verify_only": 1, "metadata_index": 0}, {"verify_only": None, "metadata_index": 0},
+        ):
+            with self.subTest(options=options), self.no_writes(), self.assertRaises(ValueError):
+                runner.extract_builtin_tar(io.BytesIO(self.tar()), NoArtifacts(), deadline=evidence.deadline,
+                                           watcher=evidence, **options)
+        pax = build.builtin_tar([("pax", build.tarfile.XHDTYPE, b"11 mtime=0\n", ""),
+                                 (Path(private.metadata_paths()[0]).name, build.tarfile.REGTYPE, b"<Project/>", "")])
+        with self.no_writes():
+            value = runner.extract_builtin_tar(
+                io.BytesIO(pax), NoArtifacts(), deadline=evidence.deadline, watcher=evidence,
+                metadata_index=0, verify_only=True)
+        self.assertEqual(value, {private.metadata_paths()[0]: private.identity(b"<Project/>")})
+
+    def test_recomputed_original_counter_mismatch_cannot_override_or_renew_failed_budget(self):
+        result = self.capture()
+        for key, value in (("transport_bytes", runner.BUILTIN_MAX_STREAM + 1),
+                           ("package_metadata_members", 28), ("physical_headers", True),
+                           ("metadata_bytes", result["shared_budget"]["metadata_bytes"] - 1)):
+            mutated = copy.deepcopy(result)
+            mutated["shared_budget"][key] = value
+            before = copy.deepcopy(mutated["shared_budget"])
+            with self.subTest(key=key), self.assertRaisesRegex(ValueError, "aggregate"):
+                self.verify_result(mutated)
+            self.assertEqual(mutated["shared_budget"], before)
+
+    def test_original_deadline_expires_during_final_source_seals_after_successful_cleanup(self):
+        original, calls = entry.source_seals, []
+        def delayed(**kwargs):
+            calls.append(kwargs["deadline"])
+            if len(calls) == 2:
+                self.clock = 121.0
+            return original(**kwargs)
+        with self.protocol(), mock.patch.object(entry.time, "monotonic", side_effect=lambda: self.clock), \
+                mock.patch.object(entry, "source_seals", side_effect=delayed):
+            result = entry.execute()
+        self.assertEqual(calls, [120.0, 120.0])
+        self.assertEqual(result["status"], "METADATA_INVENTORY_INCOMPLETE")
+        self.assertTrue(result["cleaned"])
+        self.assertTrue(any("original deadline" in error for error in result["errors"]))
+        self.assertEqual(len(self.calls), 7)
+        self.assertEqual(json.loads((Path(result["attempt_dir"]) / "inventory-result.json").read_bytes()), result)
+
+    def test_original_deadline_expires_during_final_raw_reparse(self):
+        actual = runner.extract_builtin_tar
+        def delayed(*args, **kwargs):
+            if kwargs.get("verify_only") is True and kwargs["metadata_index"] == 13:
+                reader, read = args[0], args[0].read
+                def eof(size):
+                    data = read(size)
+                    if not data:
+                        self.clock = 121.0
+                    return data
+                with mock.patch.object(reader, "read", side_effect=eof):
+                    return actual(*args, **kwargs)
+            return actual(*args, **kwargs)
+        with self.protocol(), mock.patch.object(entry.time, "monotonic", side_effect=lambda: self.clock), \
+                mock.patch.object(runner, "extract_builtin_tar", side_effect=delayed):
+            result = entry.execute()
+        self.assertEqual(result["status"], "METADATA_INVENTORY_INCOMPLETE")
+        self.assertTrue(result["cleaned"])
+        self.assertTrue(any("verification timeout" in error for error in result["errors"]))
+        self.assertEqual(len(self.copies), 14)
+        self.assertEqual(result["shared_budget"]["package_metadata_members"], 14)
+
+    def test_control_read_and_source_copy_expiry_preserve_failed_status(self):
+        actual_read, actual_write = task.read_bytes, runner.AttemptDirectory.write_new
+        for phase in ("control", "source"):
+            self.clock = 0.0
+            def delayed_read(path, *args, **kwargs):
+                value = actual_read(path, *args, **kwargs)
+                if phase == "control" and Path(path).name == "control-0.stdout":
+                    self.clock = 121.0
+                return value
+            def delayed_write(artifacts, relative, data, *args, **kwargs):
+                value = actual_write(artifacts, relative, data, *args, **kwargs)
+                if phase == "source" and relative.startswith("sources/"):
+                    self.clock = 121.0
+                return value
+            with self.subTest(phase=phase), self.protocol(), \
+                    mock.patch.object(entry.time, "monotonic", side_effect=lambda: self.clock), \
+                    mock.patch.object(task, "read_bytes", side_effect=delayed_read), \
+                    mock.patch.object(runner.AttemptDirectory, "write_new", delayed_write):
+                result = entry.execute()
+            self.assertEqual(result["status"], "METADATA_INVENTORY_INCOMPLETE")
+            self.assertEqual(result["cleaned"], phase == "control")
+            self.assertEqual(len(self.calls), 7 if phase == "control" else 0)
+            self.calls, self.copies, self.heads = [], [], []
+
+    def test_zero_byte_hash_and_eof_read_cannot_finish_after_original_deadline(self):
+        path = self.base / "empty"
+        path.write_bytes(b"")
+        evidence = entry.EvidenceIO(120.0)
+        original = task.file_identity
+        def delayed(*args, **kwargs):
+            self.assertEqual(kwargs["deadline"], 120.0)
+            value = original(*args, **kwargs)
+            self.clock = 121.0
+            return value
+        with mock.patch.object(entry.time, "monotonic", side_effect=lambda: self.clock), \
+                mock.patch.object(task, "file_identity", side_effect=delayed), \
+                self.assertRaisesRegex(ValueError, "original deadline"):
+            evidence.file_identity(path, task.MAX_JSON)
+        self.clock = 0.0
+        class DelayedEOF(io.BytesIO):
+            def read(inner, size):
+                data = super().read(size)
+                if not data:
+                    self.clock = 121.0
+                return data
+        with mock.patch.object(entry.time, "monotonic", side_effect=lambda: self.clock), \
+                self.assertRaisesRegex(ValueError, "verification timeout"):
+            runner.extract_builtin_tar(DelayedEOF(self.tar()), None, deadline=120.0, watcher=evidence,
+                                       metadata_index=0, verify_only=True)
+
+    def test_expiry_after_candidate_write_never_publishes_success(self):
+        actual = runner.AttemptDirectory.write_new
+        def delayed(artifacts, relative, data, *args, **kwargs):
+            value = actual(artifacts, relative, data, *args, **kwargs)
+            if relative == "inventory-result.pending":
+                self.clock = 121.0
+            return value
+        with self.protocol(), mock.patch.object(entry.time, "monotonic", side_effect=lambda: self.clock), \
+                mock.patch.object(runner.AttemptDirectory, "write_new", delayed):
+            result = entry.execute()
+        self.assertEqual(result["status"], "METADATA_INVENTORY_INCOMPLETE")
+        self.assertTrue(result["cleaned"])
+        attempt = Path(result["attempt_dir"])
+        self.assertTrue((attempt / "inventory-result.pending").exists())
+        self.assertEqual(json.loads((attempt / "inventory-result.json").read_bytes())["status"],
+                         "METADATA_INVENTORY_INCOMPLETE")
 
 
 class MetadataTransportTests(unittest.TestCase):

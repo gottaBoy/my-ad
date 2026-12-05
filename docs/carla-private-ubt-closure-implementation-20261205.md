@@ -286,3 +286,148 @@ runner/task pair. The previous reviewed cohort, E5 evidence and old helper
 identities were not rewritten. Actual metadata capture still requires
 independent review/final source freezing and separate execution approval;
 it cannot establish availability in advance, SDK closure or link success.
+
+## Correction After Independent Review e665270
+
+The implementation and identity table above describe the original
+`1edf391f0474dcc025e25032fb7d6c028694c089` checkpoint. Independent review
+`e665270e7d29568d34809549a79d404c68b4ecf2` identified two P2 defects:
+self-consistently resealed raw tar was not bound to the copied payload,
+and final validation could finish after the original deadline yet publish
+success. This follow-up corrects both acceptance conditions; independent
+rereview is still required. Whole T7.5/source/SDK/package/private-DLL/link
+status remains INCOMPLETE.
+
+`extract_builtin_tar(verify_only=False)` now has one narrow exact-bool
+verification mode, valid only with an exact fixed metadata index 0--13
+and no image-archive mode. It uses the same header/PAX/type/path/size/
+payload/padding/end-block/trailer parser. True never accesses an artifact
+path or pin, mkdirs, creates an output, writes, truncates or extracts to a
+temporary directory. Unsupported modes/types fail before mutations.
+Default False retains the existing extraction path and its checks.
+
+Final host verification opens each original indexed tar through the
+existing no-follow regular-file primitive. One bounded read pass computes
+its full raw identity while the shared strict parser computes the single
+member's payload identity. Both the retained descriptor and the fixed
+source/index must match. The decoded payload must equal the portable
+manifest's file identity, whose complete actual copied tree is sealed
+before and again after all raw reparses. The entry also retains its
+existing full container/inspection/manifest check. Resealing a different
+raw tar does not reseal the copied member, and a retained/parser stream
+split now fails the complete entry after preserving actual cleanup/exits.
+
+The verifier independently reconstructs the original input aggregate from
+the validated raw control files, 82 retained/reparsed HEAD records, 14
+stderr files and 14 reparsed tar streams. It checks the original shared
+raw/metadata/payload/header/member/count limits, and requires exact
+typed equality with the original capture counters. Bad, excessive,
+boolean, missing or different counters are rejected, never repaired.
+`verified_original_input_budget` is a recomputation, not a second capture
+or an allocation of another 14 copies. The capture counter object remains
+unchanged. New local verification reads are accounted separately and do
+not become newly observed transport bytes.
+
+One `EvidenceIO` instance carries the original absolute 120-second
+deadline from execute setup through initial/final source seals,
+source-copy reads/writes, retained stream hashes, control reads, raw
+reparses, copied-tree checks, retained source hashes and publication.
+Its file hashes pass that deadline to the existing identity primitive.
+Before/after checks cover bounded reads and hash calls, including empty
+files and EOF, and pure validation segments. Metadata-only shared
+collector/check reads and inspection hashes are similarly bracketed and
+use that same deadline; default build branches keep their old behavior.
+There is no new private-helper, task, E3 or public tool/path API.
+
+The local I/O ledger conservatively reserves per-operation upper bounds
+against the existing 600-GiB hash allowance and the narrower existing
+16384-entry count. The same instance spans capture and final validation;
+it is not reset per stage. A one-time 1-GiB/256-operation reservation
+covers the fixed existing collector/final-check adjacent-helper and
+metadata read segments outside the adapter; there are fewer than 256
+such segments, each bounded by 4 MiB. Each verify-only parser call also
+reserves the existing loader's three bounded adjacent-source reads.
+Explicit reads count completed bytes separately from reserved maxima;
+failed operations retain their reservation instead of inventing a
+completed measurement. All fixed reservations for this fourteen-file
+workflow remain below 6 GiB, within the existing 600-GiB total, and the
+actual tested local reads are much smaller. This bookkeeping creates no
+new file, source, package, transport or time authority.
+
+Success publication is now a separate bounded report step. After final
+source/pin checks, the candidate JSON is serialized, checked against the
+original deadline, written exclusively as `inventory-result.pending`,
+then checked again after the completed write and immediately before
+renaming to the authoritative `inventory-result.json`. Expiry before
+publication downgrades the final receipt to INCOMPLETE; a pending file is
+never authoritative or promoted after failure. The existing two-JSON
+report headroom covers a retained candidate plus failure receipt. After
+expiry only bounded failure facts may be retained, without new hashes,
+copies or successful validation. A cleanup already proven complete stays
+complete, and real raw exits/prefix evidence are preserved. This uses
+bounded deadline observations, not a claim of atomic filesystem/time
+attestation or preemption of a blocked filesystem operation.
+
+Correction validation used the final narrow combination of:
+
+```text
+test_carla_private_ubt_metadata_inventory
+test_carla_isolated_build.ImageBuiltinTarTests
+test_carla_private_link_ubt.PackageMetadataTests
+test_carla_private_link_ubt.SharedImageStreamTests
+```
+
+Result: 57 methods, 0 skips, 0 failures, 0 errors, 30.162 seconds, exit 0.
+This includes 11 new correction methods, the existing inventory/transport
+methods and relevant legacy extraction/shared-stream cases. An earlier
+10-method correction-only run passed in 17.580 seconds; those methods
+overlap the 57 and are not added to its count.
+
+The final command preserved tighter inherited limits:
+
+```sh
+timeout 100s env -u LD_LIBRARY_PATH -u LD_DEBUG -u LD_DEBUG_OUTPUT -u LD_AUDIT -u LD_PRELOAD \
+  python3 -I -B -S -c 'import json,os,resource,sys,time,unittest;os.sched_setaffinity(0,sorted(os.sched_getaffinity(0))[:2])
+for kind,ceiling in ((resource.RLIMIT_AS,1073741824),(resource.RLIMIT_CPU,75),(resource.RLIMIT_CORE,0),(resource.RLIMIT_FSIZE,16777216)):
+ soft,hard=resource.getrlimit(kind);bound=min([ceiling]+[value for value in(soft,hard) if value!=resource.RLIM_INFINITY]);resource.setrlimit(kind,(bound,bound))
+sys.path.insert(0,"tests");names=["test_carla_private_ubt_metadata_inventory","test_carla_isolated_build.ImageBuiltinTarTests","test_carla_private_link_ubt.PackageMetadataTests","test_carla_private_link_ubt.SharedImageStreamTests"];suite=unittest.defaultTestLoader.loadTestsFromNames(names);print(json.dumps({"planned_methods":suite.countTestCases(),"modules":names,"affinity":sorted(os.sched_getaffinity(0)),"limits":{str(k):resource.getrlimit(k)for k in(resource.RLIMIT_AS,resource.RLIMIT_CPU,resource.RLIMIT_CORE,resource.RLIMIT_FSIZE)}}),flush=True);started=time.monotonic();result=unittest.TextTestRunner(verbosity=1).run(suite);print(json.dumps({"actual_methods":result.testsRun,"skips":len(result.skipped),"failures":len(result.failures),"errors":len(result.errors),"elapsed_seconds":round(time.monotonic()-started,3)}),flush=True);sys.exit(not result.wasSuccessful())'
+```
+
+Observed affinity was `[0,1]`, AS 1 GiB, CPU 75 seconds, core zero and file
+16 MiB. Existing inert direct-Python transport children retain their
+original tighter child limits and reaping assertions. No real Docker,
+socket, image, HEAD, copy, .NET, SDK/package evaluation, compiler, linker,
+UE, target, GPU or resource-exhaustion workload ran.
+
+New actual-helper regressions reject both review mismatch repros,
+truncated/extra/duplicate/wrong-basename/link/sparse/directory/global-PAX/
+unsupported-PAX/oversize/padding/trailer/end-block cases, invalid verify
+mode types, and forged aggregate counters. Positive bounded PAX and
+unchanged capture pass. Write-operation guards and complete artifact
+byte/inode/mtime/ctime snapshots prove read-only verification. Deadline
+cases cover final source seals, the final raw EOF, zero-byte hashing,
+control reads, source-copy completion and expiry after candidate write;
+the final receipt stays INCOMPLETE and retains valid cleanup facts.
+
+For history, the independent review's exact original-revision combined
+178-method run passed with zero skips in 22.857 seconds. Its separate
+planned 15-method final-link run exited 137 after nine progress dots with
+no summary or established cause: that run remains INCOMPLETE, is not a
+pass or a product OOM finding, and was not blindly repeated here. Neither
+result substitutes for this correction's 57-method validation.
+
+Corrected source identities:
+
+| File | Bytes | SHA256 |
+| --- | ---: | --- |
+| `inventory_private_ubt_metadata.py` | 34352 | `958429d7f603753fdae15d1c9343fb38f18b85c8db10e62ff42d80f9abcf9153` |
+| `run_isolated_baseline.py` | 141071 | `34a0f6527053386e33e0116d5da80eab16d616e726b193dbe4c89f1003936a3d` |
+| `test_carla_private_ubt_metadata_inventory.py` | 43098 | `0e7afc194260f79e8774eb70f35d8c9c6ed0095e2b3850c579115de6452127bb` |
+| `isolated_build_task.py` (unchanged) | 69241 | `c7b6c9cc6f0727a4d592cea5f151caf234f320407c7c76e47559233ee9c96451` |
+| `ue_private_link_ubt.py` (unchanged) | 80236 | `3a352078448a4f4f492d7b56a5692296866eb1f24c485bd9d15b668ffde0a832` |
+
+The coordinator owns registration of the new exact runner/task pair after
+independent acceptance. The 246-member/726-ancestor/1944-HEAD seed set
+remains a proposal; capture authority remains 14/41/82. No NuGet.Config
+contents or SDK seeds were read, the 39th call remains unauthorized, and
+no real capture or build evidence is claimed by these synthetic results.

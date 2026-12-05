@@ -5,8 +5,10 @@ from __future__ import annotations
 
 import argparse
 from datetime import datetime, timezone
+import hashlib
 import importlib.util
 import json
+import math
 import os
 from pathlib import Path
 import re
@@ -37,8 +39,83 @@ SOURCE_PATHS = {
 }
 
 
-def source_seals():
-    return {name: task.file_identity(path, task.MAX_JSON)
+class EvidenceIO:
+    """One deadline and conservative read reservations within the existing I/O caps."""
+
+    def __init__(self, deadline):
+        if type(deadline) not in (int, float) or not math.isfinite(deadline):
+            raise ValueError("metadata inventory requires its original absolute deadline")
+        self.deadline = deadline
+        self.state = {"deadline": deadline, "file_operations": 0, "reserved_read_bytes": 0,
+                      "completed_read_bytes": 0, "max_read_bytes": task.MAX_HASH_BYTES,
+                      "max_file_operations": task.BUILTIN_MAX_ENTRIES}
+
+    def check(self):
+        if time.monotonic() >= self.deadline:
+            raise ValueError("metadata inventory original deadline expired")
+
+    def reserve(self, limit, *, operations=1):
+        self.check()
+        if type(limit) is not int or limit < 0 or type(operations) is not int or operations <= 0:
+            raise ValueError("metadata inventory local read reservation type")
+        self.state["file_operations"] += operations
+        self.state["reserved_read_bytes"] += limit
+        if self.state["file_operations"] > task.BUILTIN_MAX_ENTRIES \
+                or self.state["reserved_read_bytes"] > task.MAX_HASH_BYTES:
+            raise ValueError("metadata inventory existing local hash/read allowance exceeded")
+
+    def read_bytes(self, path, limit=task.MAX_JSON):
+        self.reserve(limit)
+        data = task.read_bytes(path, limit)
+        self.state["completed_read_bytes"] += len(data)
+        self.check()
+        return data
+
+    def file_identity(self, path, limit=task.MAX_FILE, owned=True, deadline=None):
+        if deadline is not None and deadline != self.deadline:
+            raise ValueError("metadata inventory local hash deadline differs")
+        self.reserve(limit)
+        value = task.file_identity(path, limit, owned=owned, deadline=self.deadline)
+        self.state["completed_read_bytes"] += value["bytes"]
+        self.check()
+        return value
+
+    def api(self):
+        api = task.evidence_api()
+        api.read_bytes, api.file_identity = self.read_bytes, self.file_identity
+        return api
+
+    def sample(self):
+        self.check()
+
+
+class RawVerificationReader:
+    def __init__(self, stream, evidence, aggregate):
+        self.stream, self.evidence, self.aggregate = stream, evidence, aggregate
+        self.digest, self.size = hashlib.sha256(), 0
+
+    def read(self, size):
+        self.evidence.check()
+        block = self.stream.read(min(size, max(0, runner.BUILTIN_MAX_STREAM
+                                              - self.aggregate["transport_bytes"]) + 1))
+        self.evidence.state["completed_read_bytes"] += len(block)
+        self.size += len(block)
+        self.digest.update(block)
+        self.aggregate["transport_bytes"] += len(block)
+        if self.aggregate["transport_bytes"] > runner.BUILTIN_MAX_STREAM:
+            raise ValueError("metadata inventory original raw aggregate exceeded")
+        self.evidence.check()
+        return block
+
+    def identity(self):
+        return {"bytes": self.size, "sha256": self.digest.hexdigest()}
+
+
+def source_seals(*, deadline, evidence):
+    if deadline != evidence.deadline:
+        raise ValueError("metadata inventory source deadline differs")
+    evidence.check()
+    return {name: evidence.file_identity(path, task.MAX_JSON, deadline=deadline)
             for name, path in SOURCE_PATHS.items()}
 
 
@@ -97,10 +174,10 @@ class CaptureSink:
         self.stream.flush()
 
 
-def retained_stream(artifacts, path, limit, deadline, stream):
+def retained_stream(artifacts, path, limit, evidence, stream):
     try:
         stream.flush()
-        return {"path": path, **task.file_identity(artifacts.path / path, limit, deadline=deadline)}
+        return {"path": path, **evidence.file_identity(artifacts.path / path, limit)}
     except (OSError, ValueError) as error:
         return {"path": path, "verification": "INCOMPLETE", "error": str(error)[:4096]}
 
@@ -126,8 +203,11 @@ def daemon_observations(extraction):
 class InventoryDocker(runner.DockerCLI):
     """Use the reviewed transport, with no start/stop/kill/exec operation."""
 
-    def __init__(self, attempt, artifacts, *, name, deadline, watcher, budget, records):
+    def __init__(self, attempt, artifacts, *, name, deadline, watcher, budget, records, evidence):
         super().__init__(attempt, artifacts)
+        if evidence.deadline != deadline:
+            raise ValueError("metadata inventory transport deadline differs")
+        self.evidence = evidence
         self.artifacts, self.name = artifacts, name
         self.deadline, self.watcher, self.budget, self.records = deadline, watcher, budget, records
         self.identifier = None
@@ -164,7 +244,7 @@ class InventoryDocker(runner.DockerCLI):
                     sinks=(output, errors), check=False, watcher=self.watcher, state=row)
             finally:
                 for key, sink in (("stdout", output), ("stderr", errors)):
-                    measured = retained_stream(self.artifacts, row[key], task.MAX_JSON, self.deadline, sink)
+                    measured = retained_stream(self.artifacts, row[key], task.MAX_JSON, self.evidence, sink)
                     row[key + "_identity"] = {field: value for field, value in measured.items() if field != "path"}
                     row[key + "_retained_bytes"] = measured.get("bytes")
             if check and result.returncode != 0:
@@ -194,9 +274,9 @@ class InventoryDocker(runner.DockerCLI):
                     stderr=errors, state=state, budget=budget, raw_stdout=stdout)
             finally:
                 state["raw_stdout"] = retained_stream(
-                    self.artifacts, path, runner.BUILTIN_MAX_STREAM, self.deadline, stdout)
+                    self.artifacts, path, runner.BUILTIN_MAX_STREAM, self.evidence, stdout)
                 state["raw_stderr"] = retained_stream(
-                    self.artifacts, f"package-metadata-{index}.stderr", task.MAX_JSON, self.deadline, errors)
+                    self.artifacts, f"package-metadata-{index}.stderr", task.MAX_JSON, self.evidence, errors)
                 state["raw_stdout_retained_bytes"] = state["raw_stdout"].get("bytes")
                 state["raw_stderr_observed_bytes"] = errors.size
                 state["raw_stderr_retained_bytes"] = state["raw_stderr"].get("bytes")
@@ -225,8 +305,9 @@ def cleanup(docker, identifier, name, attempt):
     return result
 
 
-def validate_control_records(artifacts, records, identifier, name, image):
+def validate_control_records(artifacts, records, identifier, name, image, *, evidence):
     """Bind parsed inspections to the retained original control stdout bytes."""
+    evidence.check()
     fields = {"argv", "raw_returncode", "stdout", "stderr", "stdout_bytes", "stderr_bytes",
               "capture_complete", "stdout_identity", "stderr_identity",
               "stdout_retained_bytes", "stderr_retained_bytes"}
@@ -242,13 +323,14 @@ def validate_control_records(artifacts, records, identifier, name, image):
         *(["container", "inspect", identifier] for _ in range(4)),
         ["container", "rm", identifier],
     ]
-    inspections = []
+    inspections, control_bytes = [], 0
     for index, (row, argv) in enumerate(zip(records, expected)):
         if row["argv"] != argv or row["stdout"] != f"control-{index}.stdout" \
                 or row["stderr"] != f"control-{index}.stderr":
             raise ValueError("metadata inventory control origin/order differs")
-        data = task.read_bytes(artifacts.path / row["stdout"], task.MAX_JSON)
-        errors = task.read_bytes(artifacts.path / row["stderr"], task.MAX_JSON)
+        data = evidence.read_bytes(artifacts.path / row["stdout"], task.MAX_JSON)
+        errors = evidence.read_bytes(artifacts.path / row["stderr"], task.MAX_JSON)
+        control_bytes += len(data) + len(errors)
         if not private.same(private.identity(data), row["stdout_identity"]) \
                 or not private.same(private.identity(errors), row["stderr_identity"]) \
                 or type(row.get("stdout_bytes")) is not int or row["stdout_bytes"] != len(data) \
@@ -268,12 +350,61 @@ def validate_control_records(artifacts, records, identifier, name, image):
                                       task.COMPILE_LINK_PROFILE, metadata_only=True)
             inspections.append(inspection)
     for phase, inspection in zip(("before", "after"), inspections[1:3]):
-        if not private.same(task.strict_json(task.read_bytes(
+        if not private.same(task.strict_json(evidence.read_bytes(
                 artifacts.path / ("package-metadata-" + phase + ".json"))), inspection):
             raise ValueError("metadata inventory serialized copy inspection origin differs")
+    evidence.check()
+    return {
+        "transport_bytes": control_bytes, "stream_bytes": 0, "metadata_bytes": control_bytes,
+        "physical_headers": 7, "logical_entries": 7, "parent_head_requests": 0,
+        "payload_bytes": 0, "package_metadata_payload": 0, "package_metadata_members": 0,
+    }
 
 
-def validate_copy_records(attempt, rows, identifier):
+ORIGINAL_LIMITS = {
+    "transport_bytes": runner.BUILTIN_MAX_STREAM, "stream_bytes": runner.BUILTIN_MAX_STREAM,
+    "metadata_bytes": runner.BUILTIN_MAX_METADATA, "physical_headers": task.BUILTIN_MAX_ENTRIES,
+    "logical_entries": task.BUILTIN_MAX_ENTRIES, "parent_head_requests": 82,
+    "payload_bytes": task.BUILTIN_MAX_BYTES, "package_metadata_payload": private.PACKAGE_METADATA_MAX_BYTES,
+    "package_metadata_members": 14,
+}
+
+
+def check_original_bounds(value):
+    if type(value) is not dict or set(value) != set(ORIGINAL_LIMITS) or any(
+            type(value[key]) is not int or not 0 <= value[key] <= maximum
+            for key, maximum in ORIGINAL_LIMITS.items()):
+        raise ValueError("metadata inventory original aggregate bounds/counters differ")
+
+
+def validate_copy_records(attempt, rows, identifier, *, evidence, control_budget, capture_budget):
+    evidence.check()
+    check_original_bounds(capture_budget)
+    check_original_bounds(control_budget)
+    aggregate = control_budget.copy()
+    # This is local revalidation of retained inputs, not new transport or copies.
+    copied = private.load_copied_metadata(attempt / "input", evidence.api(), deadline=evidence.deadline)
+    evidence.check()
+    if copied["portable"]["container_id"] != identifier:
+        raise ValueError("metadata inventory copied file container identity differs")
+    expected_files = {row["source_path"]: {key: row[key] for key in ("bytes", "sha256")}
+                      for row in copied["portable"]["files"]}
+    parent_data = evidence.read_bytes(attempt / "input" / private.PACKAGE_PARENT_MANIFEST)
+    if not private.same(private.identity(parent_data), {
+            key: copied["portable"]["parent_evidence"][key] for key in ("bytes", "sha256")}):
+        raise ValueError("metadata inventory parent evidence changed during raw verification")
+    parents = private.validate_parent_evidence(parent_data, identifier)
+    evidence.check()
+    for phase in ("before", "after"):
+        for row in parents[phase]:
+            evidence.check()
+            size = sum(len(private.base64.b64decode(row[key], validate=True)) for key in ("request", "response"))
+            size += len(json.dumps(row["stat"], indent=2, sort_keys=True).encode())
+            for key in ("transport_bytes", "stream_bytes", "metadata_bytes"):
+                aggregate[key] += size
+            for key in ("physical_headers", "logical_entries", "parent_head_requests"):
+                aggregate[key] += 1
+            check_original_bounds(aggregate)
     if type(rows) is not list or len(rows) != 14:
         raise ValueError("metadata inventory copy set incomplete")
     for index, row in enumerate(rows):
@@ -282,13 +413,12 @@ def validate_copy_records(attempt, rows, identifier):
                 or type(row.get("raw_returncode")) is not int or row["raw_returncode"] != 0 \
                 or row.get("raw_stdout_complete") is not True:
             raise ValueError("metadata inventory original copy command/exit differs")
-        for key, suffix, limit in (("raw_stdout", ".tar", runner.BUILTIN_MAX_STREAM),
-                                   ("raw_stderr", ".stderr", task.MAX_JSON)):
+        for key, suffix in (("raw_stdout", ".tar"), ("raw_stderr", ".stderr")):
             value = row.get(key)
             if type(value) is not dict or set(value) != {"path", "bytes", "sha256"} \
                     or value["path"] != f"package-metadata-{index}" + suffix \
-                    or not private.same(task.file_identity(attempt / value["path"], limit),
-                                        {name: value[name] for name in ("bytes", "sha256")}):
+                    or type(value["bytes"]) is not int or value["bytes"] < 0 \
+                    or type(value["sha256"]) is not str or not re.fullmatch(r"[0-9a-f]{64}", value["sha256"]):
                 raise ValueError("metadata inventory original copy stream changed")
         if type(row.get("raw_stdout_observed_bytes")) is not int \
                 or row["raw_stdout_observed_bytes"] != row["raw_stdout"]["bytes"] \
@@ -300,13 +430,84 @@ def validate_copy_records(attempt, rows, identifier):
                 or type(row.get("raw_stderr_retained_bytes")) is not int \
                 or row["raw_stderr_retained_bytes"] != row["raw_stderr"]["bytes"]:
             raise ValueError("metadata inventory original copy stderr was only a prefix")
+        observed_errors = evidence.file_identity(attempt / row["raw_stderr"]["path"], task.MAX_JSON)
+        if not private.same(observed_errors, {key: row["raw_stderr"][key] for key in ("bytes", "sha256")}):
+            raise ValueError("metadata inventory original copy stream changed")
+        for key in ("transport_bytes", "metadata_bytes"):
+            aggregate[key] += observed_errors["bytes"]
+        check_original_bounds(aggregate)
+        evidence.reserve(runner.BUILTIN_MAX_STREAM)
+        # The existing adjacent helper loader has three bounded source-read
+        # segments; reserve their worst case without creating a new hash budget.
+        evidence.reserve(3 * task.MAX_JSON, operations=3)
+        with task.regular_file(attempt / row["raw_stdout"]["path"], runner.BUILTIN_MAX_STREAM) as (stream, _):
+            raw = RawVerificationReader(stream, evidence, aggregate)
+            files = runner.extract_builtin_tar(
+                raw, None, deadline=evidence.deadline, watcher=evidence, budget=aggregate,
+                metadata_index=index, verify_only=True)
+            if not private.same(raw.identity(), {key: row["raw_stdout"][key] for key in ("bytes", "sha256")}):
+                raise ValueError("metadata inventory original copy stream changed")
+        evidence.check()
+        source = private.metadata_paths()[index]
+        if not private.same(files, {source: expected_files[source]}):
+            raise ValueError("metadata inventory original raw payload differs from sealed copied member")
+        check_original_bounds(aggregate)
+    if not private.same(aggregate, capture_budget):
+        raise ValueError("metadata inventory recomputed original aggregate differs from capture counters")
+    final_copied = private.load_copied_metadata(
+        attempt / "input", evidence.api(), deadline=evidence.deadline)
+    if not private.same(final_copied, copied):
+        raise ValueError("metadata inventory copied tree changed during original raw verification")
+    evidence.check()
+    return aggregate
+
+
+def persist_result(artifacts, result, evidence):
+    def serialized():
+        data = (json.dumps(result, indent=2, sort_keys=True) + "\n").encode()
+        if len(data) > task.MAX_JSON:
+            raise ValueError("metadata inventory result exceeds JSON bound; raw artifacts retained")
+        return data
+
+    if result["status"] == "METADATA_INVENTORY_CAPTURED_UNEVALUATED":
+        try:
+            evidence.check()
+            data = serialized()
+            evidence.check()
+            artifacts.write_new("inventory-result.pending", data)
+            artifacts.pins.check()
+            evidence.check()
+            parent = artifacts.directory_fd()
+            try:
+                os.stat("inventory-result.json", dir_fd=parent, follow_symlinks=False)
+            except FileNotFoundError:
+                pass
+            else:
+                raise ValueError("metadata inventory final report already exists")
+            evidence.check()
+            os.rename("inventory-result.pending", "inventory-result.json",
+                      src_dir_fd=parent, dst_dir_fd=parent)
+            return
+        except (OSError, ValueError) as error:
+            result["status"] = "METADATA_INVENTORY_INCOMPLETE"
+            result["errors"].append(str(error))
+    # After expiry only the bounded failure record may be written. A pending
+    # candidate is not an authoritative receipt and is never promoted on error.
+    artifacts.write_new("inventory-result.json", serialized())
 
 
 def execute(docker_factory=InventoryDocker):
     if (os.geteuid(), os.getegid()) != (1000, 1000):
         raise ValueError("metadata inventory requires invoking uid:gid 1000:1000")
+    deadline = time.monotonic() + task.BUILTIN_MAX_SECONDS
+    evidence = EvidenceIO(deadline)
+    # The fixed collector and final shared check perform fewer than 256
+    # adjacent-helper/metadata read segments, each bounded by MAX_JSON.
+    evidence.reserve(256 * task.MAX_JSON, operations=256)
+    evidence.state["shared_helper_reserved_read_bytes"] = 256 * task.MAX_JSON
     result = {**plan(), "status": "METADATA_INVENTORY_INCOMPLETE", "errors": [], "cleaned": False,
               "commands": [], "extraction": {}, "shared_budget": {}}
+    result["local_evidence_io"] = evidence.state
     attempt = Path(result["attempt_dir"])
     if attempt.parent != OUTPUT_ROOT or not re.fullmatch(NAME_PATTERN, attempt.name):
         raise ValueError("metadata inventory fixed attempt path")
@@ -329,17 +530,19 @@ def execute(docker_factory=InventoryDocker):
             artifacts.mkdir("input")
             artifacts.mkdir("sources")
             docker = identifier = monitor = image = copied = None
-            deadline = time.monotonic() + task.BUILTIN_MAX_SECONDS
             try:
                 monitor = runner.DiskMonitor(attempt, pins)
                 monitor.start()
-                result["sources"] = source_seals()
-                private.metadata_cohort(task.read_bytes(SOURCE_PATHS[private.ASSET_UNION_NAME]))
+                result["sources"] = source_seals(deadline=deadline, evidence=evidence)
+                private.metadata_cohort(evidence.read_bytes(SOURCE_PATHS[private.ASSET_UNION_NAME]))
+                evidence.check()
                 for filename, source in SOURCE_PATHS.items():
-                    artifacts.write_new("sources/" + filename, task.read_bytes(source))
+                    evidence.check()
+                    artifacts.write_new("sources/" + filename, evidence.read_bytes(source))
+                    evidence.check()
                 docker = docker_factory(
                     attempt, artifacts, name=attempt.name, deadline=deadline, watcher=monitor,
-                    budget=result["shared_budget"], records=result["commands"])
+                    budget=result["shared_budget"], records=result["commands"], evidence=evidence)
                 image = docker.image_inspect()
                 runner.validate_image(image)
                 artifacts.write_json("image-inspect.json", image)
@@ -356,14 +559,16 @@ def execute(docker_factory=InventoryDocker):
                 result["metadata"] = copied
                 result["documents"] = []
                 for index, relative in enumerate(private.PACKAGE_METADATA_FILES):
+                    evidence.check()
                     row = {"path": relative, "status": "INCOMPLETE"}
                     try:
-                        row.update(private.inspect_metadata_document(task.read_bytes(
+                        row.update(private.inspect_metadata_document(evidence.read_bytes(
                             attempt / "input" / private.PACKAGE_METADATA_COPY / relative,
                             private.PACKAGE_METADATA_MAX_FILE), index))
                     except (ValueError, private.ET.ParseError) as error:
                         row["error"] = str(error)
                     result["documents"].append(row)
+                    evidence.check()
             except (OSError, ValueError, subprocess.SubprocessError) as error:
                 result["errors"].append(str(error))
             finally:
@@ -380,28 +585,33 @@ def execute(docker_factory=InventoryDocker):
                     result["disk_monitor"] = monitor.report()
                 result["observed_daemon_headers_untrusted"] = daemon_observations(result["extraction"])
             try:
+                evidence.check()
                 if monitor is None or not result["cleaned"] or copied is None:
                     raise ValueError("metadata inventory capture/cleanup incomplete")
                 runner.validate_disk_monitor(
                     result["disk_monitor"], attempt, runner.BindPins.identity(os.fstat(pins.private_fd(attempt))))
                 runner.validate_report_headroom(result["disk_monitor"])
-                validate_control_records(artifacts, result["commands"], identifier, attempt.name, image)
-                validate_copy_records(attempt, result["extraction"].get("copies"), identifier)
+                control_budget = validate_control_records(
+                    artifacts, result["commands"], identifier, attempt.name, image, evidence=evidence)
+                result["verified_original_input_budget"] = validate_copy_records(
+                    attempt, result["extraction"].get("copies"), identifier, evidence=evidence,
+                    control_budget=control_budget, capture_budget=result["shared_budget"])
                 runner.check_package_metadata(
                     attempt, copied, identifier, attempt.name, None, deadline=deadline, metadata_only=True)
-                if not private.same(source_seals(), result["sources"]):
+                evidence.check()
+                if not private.same(source_seals(deadline=deadline, evidence=evidence), result["sources"]):
                     raise ValueError("metadata inventory source cohort changed during capture")
                 for filename, expected in result["sources"].items():
-                    if not private.same(task.file_identity(attempt / "sources" / filename), expected):
+                    if not private.same(evidence.file_identity(
+                            attempt / "sources" / filename, task.MAX_JSON), expected):
                         raise ValueError("metadata inventory retained source bytes changed")
                 pins.check()
+                evidence.check()
                 if not result["errors"]:
                     result["status"] = "METADATA_INVENTORY_CAPTURED_UNEVALUATED"
             except (OSError, ValueError) as error:
                 result["errors"].append(str(error))
-            if len(json.dumps(result, indent=2, sort_keys=True).encode()) + 1 > task.MAX_JSON:
-                raise ValueError("metadata inventory result exceeds JSON bound; raw artifacts retained")
-            artifacts.write_json("inventory-result.json", result)
+            persist_result(artifacts, result, evidence)
     return result
 
 

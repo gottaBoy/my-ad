@@ -494,8 +494,13 @@ def parse_builtin_pax(data: bytes) -> dict:
 
 
 def extract_builtin_tar(stream, artifacts: AttemptDirectory, *, deadline, watcher, state=None,
-                        image_archive=None, budget=None, metadata_index=None) -> dict:
+                        image_archive=None, budget=None, metadata_index=None, verify_only=False) -> dict:
     """Read plain tar headers; never let an archive choose filesystem operations."""
+    if type(verify_only) is not bool or verify_only and (
+            type(metadata_index) is not int or not 0 <= metadata_index < 14 or image_archive is not None):
+        raise ValueError("verify-only tar mode requires one exact indexed package metadata file")
+    if verify_only and time.monotonic() >= deadline:
+        raise ValueError("image metadata verification timeout")
     package = source = destination_relative = None
     if metadata_index is not None:
         package, _ = task.load_fixed_module(HERE / task.PRIVATE_HELPER, "ue_private_link_ubt")
@@ -504,8 +509,9 @@ def extract_builtin_tar(stream, artifacts: AttemptDirectory, *, deadline, watche
             raise ValueError("unknown fixed package metadata index/mode")
         source = package.metadata_paths()[metadata_index]
         destination_relative = package.PACKAGE_METADATA_FILES[metadata_index]
-        copy_root = artifacts.path / "input" / package.PACKAGE_METADATA_COPY
-        artifacts.pins.private_fd(copy_root)
+        copy_root = None if verify_only else artifacts.path / "input" / package.PACKAGE_METADATA_COPY
+        if not verify_only:
+            artifacts.pins.private_fd(copy_root)
     elif image_archive is not None:
         if image_archive not in task.IMAGE_LINK_INPUTS:
             raise ValueError("unknown fixed image archive")
@@ -526,6 +532,8 @@ def extract_builtin_tar(stream, artifacts: AttemptDirectory, *, deadline, watche
             raise ValueError("image builtin extraction timeout")
         watcher.sample()
         block = stream.read(min(size, BUILTIN_MAX_STREAM - budget.get("stream_bytes", 0) + 1))
+        if verify_only and time.monotonic() >= deadline:
+            raise ValueError("image metadata verification timeout")
         if not isinstance(block, bytes) or len(block) > size:
             raise ValueError("invalid bounded image builtin stream read")
         stream_bytes += len(block)
@@ -641,24 +649,34 @@ def extract_builtin_tar(stream, artifacts: AttemptDirectory, *, deadline, watche
                     or budget["package_metadata_members"] > len(package.metadata_paths()):
                 raise ValueError("package metadata incremental byte/member bound exceeded")
         relative = destination_relative if package else name if image_archive is not None else name[len("include/"):]
-        destination = copy_root / relative
+        destination = None if verify_only else copy_root / relative
         digest, remaining = hashlib.sha256(), member.size
-        with task.directory_fd(destination.parent) as parent:
-            fd = os.open(destination.name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
-                         0o600, dir_fd=parent)
-            with os.fdopen(fd, "wb") as target:
-                initial = os.fstat(target.fileno())
-                while remaining:
-                    data = exact(min(65536, remaining))
+
+        @contextmanager
+        def output_file():
+            if verify_only:
+                yield None
+                return
+            with task.directory_fd(destination.parent) as parent:
+                fd = os.open(destination.name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
+                             0o600, dir_fd=parent)
+                with os.fdopen(fd, "wb") as target:
+                    initial = os.fstat(target.fileno())
+                    yield target
+                    target.flush()
+                    current = os.stat(destination.name, dir_fd=parent, follow_symlinks=False)
+                    if BindPins.identity(current) != BindPins.identity(initial) \
+                            or current.st_nlink != 1 or current.st_size != member.size \
+                            or current.st_uid != os.geteuid():
+                        raise ValueError("image builtin output inode changed")
+
+        with output_file() as target:
+            while remaining:
+                data = exact(min(65536, remaining))
+                if target is not None:
                     target.write(data)
-                    digest.update(data)
-                    remaining -= len(data)
-                target.flush()
-                current = os.stat(destination.name, dir_fd=parent, follow_symlinks=False)
-                if BindPins.identity(current) != BindPins.identity(initial) \
-                        or current.st_nlink != 1 or current.st_size != member.size \
-                        or current.st_uid != os.geteuid():
-                    raise ValueError("image builtin output inode changed")
+                digest.update(data)
+                remaining -= len(data)
         padding = (-member.size) % 512
         if padding and any(metadata(padding)):
             raise ValueError("nonzero image builtin tar file padding")
@@ -670,6 +688,8 @@ def extract_builtin_tar(stream, artifacts: AttemptDirectory, *, deadline, watche
     if single_file is not None:
         if set(files) != {single_file}:
             raise ValueError("image archive tar file set differs")
+        if verify_only and time.monotonic() >= deadline:
+            raise ValueError("image metadata verification timeout")
         return files
     data = b"".join((json.dumps({"path": path, **identity}, sort_keys=True) + "\n").encode()
                     for path, identity in sorted(files.items()))
@@ -699,21 +719,34 @@ def check_image_link_seals(input_dir: Path, expected: dict, *, deadline=None) ->
     return observed
 
 
+def check_metadata_deadline(deadline):
+    if type(deadline) not in (int, float) or not math.isfinite(deadline) or time.monotonic() >= deadline:
+        raise ValueError("metadata-only operation requires the original unexpired deadline")
+
+
+def read_metadata_bytes(path, deadline):
+    check_metadata_deadline(deadline)
+    data = task.read_bytes(path)
+    check_metadata_deadline(deadline)
+    return data
+
+
 def check_package_metadata(attempt, expected, identifier, name, preparation, *, deadline=None,
                            metadata_only=False):
     metadata_mode(metadata_only, preparation, task.COMPILE_LINK_PROFILE)
-    if metadata_only and (type(deadline) not in (int, float) or not math.isfinite(deadline)
-                          or time.monotonic() >= deadline):
-        raise ValueError("metadata-only validation requires the original unexpired deadline")
+    if metadata_only:
+        check_metadata_deadline(deadline)
     module, _ = task.load_fixed_module(HERE / task.PRIVATE_HELPER, "ue_private_link_ubt")
     observed = module.load_copied_metadata(
         attempt / "input", task.evidence_api(),
         deadline=deadline if metadata_only else deadline or time.monotonic() + 120)
+    if metadata_only:
+        check_metadata_deadline(deadline)
     if not module.same(observed, expected) or observed["portable"]["container_id"] != identifier:
         raise ValueError("independent package metadata copy/manifest seals changed")
     for phase in ("before", "after"):
         path = attempt / ("package-metadata-" + phase + ".json")
-        data = task.read_bytes(path)
+        data = read_metadata_bytes(path, deadline) if metadata_only else task.read_bytes(path)
         if not module.same(module.identity(data), observed["portable"]["inspections"][phase]):
             raise ValueError("package metadata full container inspection bytes changed")
         inspection = task.strict_json(data)
@@ -724,17 +757,22 @@ def check_package_metadata(attempt, expected, identifier, name, preparation, *, 
             if any(Path(source).is_relative_to(destination) or destination.is_relative_to(Path(source))
                    for source in module.metadata_parent_paths()):
                 raise ValueError("package metadata source has an overlapping mount")
+    if metadata_only:
+        check_metadata_deadline(deadline)
     return observed
 
 
 def collect_package_metadata(artifacts, docker, identifier, name, preparation, *,
                              deadline, watcher, budget, state, metadata_only=False):
     metadata_mode(metadata_only, preparation, task.COMPILE_LINK_PROFILE)
-    if metadata_only and (type(deadline) not in (int, float) or not math.isfinite(deadline)
-                          or time.monotonic() >= deadline):
-        raise ValueError("metadata-only collection requires the original unexpired deadline")
+    if metadata_only:
+        check_metadata_deadline(deadline)
     module, _ = task.load_fixed_module(HERE / task.PRIVATE_HELPER, "ue_private_link_ubt")
-    module.metadata_cohort(task.read_bytes(HERE.parent.parent / "config/carla" / module.ASSET_UNION_NAME))
+    cohort_path = HERE.parent.parent / "config/carla" / module.ASSET_UNION_NAME
+    module.metadata_cohort(read_metadata_bytes(cohort_path, deadline)
+                           if metadata_only else task.read_bytes(cohort_path))
+    if metadata_only:
+        check_metadata_deadline(deadline)
     root = artifacts.pins.mkdir(artifacts.path / "input", module.PACKAGE_METADATA_COPY)
     directories = {parent for relative in module.PACKAGE_METADATA_FILES
                    for parent in Path(relative).parents if str(parent) != "."}
@@ -757,7 +795,13 @@ def collect_package_metadata(artifacts, docker, identifier, name, preparation, *
         validate_container(inspection, identifier, name, preparation, artifacts.path, task.COMPILE_LINK_PROFILE,
                            metadata_only=metadata_only)
         artifacts.write_json("package-metadata-" + phase + ".json", inspection)
-        inspections[phase] = task.file_identity(artifacts.path / ("package-metadata-" + phase + ".json"))
+        inspection_path = artifacts.path / ("package-metadata-" + phase + ".json")
+        if metadata_only:
+            check_metadata_deadline(deadline)
+            inspections[phase] = task.file_identity(inspection_path, deadline=deadline)
+            check_metadata_deadline(deadline)
+        else:
+            inspections[phase] = task.file_identity(inspection_path)
         parent_state = []
         state["parents"][phase] = parent_state
         try:
@@ -781,6 +825,8 @@ def collect_package_metadata(artifacts, docker, identifier, name, preparation, *
     module.validate_metadata_manifest(json.dumps(value).encode(), files)
     artifacts.write_json("input/" + module.PACKAGE_METADATA_MANIFEST, value)
     observed = module.load_copied_metadata(artifacts.path / "input", task.evidence_api(), deadline=deadline)
+    if metadata_only:
+        check_metadata_deadline(deadline)
     return check_package_metadata(artifacts.path, observed, identifier, name, preparation, deadline=deadline,
                                   metadata_only=metadata_only)
 
