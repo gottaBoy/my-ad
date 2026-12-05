@@ -24,14 +24,12 @@ D准备实现 `a723703`、最终独审 `828409e` 已合入，五个具体触发�
 只解析不授权，生产兼容未修改；夹具计划 `4e059c9` 独审 `ctx_9fe1911979e2`，
 纯离线A实现/独审 `27ae62e` / `06f7961` 已合入，主目录21方法/0.295秒通过；
 计划三发现修订/复审 `24fba3e` / `5283d34` 已合入，文本层关闭；
-固定observer/state-machine候选 `3b47a24` 已交付，作者30方法/0skip/0.949330秒通过；
-独审报告以`e7dabf5`保存；修正`bcef575`已交付，作者最终41方法/
-0skip/1.467207秒通过；独立复审`76ec6db`关闭P2-2/P3，
-P2-1仍有派生observed计数越界，原作者任务`ctx_27cab71f0030`修正，
-计数修正`655d8ea`已交付，作者最终50方法/0skip/1.786787秒通过，
-原审查者复审`ctx_6780c8083c11`待确认关闭，候选未合入。
-仅fake验证，真实adapter仍有实现缺口，
-真实P/F未执行或获准；原30方法通过不能关闭独立负例复现的缺陷。
+固定observer/state-machine初始实现、两轮修正、最终独审已分别以
+`13dd120`/`fe4cf4d`/`8f75a4b`/`6db33bf`合入，三发现独立关闭；
+主目录固定fake入口50方法/0skip/1.802秒通过，计划入口exit0/PLAN_ONLY，
+四个执行权限false。只验证有限合成协议，真实adapter仍有实现缺口，
+真实P/F未执行或获准。下阶段计划任务`ctx_2b3233b486f6`只写具体实现边界，
+不运行任何真实来源/daemon。原30/41/50及各缺陷exit1历史分别保留。
 这些是任务状态，不是通过证据；21项仍关闭5项、开放16项。
 B已提出实际callee和getter阶段缺口，获准定点读取及新overlay的Ready检查。
 C已在host共享库复现backend marker分离和六guard绕过，唯一provider/W窄修正获准实施；
@@ -458,3 +456,7 @@ OOMKilled=false、RestartCount=0、Pid=0、Running=false。
 - [父进程限额检查窄修正与纯mock说明](carla-context-replay-parent-gate-fix-20261205.md)
 - [父进程限额P3定点复审关闭](carla-context-replay-parent-gate-independent-rereview-20261205.md)
 - [B窄修正复审：两项关闭与派生计数P2残留](carla-daemon-fixture-transport-independent-rereview-20261205.md)
+- [B固定传输准备实现与文件说明](carla-daemon-fixture-transport-implementation-20261205.md)
+- [B wire/阶段容量/环境预检修正](carla-daemon-fixture-transport-fix-20261205.md)
+- [B派生计数修正与上界说明](carla-daemon-fixture-counter-fix-20261205.md)
+- [B派生计数P2最终独立复审关闭](carla-daemon-fixture-counter-independent-rereview-20261205.md)

@@ -419,7 +419,7 @@ make test-carla-daemon-semantics-fixture
 “计划文字正确”“假传输流程通过”“真实来源与HEAD通过”要分别记录，不能互相代替。
 
 两路新代码的首轮独审已完成；native父限额P3已修正复审并合入，
-B传输复审已关闭共享字节预算和环境预检，仍有一项派生计数P2待修：
+B有限假传输的三发现也已全部独立关闭并合入；真实采集adapter仍未交付：
 
 | 候选 | 文件怎么产生、有什么用 | 作者实际结果与边界 |
 | --- | --- | --- |
@@ -495,6 +495,28 @@ B的[独立复审](carla-daemon-fixture-transport-independent-rereview-20261205.
 防止执行到后面才发现写不出合法回执。新测试同时核对超限先拒绝、
 刚好上限可保留原值，以及失败回执仍可重放；没有实际制造巨大输出。
 独立审查尚未确认关闭，所以作者通过结果与P2关闭状态仍分开记录。
+
+最终[计数复审](carla-daemon-fixture-counter-independent-rereview-20261205.md)
+已确认原P2-1关闭、无新具体发现，B准备模块现已合入。可以运行：
+
+```sh
+make test-carla-daemon-fixture-transport
+make carla-daemon-fixture-transport-plan
+```
+
+主目录测试实际50项通过、0skip、1.802秒，验证固定假回执、失败处理与重放；
+计划入口只打印P5/F14/26HEAD及执行权限false，不创建目录、不联系Docker。
+新计划入口第一次因协调者使用Python `-I`移除脚本目录而导入失败，
+仅将Makefile改为`-E -B -S`保留本地模块路径后成功，已审module没有变化。
+这次失败与修正已记录，不能把最终成功说成首轮就通过。
+
+`observe_daemon_fixture.py`负责固定流程和回执，测试文件提供合成输入；
+[首轮实现](carla-daemon-fixture-transport-implementation-20261205.md)、
+[结构/容量/环境修正](carla-daemon-fixture-transport-fix-20261205.md)、
+[计数修正](carla-daemon-fixture-counter-fix-20261205.md)说明了文件来源和用途。
+下一步先写实际采集adapter的分阶段实现边界，再独审、编码和验证。
+当前通过只说明“给定内存回执时，程序按规则处理”，尚不能向真实daemon取回执，
+也不能证明本机来源可信或CARLA可运行。主验收仍5项关闭、16项开放。
 
 ## InitGPU 新入口怎么看
 

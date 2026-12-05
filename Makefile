@@ -195,7 +195,8 @@ carla-private-ubt-metadata-plan:
 
 .PHONY: test-carla-runtime-acceptance carla-runtime-acceptance-plan test-carla-metadata-parent-profile \
 	test-carla-daemon-semantics-fixture test-carla-context-replay-parent-gate \
-	test-carla-context-replay-binding carla-context-replay-binding-check
+	test-carla-context-replay-binding carla-context-replay-binding-check \
+	test-carla-daemon-fixture-transport carla-daemon-fixture-transport-plan
 
 test-carla-runtime-acceptance:
 	timeout 45s env -u LD_LIBRARY_PATH -u LD_DEBUG -u LD_DEBUG_OUTPUT \
@@ -211,6 +212,16 @@ test-carla-daemon-semantics-fixture:
 	timeout 20s env -u LD_LIBRARY_PATH -u LD_DEBUG -u LD_DEBUG_OUTPUT \
 		-u LD_AUDIT -u LD_PRELOAD PYTHONDONTWRITEBYTECODE=1 \
 		python3 -I -B -S scripts/carla/run_cpu_checks.py daemon-semantics-fixture
+
+test-carla-daemon-fixture-transport:
+	timeout 20s env -u LD_LIBRARY_PATH -u LD_DEBUG -u LD_DEBUG_OUTPUT \
+		-u LD_AUDIT -u LD_PRELOAD PYTHONDONTWRITEBYTECODE=1 \
+		python3 -I -B -S scripts/carla/run_cpu_checks.py daemon-fixture-transport
+
+carla-daemon-fixture-transport-plan:
+	env -u LD_LIBRARY_PATH -u LD_DEBUG -u LD_DEBUG_OUTPUT \
+		-u LD_AUDIT -u LD_PRELOAD PYTHONDONTWRITEBYTECODE=1 \
+		python3 -E -B -S scripts/carla/observe_daemon_fixture.py
 
 test-carla-context-replay-parent-gate:
 	timeout 20s env -u LD_LIBRARY_PATH -u LD_DEBUG -u LD_DEBUG_OUTPUT \

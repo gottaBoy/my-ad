@@ -1418,6 +1418,41 @@ root派原审查者续任务`ctx_6780c8083c11`/`task_8391d0317983`，
 P2-1待独立关闭，P2-2/P3既有关闭结论不重写；B候选不合入，
 本轮root仅记录交付、不重复测试，不解除任何P/F、production或runtime前提。
 
+收到`msg_5b20d01dceb9`，最终计数独立复审
+`475ddcb4d84078e63da776da20fd2c39656e7f7b`确认原P2-1残留CLOSED、无新具体P1/P2/P3，
+report14403B/5472704b111867b33b99ab40c3c423389970d8ee7fba826b634106615d934449。
+独审最终50/0skip/1.779894秒/exit0、窄计数7/0skip/0.218393秒/exit0分别保留，
+原MAX触发零exchange拒绝、合法两stream MAX及异常/缺证/cleanup尾部可重放。
+正常P/F四份bytes/SHA与原版相同，P2-2/P3既有关闭及旧exit1历史保持；
+未执行真实渠道或读取原源/宿主来源。
+root依次精确cherry-pick初始B、首轮修正、计数修正、最终复审，
+本地`13dd120`/`fe4cf4d`/`8f75a4b`/`6db33bf`；旧两独审已在main，不重复引入。
+最终module/tests/三作者报告/最终独审身份逐一核对与已审候选相同，
+未merge作者整个分支，A/旧production与使用输入保持。
+
+root只新增第五个固定CPU suite `daemon-fixture-transport`/CPU10s，
+前四映射不变；新Makefile测试入口wall20s/两CPU/AS1GiB/core0/file16MiB，
+实际50方法/0failure/error/skip/1.802秒/exit0，验证新接线，不累加作者/独审结果。
+新增计划入口首次用`python3 -I -B -S scripts/carla/observe_daemon_fixture.py`，
+因-I不保留脚本目录，import同目录daemon_semantics_fixture失败：
+Python raw1、make exit2，未进入流程或产生真实I/O，失败在此保留。
+只将Makefile改为`python3 -E -B -S ...`，忽略Python环境注入并保留固定脚本目录；
+复验exit0、mode PLAN_ONLY、P5/F14/26HEAD、review pin null及四权限false。
+已审module未改，测试50方法在参数修正前已通过，无新module变化所以不重复执行。
+
+用户要求继续全部实现，root安排下阶段仅文档计划
+`ctx_2b3233b486f6`/`task_77b50faadbee`复用原作者工作区，
+先原样引入最终独审，仅新增`docs/carla-daemon-local-adapter-plan-20261205.md`。
+精确既有repo来源新额度2MiB含重复、原源/宿主来源0B，不扫目录/跑旧checker。
+要求对实际streaming/P5-F14固定transport、owned子进程期限回收、
+component no-follow/held-fd源身份、原子不覆盖发布/磁盘监测及独立接口给具体分阶段
+文件/API/失败矩阵/测试与验收；已审SyntheticIO保持SYNTHETIC，不提升为live证明。
+默认/import/execute在I/O前PAUSED、pin None不可由JSON/env/CLI打开，
+P不自动F/F不自动production；未写adapter代码或执行P/F。
+计划交另一位agent独审后再安排具体实施，不能因当前三发现闭环越过真实来源/CLI前提。
+本轮root原源与系统来源读取0B，production14/41/82/38/120s、
+21项5关闭/16开放、所有GPU/CARLA/runtime PAUSED保持。
+
 各作者提交窄实现、测试、实际不足和关联源码身份，协调者安排独立审查。
 T5 完成必须是本轮实际阻塞已修复并验证；单纯记录失败只完成一次实验记录，
 不能勾选“问题已解决”或“全部能力完成”。

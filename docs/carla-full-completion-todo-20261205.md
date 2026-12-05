@@ -32,7 +32,7 @@ Waymax 数据实验不代替这份 CARLA 验收。
 | T5 | 用新输入确认FTCHARToANSI等实际阻塞已消除，处理后续真实错误 | StringCast等窄修正/独审/CPU已通过 | 对应真实编译通过；新发现必须修复、回归和独审 |
 | T7.2 | 取得真实最终链接rsp、工具、输入、ELF、map/cref、线程符号解析和原始退出 | helper/协议测试已实现 | 实际链接与宿主证据复核通过，不忽略未解析符号 |
 | T7.4 | 冻结最终源码/补丁/宏/ABI/工具版本，准备全新独立输入并链接 | 旧catalog不代表当前版本 | 所有canonical及传递依赖一致，新准备/链接/独审通过 |
-| T7.5 | 完成metadata入口，实际小样本采集，封存source/SDK/package闭包与私有UBT DLL | 首次采集exit1；未审Docker29.2.1/API1.53语义阻断，复制0文件 | 真实可用性、离线工具构建、DLL来源和私有调用路径通过 |
+| T7.5 | 完成metadata入口，实际小样本采集，封存source/SDK/package闭包与私有UBT DLL | 首次采集exit1/复制0文件；离线B已闭环，实际adapter/来源语义未证 | 真实可用性、离线工具构建、DLL来源和私有调用路径通过 |
 | T8.1 | 将真实pthread启动/join错误处理带入最终引擎构建 | 代码、CPU、独审已通过 | 同版UE编译链接及真实关闭路径成立 |
 | T8.2 | 枚举目标producer/module/plugin入口，保护首次全局/对象读取，补初始化期间授权链 | 选定普通入口已覆盖；bootstrap/外部入口未闭合 | 固定范围调用图、必要真实源码修改、故障/重入测试和独审 |
 | T8.3 | 补公共getter、返回引用、外部资源最后引用与extended-lifetime释放条件 | 选定compute lease/cache/drain已实现 | 返回后直到析构/延迟删除入队尾部均有合法寿命，正常场景不靠泄漏绕过 |
@@ -100,7 +100,7 @@ flowchart TD
 
 | 角色 | 当前实际任务与状态 | 文件边界 |
 | --- | --- | --- |
-| A：元数据修正/复审 | 计数修正 `655d8ea` 已交付；复审 `ctx_6780c8083c11` / `task_8391d0317983` | 作者最终50项纯fake通过，P2-1待独立关闭；P2-2/P3已关闭，候选未合入 |
+| A：元数据修正/复审 | B实现/修正/独审已合入；下阶段计划 `ctx_2b3233b486f6` / `task_77b50faadbee` | B三发现独立关闭，主目录50项fake通过；实际adapter/来源/P/F仍未交付或获准 |
 | B：入口/初始化 | native `7e70edc`、父gate修正 `ae7f863`、复审 `678ef8d` 已合入 | 原P3独立关闭，主目录9项mock通过；SOURCE_NATIVE_PARTIAL，UE/ABI/传递consumer仍开放 |
 | C：跨模块与回调前提 | 最终实现 `98a2e31`、复审 `bd0abd4` 已合入 | W/唯一CPP新pin接线已完成；UE统一宏/安装/ABI仍开放 |
 | D：默认关闭验收入口 | 产品实现/独审、测试隔离 `31db8af` 与组合独审 `98f33ce` 已合入 | 主线独立入口29方法/3.617秒通过；产品五触发与测试污染触发关闭，真实server/地图/cohort未绑定 |
@@ -317,6 +317,23 @@ P2-1的samples/AS原触发已修，但派生observed计数仍可超出wire范围
 旧计数probe ERROR/exit1与冻结报告/A/生产输入保持。
 原审查者复审`ctx_6780c8083c11`进行中，P2-1仍未独立关闭，
 B代码继续不合入，真实adapter/P/F与主验收边界不变。
+
+最终[计数独立复审](carla-daemon-fixture-counter-independent-rereview-20261205.md)
+`475ddcb`确认P2-1残留CLOSED、无新具体发现，原P2-2/P3关闭保持；
+独审完整50方法/0skip/1.779894秒/exit0，窄计数7方法另记。
+初始B、第一轮修正、计数修正、最终复审分别以
+`13dd120`/`fe4cf4d`/`8f75a4b`/`6db33bf`合入，既有失败报告原文保留。
+root新增固定suite `daemon-fixture-transport`，
+`make test-carla-daemon-fixture-transport`实际50方法/0skip/1.802秒/exit0；
+`make carla-daemon-fixture-transport-plan`最终exit0/PLAN_ONLY、全部权限false。
+计划入口首次因root使用`-I`移除脚本目录而make exit2/Python exit1，
+仅改Makefile为`-E -B -S`后通过，没有改已审module或把失败回填成功。
+
+本阶段关闭的是有限SYNTHETIC准备协议的三发现，不是T7.5或真实daemon语义。
+下一任务`ctx_2b3233b486f6`只编写实际采集adapter的具体分阶段实现边界，
+列streaming/子进程回收、held-fd来源、发布/磁盘与接线测试；
+新增原源/系统来源读取0B，不写代码或执行P/F。计划须独审后再实施具体代码，
+不因B通过打开pin或重跑production。主验收仍5关闭/16开放。
 
 ## 保全与记录
 
