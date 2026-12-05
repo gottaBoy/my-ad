@@ -31,7 +31,22 @@ RPC_SECONDS, LEG_SECONDS, TOTAL_SECONDS = 1.0, 8.0, 30.0
 MAX_JSON, MAX_PAYLOAD, MAX_FILES = 1024**2, 8 * 1024**2, 24
 MAX_LIDAR = 64 * 1024
 SETTINGS = ("synchronous_mode", "fixed_delta_seconds", "no_rendering_mode",
-            "substepping", "max_substep_delta_time", "max_substeps")
+            "substepping", "max_substep_delta_time", "max_substeps", "max_culling_distance",
+            "deterministic_ragdolls", "tile_stream_distance", "actor_active_distance", "spectator_as_ego")
+API_SOURCE_AUDIT = {
+    "commit": "f6cbc59bc678e441ee5e48c549ac210d2707d969",
+    "root": "PythonAPI/carla/src",
+    "scope": "source signatures/defaults only; compiled wheel/server version and ABI unverified",
+    "files": {
+        "Client.cpp": {"bytes": 10865, "sha256": "f08b5f0ff42cc2d9adc441eeda3a3d400f8e3c02f3f5602f69122fc122416aa0"},
+        "World.cpp": {"bytes": 19808, "sha256": "f36ad56877f999dd7475c2a5232f8245385005c43d4ec59540b274da907f2453"},
+        "Actor.cpp": {"bytes": 14125, "sha256": "db491e3081ed76769be8e6f6eed40238f97cb5a237c8c646e1e1af0d3453aa05"},
+        "Sensor.cpp": {"bytes": 2158, "sha256": "1cbc3d51117b3a7ce5155c811c199b4f10033e889339978c619ff85e7398d5c4"},
+        "SensorData.cpp": {"bytes": 21997, "sha256": "e20e42673625010d985029435a953c5ec932bd14fa4856735c506ea83b6c6240"},
+        "Control.cpp": {"bytes": 22513, "sha256": "3cb3195acd7adb113fde8ea39b4aaaa3fc7eb37b26fce14410dff68a9eb61c94"},
+        "Geometry.cpp": {"bytes": 15077, "sha256": "09dafa4465544ad5179af028ed43e32c56babb9b069daf14ffe10d9ed8f19ec3"},
+    },
+}
 ATTRIBUTES = {
     "camera": {"image_size_x": "320", "image_size_y": "240", "fov": "90",
                "sensor_tick": "0", "enable_postprocess_effects": "false"},
@@ -40,7 +55,7 @@ ATTRIBUTES = {
               "sensor_tick": "0", "noise_stddev": "0", "dropoff_general_rate": "0"},
 }
 CONTROL = {"throttle": 0.25, "steer": 0.0, "brake": 0.0,
-           "hand_brake": False, "reverse": False}
+           "hand_brake": False, "reverse": False, "manual_gear_shift": False, "gear": 0}
 OPEN_BINDINGS = (
     "Reviewed current source/patch/tool/private-UBT/ELF control and treatment cohort",
     "T7 final-link host revalidation; current FINAL_LINK_PASS_PARTIAL is insufficient",
@@ -52,6 +67,7 @@ OPEN_BINDINGS = (
     "T8.8 corrected DSO marker, unique UE provider, actual ABI/export/dependencies",
     "Private-UBT metadata normal-close leaf replacement repair and independent review",
     "Exact CARLA client/server API version and reviewed API source identities",
+    "Unread Map/Blueprint/WorldSnapshot bindings, raw wire layout, sensor attributes and coordinate semantics",
     "Exact map/OpenDRIVE/assets, vehicle blueprint and spawn transform",
     "Runtime libraries, data, effective macro/ABI identities for both variants",
     "Exclusive world ownership and reviewed finite server start/stop supervisor",
@@ -134,11 +150,12 @@ def plan():
     return {
         "schema_version": SCHEMA, "profile": PROFILE, "status": "PLAN_ONLY",
         "runtime_state": "PAUSED", "runtime_acceptance": False, "gpu_proof": False,
+        "api_source_audit": copy.deepcopy(API_SOURCE_AUDIT),
         "schedule": [{"leg": leg, "variant": variant} for leg, variant in ORDER],
         "scenario": {
             "map": None, "opendrive": None, "vehicle": None, "spawn": None,
             "api_version": None, "api_sources": None, "cohort": None,
-            "endpoint": {"host": "127.0.0.1", "port": 2000},
+            "endpoint": {"host": "127.0.0.1", "port": 2000, "worker_threads": 1},
             "exclusive_world": None, "load_map": False, "weather_mutation": False,
             "warmup_ticks": WARMUP, "measured_ticks": MEASURED, "fixed_delta_seconds": STEP,
             "control": copy.deepcopy(CONTROL), "sensor_attributes": copy.deepcopy(ATTRIBUTES),
@@ -159,6 +176,11 @@ def plan():
                     "restore exact captured world settings and verify",
                     "stop owned server and retain original start/stop/server/client exits",
                     "record remaining actors and cleanup failures; never upgrade a failed leg"],
+        "supervisor": {"actual_server_binding": None, "actual_process_tree_watchdog": None,
+                       "cpu_fixture_only": "fixed isolated Python child; no arbitrary command/path",
+                       "readiness_seconds": 0.75, "graceful_stop_seconds": 0.15,
+                       "stop_seconds": 0.75, "stdout_bytes": 8192, "stderr_bytes": 8192,
+                       "child_cpu_seconds": 5, "child_file_bytes": 4 * 1024**2},
         "comparisons": ["same frozen scenario/source/tool/client/ABI/data across A/B/A",
                         "A1 and A2 identical control ELF/macros; B reviewed treatment ELF/macros",
                         "strict tick/frame/time alignment and raw sensor/pose/control evidence",
@@ -275,9 +297,11 @@ def _api_transform(api, value):
 
 def _settings(value):
     result = {name: getattr(value, name) for name in SETTINGS}
-    for name in ("synchronous_mode", "no_rendering_mode", "substepping"):
+    for name in ("synchronous_mode", "no_rendering_mode", "substepping",
+                 "deterministic_ragdolls", "spectator_as_ego"):
         require(type(result[name]) is bool, "settings " + name)
-    for name in ("fixed_delta_seconds", "max_substep_delta_time"):
+    for name in ("fixed_delta_seconds", "max_substep_delta_time", "max_culling_distance",
+                 "tile_stream_distance", "actor_active_distance"):
         if result[name] is not None:
             _number(result[name], "settings " + name, 0)
     _integer(result["max_substeps"], "max_substeps", 1)
@@ -384,7 +408,7 @@ class _CarlaAPIAdapter:
 
     def run(self, record):
         scenario = self.scenario
-        self.client = self.api.Client("127.0.0.1", 2000)
+        self.client = self.api.Client("127.0.0.1", 2000, worker_threads=1)
         self.client.set_timeout(self.remaining())
         versions = {"client": self.client.get_client_version(),
                     "server": self.client.get_server_version()}
@@ -450,8 +474,8 @@ class _CarlaAPIAdapter:
                 sensor_pose = _transform(packet.transform)
                 require(all(abs(sensor_pose[key] - pose[key]) < 1e-4
                             for key in ("pitch", "yaw", "roll")), "sensor/vehicle rotation mismatch")
-                # A zero-rotation vehicle is fixed in this first scenario; general
-                # rotated mounts require a separately reviewed coordinate transform.
+                # This adapter only checks zero rotations; an actual map/pose
+                # remains unbound and needs a reviewed coordinate transform.
                 require(all(abs(pose[key]) < 1e-6 for key in ("pitch", "yaw", "roll")),
                         "nonzero vehicle rotation outside fixed scenario")
                 require(all(abs(sensor_pose[key] - pose[key] - scenario["sensor_mount"][key]) < 1e-4
@@ -529,6 +553,7 @@ def _leg_record(leg, variant):
         "leg": leg, "variant": variant, "status": "NOT_RUN",
         "exits": {"start": None, "server": None, "stop": None, "client": None},
         "server_identity": None, "versions": None, "map": None, "opendrive": None,
+        "supervision": None,
         "original_settings": None, "applied_settings": None, "restored_settings": None,
         "baseline": None, "initial_pose": None, "inputs": [], "frames": [], "poses": [],
         "samples": [], "owned_ids": [], "remaining_owned_ids": None,
@@ -593,6 +618,12 @@ def _run_fixture_aba(api, server, bound_plan, *, clock=time.monotonic):
                     record["exits"]["server"] = server.raw_exit()
                 except Exception as error:
                     record["errors"].append(_error("server-raw-exit", error))
+                try:
+                    record["supervision"] = server.evidence()
+                    for error in record["supervision"].get("errors", []):
+                        record["errors"].append(error)
+                except Exception as error:
+                    record["errors"].append(_error("server-supervision", error))
             for name, value in record["exits"].items():
                 if type(value) is not int or value != 0:
                     record["errors"].append(_error("exit-" + name, ValueError("raw exit " + repr(value))))
@@ -659,6 +690,7 @@ def validate_result(data, payloads, bound_plan, expected_identity, *, expected_o
             require(type(event["ok"]) is bool, "cleanup confirmation")
         _number(record["wall_seconds"], "leg wall", 0)
         require(record["wall_seconds"] <= TOTAL_SECONDS, "leg outer wall")
+        _validate_supervision(record, expected_origin)
         # Partial failures retain and validate every frame/payload actually present.
         _validate_frames(record, bound_plan["scenario"], payloads, used)
         all_zero = all(type(value) is int and value == 0 for value in record["exits"].values())
@@ -708,6 +740,88 @@ def validate_result(data, payloads, bound_plan, expected_identity, *, expected_o
             "runtime_acceptance": False, "gpu_proof": False, "ready": False,
             "raw_exits": [record["exits"] for record in result["legs"]],
             "errors": [error for record in result["legs"] for error in record["errors"]]}
+
+
+def _validate_supervision(record, origin):
+    value = record["supervision"]
+    require(type(value) is dict, "missing process supervision facts")
+    if value.get("kind") == "IN_MEMORY_CPU_FIXTURE":
+        _fields(value, ("kind", "server_exit"), "in-memory fixture supervision")
+        require(origin == "CPU_FIXTURE"
+                and same(value["server_exit"], record["exits"]["server"]),
+                "in-memory fixtures cannot become real process evidence")
+        return
+    _fields(value, ("schema_version", "kind", "mode", "pid", "process_group", "descendants",
+                    "start_exit", "stop_exit", "server_exit", "ready", "timed_out", "forced_kill",
+                    "reaped", "group_absent", "stdout_hex", "stderr_hex", "stdout_truncated",
+                    "stderr_truncated", "observed_limits", "limits", "errors", "events", "wall_seconds"),
+            "process supervision")
+    require(origin == "CPU_FIXTURE" and type(value["schema_version"]) is int
+            and value["schema_version"] == 1 and value["kind"] == "CPU_PROCESS_FIXTURE",
+            "CPU process evidence origin/schema")
+    require(value["mode"] in ("normal", "no-ready", "bad-ready", "exit7", "crash",
+                              "ignore-term", "log-overflow", "descendant"), "fixed CPU process mode")
+    for name in ("start", "stop", "server"):
+        require(same(value[name + "_exit"], record["exits"][name]), "supervisor raw exit mismatch")
+    if value["pid"] is not None:
+        _integer(value["pid"], "owned process PID", 1)
+        require(type(value["process_group"]) is int and value["process_group"] == value["pid"],
+                "owned process session/group")
+    require(type(value["descendants"]) is list and len(value["descendants"]) <= 1
+            and all(type(pid) is int and pid > 0 and pid != value["pid"] for pid in value["descendants"]),
+            "bounded owned descendant set")
+    for name in ("ready", "timed_out", "forced_kill", "reaped", "group_absent",
+                 "stdout_truncated", "stderr_truncated"):
+        require(type(value[name]) is bool, "supervision " + name)
+    logs = {}
+    for name in ("stdout", "stderr"):
+        raw = value[name + "_hex"]
+        require(type(raw) is str and len(raw) <= 16384, "raw process log bound")
+        logs[name] = bytes.fromhex(raw)
+        require(logs[name].hex() == raw, "raw process log encoding")
+    limits = {"affinity_cpus": 2, "address_space_bytes": 1024**3, "core_bytes": 0,
+              "cpu_seconds": 5, "file_bytes": 4 * 1024**2}
+    require(same(value["limits"], limits), "fixed CPU process limits")
+    observed = value["observed_limits"]
+    if observed is not None:
+        _fields(observed, limits, "observed CPU process limits")
+        require(all(type(observed[name]) is int and 0 <= observed[name] <= maximum
+                    for name, maximum in limits.items()) and observed["affinity_cpus"] >= 1,
+                "preserve tighter inherited process limits")
+    require(type(value["events"]) is list and len(value["events"]) <= 16
+            and all(event in ("spawn", "ready", "term", "kill", "reaped", "reap-unconfirmed",
+                              "group-absent", "group-unconfirmed") for event in value["events"]),
+            "process event bound")
+    require(type(value["errors"]) is list and len(value["errors"]) <= 16, "supervisor failure facts")
+    for error in value["errors"]:
+        require(error in record["errors"], "supervisor failure facts were removed")
+    require(value["reaped"] == (type(value["server_exit"]) is int), "raw exit/reap fact mismatch")
+    if value["ready"]:
+        line = logs["stdout"].split(b"\n", 1)
+        require(len(line) == 2 and 0 < len(line[0]) <= 1024, "raw readiness line missing/truncated")
+        ready = decode(line[0])
+        _fields(ready, ("kind", "version", "pid", "child", "limits"), "raw readiness")
+        require(ready["kind"] == "T9_CPU_FIXTURE_READY" and type(ready["version"]) is int
+                and ready["version"] == 1 and type(ready["pid"]) is int
+                and ready["pid"] == value["pid"] and same(ready["limits"], observed),
+                "raw readiness identity/limits mismatch")
+        require(value["descendants"] == ([] if ready["child"] is None else [ready["child"]])
+                and (ready["child"] is None or value["mode"] == "descendant"), "raw descendant identity")
+    if value["forced_kill"]:
+        require(value["timed_out"] and "kill" in value["events"] and value["errors"],
+                "forced kill facts")
+    if value["stop_exit"] == 0:
+        require(value["reaped"] and value["group_absent"] and not value["forced_kill"],
+                "successful stop cleanup facts")
+    if value["wall_seconds"] is not None:
+        _number(value["wall_seconds"], "process wall", 0)
+    if record["status"] == "HARNESS_PASS":
+        require(value["ready"] and value["reaped"] and value["group_absent"]
+                and not any(value[name] for name in ("timed_out", "forced_kill",
+                                                   "stdout_truncated", "stderr_truncated"))
+                and not value["errors"] and observed is not None
+                and value["wall_seconds"] is not None and value["wall_seconds"] <= LEG_SECONDS,
+                "fake pass after process failure")
 
 
 def _read_recording(directory, reviewed):

@@ -195,3 +195,152 @@ ELF/macros/ABI/DSO/data 以及固定 server supervisor 和实际资源预算。
 代码需另一位 reviewer 独审后再由协调者决定合入。
 真实 compile/link、T8 全前提、用户明确恢复 runtime、T9.2 全矩阵和 GPU
 证据仍分别开放；本报告没有运行授权或总目标完成结论。
+
+## 追加：七个源 API 文件与固定 CPU 进程
+
+上文是 PARTIAL checkpoint
+`2b9d990c5e2a073ada4f153fe733dc7136deadcd` 的准确历史。
+协调者回答 `msg_c84420a71e52` 后，仅追加本节的定点源核对和独立 CPU 进程工作。
+该回复没有提供已审地图、vehicle、pose、API 运行版本或最终二进制 cohort；
+没有将 checkpoint 认定为完整 T9.1。
+
+### 读取范围和身份
+
+唯一外部源前缀为
+`/home/my/workspace/autodrive/my-ad/third_party/carla/PythonAPI/carla/src/`。
+只读批准的七个确切文件，每文件限 128KiB，总限 896KiB。
+首次逐级 nofollow 打开目录，逐文件 nofollow stat/size、open/fstat、
+完整有界读取、最终 fstat/叶节点 stat 比较，记录 SHA256。
+没有 ENOENT、超限或观察到漂移，没有自动替代或扩目录。
+唯一读取 106543 B；随后按确切行范围再读 World/Control/SensorData
+64318 B，累计 170861 B，仍在 917504 B 总限内。
+
+| 文件 | Bytes | SHA256 | inode |
+| --- | ---: | --- | ---: |
+| Client.cpp | 10865 | `f08b5f0ff42cc2d9adc441eeda3a3d400f8e3c02f3f5602f69122fc122416aa0` | 7111803 |
+| World.cpp | 19808 | `f36ad56877f999dd7475c2a5232f8245385005c43d4ec59540b274da907f2453` | 7111818 |
+| Actor.cpp | 14125 | `db491e3081ed76769be8e6f6eed40238f97cb5a237c8c646e1e1af0d3453aa05` | 7111800 |
+| Sensor.cpp | 2158 | `1cbc3d51117b3a7ce5155c811c199b4f10033e889339978c619ff85e7398d5c4` | 7111812 |
+| SensorData.cpp | 21997 | `e20e42673625010d985029435a953c5ec932bd14fa4856735c506ea83b6c6240` | 7111813 |
+| Control.cpp | 22513 | `3cb3195acd7adb113fde8ea39b4aaaa3fc7eb37b26fce14410dff68a9eb61c94` | 7111805 |
+| Geometry.cpp | 15077 | `09dafa4465544ad5179af028ed43e32c56babb9b069daf14ffe10d9ed8f19ec3` | 7111807 |
+
+上述文件实际 `st_dev=66306`、mode=33188，
+mtime_ns/ctime_ns 均为 `1789294327515550819`；读取前后完整 stat 比较相等。
+这是源读取的稳定观察，不是编译输入闭包或原子快照。
+协调者只读确认 CARLA HEAD 仍为
+`f6cbc59bc678e441ee5e48c549ac210d2707d969`，现有 compile catalog 也固定该源。
+`source.lock` 的旧计划 `234caf...` / UE `791a...` 不是这里的实际源身份，
+没有修改它，也没有据此认证 runtime。
+
+首次输出只展示匹配 API 名字的行及上下两行；完整输入均有上述 hash。
+再次精确核对 World.cpp 1-110、125-185、270-304，
+Control.cpp 307-325，SensorData.cpp 110-140、343-370、385-434。
+
+### 可以证明的 API 边界
+
+Client.cpp 212-217 明确 Client(host,port,worker_threads=0)、set_timeout、
+get_client_version/get_server_version/get_world。代码现显式传 worker_threads=1，
+不使用默认 0 自动选择线程数。
+World.cpp 62-70 的 tick/apply_settings 明确接收 seconds 并转换 TimeDuration；
+313/328 的 Python 默认值是 0，本适配器始终传有界正值。
+
+World.cpp 150-183 公开 11 个 settings 字段：
+sync/no-render/fixed-delta、substepping/max-substep/max-substeps、
+max-culling、deterministic-ragdolls、tile-stream-distance、
+actor-active-distance、spectator-as-ego。
+适配器现记录/验证全部 11 项，保留原 settings 对象用于恢复；
+fixed_delta_seconds 的 getter 可能返回 None，setter 的非正值会清空 optional。
+三个 bool 外，deterministic-ragdolls 和 spectator-as-ego 也严格验证 bool。
+
+World.cpp 287-300 证明 spawn_actor 的 attach_to 默认空、
+attachment_type 默认 Rigid；代码使用显式 attach_to vehicle，未假设其他 attachment。
+Actor.cpp 117-120/150/196 证明 world/location/transform、destroy、Vehicle.apply_control。
+Control.cpp 307-322 明确七个 VehicleControl 构造字段；
+代码现把 manual_gear_shift=false、gear=0 一并显式记录与校验。
+Sensor.cpp 24-28 证明 listen(callback)/stop，
+SensorData.cpp 357-362/389-393/424-428 证明 frame/timestamp/transform、
+Image width/height/raw_data、LiDAR raw_data/channels/get_point_count。
+Geometry.cpp 152-157/183-187/218-236 证明 Location/Rotation/Transform 构造及字段。
+
+这些只证明该源 HEAD 的绑定签名和默认值。
+它们不证明 compiled wheel/server version、动态 ABI、raw_data 的 BGRA/float32
+打包/端序、坐标手性、sensor blueprint 属性定义或运行能力。
+Map、Blueprint、WorldSnapshot 等额外绑定没有读取；
+to_opendrive/map 名称、具体 sensor 属性和 wire layout 保留明确 OPEN。
+真实 api_version/api_sources/cohort/map/vehicle/spawn 字段仍为 null，
+没有用 FixtureOnlyMap、vehicle.fixture.only 或零位姿充当已冻结场景。
+
+### 固定进程监督如何工作
+
+新增 `scripts/carla/runtime_acceptance_supervisor.py`，没有 CLI。
+唯一实际 launcher 是该文件自己的固定 Python CPU child，
+使用当前解释器 `-I -S -B` 和固定 runpy 表达式、固定环境；
+没有 shell、任意 argv/path/env/plugin/backend 注入。
+实际 CARLA argv/ELF/进程树 watchdog/budget 没有绑定，不能用这个 helper 启动服务器。
+
+每个 child 新建 owned session/process group，close_fds、stdin DEVNULL，
+只打开有界 stdout/stderr PIPE。
+child preexec 取至多两个继承 affinity CPU、AS 1GiB、core 0、
+CPU 5 秒、fsize 4MiB，软硬限额均取与继承值更紧者。
+readiness 最多 0.75 秒；只接受一次固定 schema/kind/PID/child/实际限额消息。
+每个输出流最多保留 8192 bytes 原始 hex；截断有 sticky 失败事实。
+
+stop 先给 owned group SIGTERM，grace 0.15 秒；
+仍存活则保留 timeout/forced-kill 并 SIGKILL，总 stop 最多 0.75 秒。
+保留实际 Popen.returncode、reaped、group-absence、events、raw logs、
+start/stop/server exit；没有把信号或 forced stop 改成正常退出。
+stop 后不能确认退出/group absence 就记录失败，不能开启下一条 A/B/A。
+固定 descendant fixture 只有一个同组 child，父进程在结束前 waitpid 回收；
+没有 detached 子进程或通用进程树承诺。
+
+版本 1 结果增加 supervision 字段。
+validator 从原 stdout readiness bytes 重新解析 PID/limits/child，
+交叉核对 raw exits/reap、forced-kill、group absence、限额及失败事实。
+删 readiness bytes、改 group_absent/reaped、伪造 raw exit/资源限额均拒绝。
+内存 fake 和 CPU process fake 各有明确 kind，只能是 CPU_FIXTURE origin；
+当前没有任何已实现的真实服务器 supervision kind 可认证 CARLA_RECORDED，
+因此不能把 fixture 改标签成为真实运行证据。
+
+### 追加实际验证
+
+使用同一个明确有界命令：
+
+```sh
+timeout 45s python3 -B -m unittest discover -s tests \
+  -p test_carla_runtime_acceptance_plan.py -v
+```
+
+第一次追加 suite 为 22 方法、0 skipped、3.504 秒，FAILED（一项子场景断言）。
+原 crash child 故意发 SIGSEGV，实际到停止限额后 supervisor 强制 kill，
+保留的最终 raw exit 是 -9；测试错误地预期一定 -11。
+没有把该次记为通过或用 fixture 意图覆盖实际退出；没有归因于 UE/driver。
+最终 CPU abrupt-exit fixture 改用立即 SIGKILL，不触发需要等待的崩溃处理路径。
+原内存 client/server fixture 的 -11 保存测试继续保留。
+
+最终完整 suite：22 方法、0 skipped、2.686 秒，OK。
+其中固定 CPU process 12 次直接启动、3 个同组 descendant；
+另有原三个 CLI child 检查。normal/descendant 各走完整 A/B/A，
+no-ready/bad-ready/exit7/crash/ignore-term/log-overflow 各在第一条失败后停止。
+实际保留 exit7、立即 -9、forced-stop -9/stop124；
+每次均确认 reaped 与 process-group absence，未留下所需运行 session。
+CPU/resource 约束仍受外层 45 秒和 suite 20 秒 CPU/AS/core/file 限额约束。
+这些观察不代替真实引擎/RPC/传感器进程证明。
+
+本次没有重复旧 CARLA endpoint 大套件，没有 SDK、package、UE 源码、
+Docker、socket、driver、GPU、安装或系统配置改变。
+没有实际 import carla 或启动真实服务器；default PLAN_ONLY 和 --execute
+拒绝检查在同一 22 方法里继续通过。默认 `git diff --check` 通过。
+
+最终代码身份：
+
+| 文件 | Bytes | SHA256 |
+| --- | ---: | --- |
+| runtime_acceptance_plan.py | 53875 | `df42ec57ec128ccea6b0f909d9be656d3bbc47a62b97b7a620b60da3d5f8856e` |
+| runtime_acceptance_supervisor.py | 12020 | `035e5c37fb829a5cd69709df25f7e9f5c94592a371a13ca6797f58545183bdee` |
+| test_carla_runtime_acceptance_plan.py | 33928 | `916c6ddd44f98c8329c7f683379cff9f2435d91cbbd93b957b15a0dc5f12c257` |
+
+七个源文件核对及独立 CPU 工作至此交付待独审。
+完整 T9.1 仍为 PARTIAL；缺少精确实际版本/地图/资源/位姿/新 cohort/
+真实 supervisor 和预算，T7/T8 旧开放项继续保留。
+`--execute` 无条件 PAUSED 拒绝，T9.2 与完整 GPU/function matrix 没有执行。

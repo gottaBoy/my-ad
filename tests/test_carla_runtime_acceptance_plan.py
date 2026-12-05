@@ -1,7 +1,6 @@
 """CPU fixtures only: no CARLA extension, sockets, server process or GPU."""
 
 import copy
-import hashlib
 import importlib.util
 import io
 import json
@@ -24,6 +23,10 @@ SCRIPT = ROOT / "scripts/carla/runtime_acceptance_plan.py"
 SPEC = importlib.util.spec_from_file_location("t9_acceptance_fixture", SCRIPT)
 t9 = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(t9)
+SUPERVISOR_SPEC = importlib.util.spec_from_file_location(
+    "t9_supervisor_fixture", ROOT / "scripts/carla/runtime_acceptance_supervisor.py")
+supervisor = importlib.util.module_from_spec(SUPERVISOR_SPEC)
+SUPERVISOR_SPEC.loader.exec_module(supervisor)
 IMAGE = bytes(range(256)) * (t9.WIDTH * t9.HEIGHT * 4 // 256)
 LIDAR = struct.pack("<ffff", 1.0, 2.0, 3.0, 0.5)
 
@@ -134,7 +137,9 @@ class World:
         self.frame, self.elapsed, self.failure = 100, 5.0, failure
         self.actors, self.settings_applied = [], []
         self.settings = NS(synchronous_mode=False, fixed_delta_seconds=None, no_rendering_mode=True,
-                           substepping=True, max_substep_delta_time=0.01, max_substeps=10)
+                           substepping=True, max_substep_delta_time=0.01, max_substeps=10,
+                           max_culling_distance=0.0, deterministic_ragdolls=False,
+                           tile_stream_distance=3000.0, actor_active_distance=2000.0, spectator_as_ego=True)
         self.original = copy.deepcopy(self.settings)
 
     def get_map(self):
@@ -191,8 +196,8 @@ class API:
     def __init__(self, value, failure=None):
         self.plan, self.failure, self.world, self.connections = value, failure, None, []
 
-    def Client(self, host, port):
-        self.connections.append((host, port))
+    def Client(self, host, port, worker_threads):
+        self.connections.append((host, port, worker_threads))
         return self
 
     def set_timeout(self, value):
@@ -236,6 +241,33 @@ class Server:
 
     def raw_exit(self):
         return -11 if self.api.failure == "crash" else 0
+
+    def evidence(self):
+        return {"kind": "IN_MEMORY_CPU_FIXTURE", "server_exit": self.raw_exit()}
+
+
+class ProcessServer(Server):
+    def __init__(self, api, mode):
+        super().__init__(api)
+        self.mode, self.processes, self.current = mode, [], None
+
+    def start(self, variant, deadline):
+        super().start(variant, deadline)
+        self.current = supervisor._CPUFixtureSupervisor(self.mode)
+        self.processes.append(self.current)
+        return self.current.start()
+
+    def wait_ready(self, deadline):
+        self.current.wait_ready(deadline)
+
+    def stop(self, deadline):
+        return self.current.stop(deadline)
+
+    def raw_exit(self):
+        return self.current.raw_exit()
+
+    def evidence(self):
+        return self.current.evidence()
 
 
 class RuntimeAcceptanceTest(unittest.TestCase):
@@ -334,7 +366,7 @@ class RuntimeAcceptanceTest(unittest.TestCase):
         self.assertEqual(checked["observed_outcome"], "HARNESS_PASS")
         self.assertFalse(checked["ready"])
         self.assertFalse(checked["gpu_proof"])
-        self.assertEqual(api.connections, [("127.0.0.1", 2000)] * 3)
+        self.assertEqual(api.connections, [("127.0.0.1", 2000, 1)] * 3)
         self.assertEqual(server.events, [(action, variant) for variant in ("control", "treatment", "control")
                                          for action in ("start", "ready", "stop")])
         self.assertEqual(len(payloads), 24)
@@ -574,6 +606,84 @@ class RuntimeAcceptanceTest(unittest.TestCase):
         self.assertEqual(len([event for event in server.events if event[0] == "start"]), 1)
         self.assertFalse(result["runtime_acceptance"])
         self.assertTrue(result["legs"][0]["errors"])
+
+    def test_cpu_process_supervisor_full_aba_and_descendant_cleanup(self):
+        for mode in ("normal", "descendant"):
+            with self.subTest(mode=mode):
+                value = fixture_plan()
+                server = ProcessServer(API(value), mode)
+                result, payloads = t9._run_fixture_aba(server.api, server, value)
+                checked = self.validate(result, payloads, value)
+                self.assertEqual(checked["observed_outcome"], "HARNESS_PASS", checked["errors"])
+                self.assertEqual(len(server.processes), 3)
+                for process, row in zip(server.processes, result["legs"]):
+                    self.assertTrue(process.record["reaped"])
+                    self.assertTrue(process.record["group_absent"])
+                    self.assertFalse(process._alive())
+                    self.assertEqual(process.process.returncode, 0)
+                    self.assertEqual(row["exits"]["server"], 0)
+                    self.assertEqual(len(process.record["descendants"]), int(mode == "descendant"))
+                    self.assertLessEqual(process.record["observed_limits"]["affinity_cpus"], 2)
+                    self.assertEqual(process.record["observed_limits"]["core_bytes"], 0)
+                for mutation in (
+                    lambda evidence: evidence.update(stdout_hex=""),
+                    lambda evidence: evidence.update(group_absent=False),
+                    lambda evidence: evidence.update(server_exit=7),
+                    lambda evidence: evidence.update(reaped=False),
+                    lambda evidence: evidence.update(wall_seconds=None),
+                    lambda evidence: evidence["observed_limits"].update(cpu_seconds=6),
+                ):
+                    forged = copy.deepcopy(result)
+                    mutation(forged["legs"][0]["supervision"])
+                    with self.assertRaises(ValueError):
+                        self.validate(forged, payloads, value)
+
+    def test_cpu_process_timeouts_crash_logs_and_raw_exits_cannot_pass(self):
+        for mode in ("no-ready", "bad-ready", "exit7", "crash", "ignore-term", "log-overflow"):
+            with self.subTest(mode=mode):
+                value = fixture_plan()
+                server = ProcessServer(API(value), mode)
+                result, payloads = t9._run_fixture_aba(server.api, server, value)
+                checked = self.validate(result, payloads, value)
+                self.assertEqual(checked["observed_outcome"], "HARNESS_FAIL")
+                process = server.processes[0]
+                self.assertTrue(process.record["reaped"])
+                self.assertTrue(process.record["group_absent"])
+                self.assertFalse(process._alive())
+                self.assertEqual(len(server.processes), 1)
+                if mode == "exit7":
+                    self.assertEqual(result["legs"][0]["exits"]["server"], 7)
+                    self.assertIn(b"exit 7", bytes.fromhex(process.record["stderr_hex"]))
+                elif mode == "crash":
+                    self.assertEqual(result["legs"][0]["exits"]["server"], -9)
+                    self.assertFalse(process.record["forced_kill"])
+                elif mode == "ignore-term":
+                    self.assertEqual(result["legs"][0]["exits"]["server"], -9)
+                    self.assertEqual(result["legs"][0]["exits"]["stop"], 124)
+                    self.assertTrue(process.record["forced_kill"])
+                elif mode == "no-ready":
+                    self.assertTrue(process.record["timed_out"])
+                elif mode == "log-overflow":
+                    self.assertTrue(process.record["stdout_truncated"])
+                    self.assertEqual(len(bytes.fromhex(process.record["stdout_hex"])), supervisor.LOG_BYTES)
+                forged = copy.deepcopy(result)
+                forged["legs"][0]["status"] = "HARNESS_PASS"
+                with self.assertRaises(ValueError):
+                    self.validate(forged, payloads, value)
+
+    def test_cpu_process_supervisor_limits_preserve_tighter_inheritance(self):
+        recorded = []
+        with mock.patch.object(supervisor.os, "sched_getaffinity", return_value={7}), \
+                mock.patch.object(supervisor.os, "sched_setaffinity") as affinity, \
+                mock.patch.object(supervisor.resource, "getrlimit", return_value=(0, 0)), \
+                mock.patch.object(supervisor.resource, "setrlimit",
+                                  side_effect=lambda kind, limits: recorded.append((kind, limits))):
+            supervisor._cpu_limits()
+        affinity.assert_called_once_with(0, [7])
+        self.assertEqual(len(recorded), 4)
+        self.assertTrue(all(limits == (0, 0) for _, limits in recorded))
+        with self.assertRaisesRegex(ValueError, "unsupported"):
+            supervisor._CPUFixtureSupervisor("/bin/sh")
 
 
 if __name__ == "__main__":
