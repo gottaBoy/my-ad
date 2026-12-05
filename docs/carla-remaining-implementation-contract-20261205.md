@@ -243,10 +243,23 @@ proof 的路径 map 须符合固定 source/bin/generated 范围，既有来源�
 T7 随后以最终 `43528369a459782978d7f38895773f02cf5fdb23` 正式交付，
 作者三模块合成协议组合 208 方法通过、无 skip、45.670 秒；
 包括固定 metadata HEAD/封存和 task/宿主共享失败保留。
-独审 `ctx_8ad0f67c0c77` 已复用既有工作区启动，结论尚未返回。
+独审 `ctx_8ad0f67c0c77` 已复用既有工作区完成，
+报告作者 `de09fee` / 主线 `38babed` 关闭原容量 P2，另报告两个 P2 和两个 P3。
 协调者核对四份最终源码身份及干净状态，未合入 E5 的活动执行文件。
 真实 image metadata/package 可用性、完整 source/SDK/package 闭包与冻结 relocation、
 真实私有 DLL 来源和最终新 cohort 链接均未因此完成。
+
+修正任务 `ctx_2dc1c56ebcb6` 已批准在 T7 隔离分支继续：
+主 UBT leader 的 wait/一次 kill 信号不等于无写入者证明；不能确认组内后代停止时，
+标记 INCOMPLETE，并将派生文件修改留给既有精确容器 stopped+removed 的宿主分支。
+PID/PGID 需保留正整数、非 0/1、非调用方组/会话的防护，不扩大预算或修改 E3。
+SDK 属性、版本、property/child-Sdk/implicit-import 入口须在所有已读项目/
+import/generated XML 上预执行拒绝；已知 SDK 的完整隐式闭包未封存时也为 INCOMPLETE。
+dotnet 字段须检查精确 schema/整数/hash 并绑定已有独立验证的固定镜像工具身份；
+允许在 T7 自有调用链增加固定 expected identity 参数，不读取 host `/usr` 代替镜像。
+artifact 格式整理必须保持三个处理后源字节，更新实际 patch/catalog/helper pin，
+并通过基线至最终、暂存及工作区的默认空白检查，不排除路径或弱化 apply。
+作者需交付对应确定性回归和具体提交，独立复审关闭后才进行主线执行入口集成。
 
 ## T8 运行前提分项
 

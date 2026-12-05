@@ -57,7 +57,7 @@ T3/T4 的最高验收状态为 `COMPILE_ONLY_PASS_PARTIAL`：
 
 | 编号 | 后续待办 | 当前边界 |
 | --- | --- | --- |
-| T7 | 实现固定最终链接 profile、证据和回归，核对 `std::thread`、pthread、libc++/ABI 实际解析 | 作者最终 `4352836` 已交付，208 项合成协议测试通过；独审 `ctx_8ad0f67c0c77` 已启动；真实闭包/工具/链接待完成 |
+| T7 | 实现固定最终链接 profile、证据和回归，核对 `std::thread`、pthread、libc++/ABI 实际解析 | `4352836` 独审返回：旧容量 P2 关闭，另有 2 P2/2 P3；修正 `ctx_2dc1c56ebcb6` 已派发；真实闭包/工具/链接待完成 |
 | T8 | 分项实现真实运行前提，先修复无异常线程启动失败 | 首批两提交以 `42f37f7`、`188421a` 合入，独审 `2abda41`；主线兼容 454 项通过；资源/返回引用任务 `ctx_8c11b374f91c` 进行中 |
 | T9 | 实现 GPU A/B/A、CARLA RPC/tick、传感器和退出验收入口 | 入口代码可准备；真实 GPU/生成目标执行仍为 `PAUSED` |
 
@@ -109,20 +109,34 @@ final-link 失败保留未扣除 private-ubt 占用，缩小预算的临时 fixt
 仍留 1331 B，超过 1024 B 上限。已交 T7 作者修正三目录共享清理及回归；
 此前 168 项通过不替代该修正。[检查点审查](carla-final-link-checkpoint-review-20261205.md)
 记录精确范围、复现和未验收项。
-作者最终 `4352836` 已交付 task 层共享清理及 OOM/host monitor kill 后的宿主保留，
-报告缩小预算和组合回归通过；独审待结论，原 P2 不提前关闭。
+作者最终 `4352836` 已交付 task 层共享清理及 OOM/host monitor kill 后的宿主保留。
+独审已对该版本关闭原容量 P2：原触发清理后 991 B，private 800 B 和 raw exit
+31 B 保持。另发现进程组先决条件及 SDK 执行门槛两个 P2，不能据此宣布 T7 完成。
 仅在精确容器已停止并移除、路径身份保持后清理，旧 proof 无法验证时保留原字节
-和 INCOMPLETE 诊断；这项补充不提前关闭 T7 或原 P2。
+和 INCOMPLETE 诊断；这项补充不提前关闭 T7。
 
 T7 最终作者组合为 208 方法、无 skip、45.670 秒：
 139 build + 15 link + 54 private/union/metadata/retention。
 这是合成 Python 协议测试，没有实际 Docker/HEAD、提取、.NET、UE 或链接执行。
 协调者已核对四份最终源码的大小/SHA256 和作者干净状态，符合交付身份。
-复用 `carla-isolated-prepare` 工作区的独审 `ctx_8ad0f67c0c77` 已返回 ready，
+复用 `carla-isolated-prepare` 工作区的独审 `ctx_8ad0f67c0c77` 已返回，
 覆盖整个 T7 delta、原共享清理复现和宿主异常终止分支。
 实现仍留作者分支；诊断器哈希登记、主线集成待独审和 E5 退出。
 真实 metadata/package 可用性、source/SDK/package 闭包及 relocation、
 私有 DLL 来源和最终同版本 UE 链接仍是后续实际工作，未以交付回执关闭。
+
+独审作者 `de09fee` 已以 `38babed` 合入
+[完整 T7 审查](carla-final-link-independent-review-20261205.md)，待修正项为：
+
+- P2：主 UBT 退出后仍可有同 PGID 活后代，统一失败清理前缺少无写入者证明。
+- P2：Project SDK 未校验，未知 SDK 可越过闭包门槛启动合成 bootstrap。
+- P3：private proof 的 dotnet identity 字段未作语义和固定镜像工具来源核对。
+- P3：私有补丁 context 违反默认空白规则，作者的干净工作区检查不能替代完整 delta。
+
+修正任务 `ctx_2dc1c56ebcb6` / `task_7e9ba000e626` 已复用原 T7 工作区派发，
+要求确定性回归、保留原始退出、SDK 未封存前拒绝执行、dotnet 来源绑定、
+补丁应用后源码不变及默认完整 delta 检查，随后独立复审。
+审查 28 项聚焦检查包含缺陷复现，其通过不表示这些新增问题已修正。
 
 ## 最新主线检查点
 
