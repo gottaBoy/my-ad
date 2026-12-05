@@ -1517,6 +1517,32 @@ P2/P3仍待独立关闭；192KiB/P8-F16/64KiB failure最坏schema仍须后续L0�
 L0尚未派发，所有L1-L3/真实来源/CLI/held-fd exec/packet消费/发布磁盘未知保持，
 未打开pin或授权P/F/production/runtime，不改16OPEN或原限额。
 
+收到`msg_16795c740d4c`，计划定点复审
+`c16448dc628f1bfdff5932500db3270ac2856585`以`f3b0be1`保存，
+report11143B/6781355c782c85213bcff56e955e684c0b3b956b405dd5874a15161d0b6bfff7。
+原P2显式内存正文及P3双device共同限额在计划层CLOSED，无新具体P1/P2/P3；
+只静态核对四输入/预检顺序/隐含I/O替代及六向量，无tests/checkers。
+明确repo334618B，含重复保守858906B<2MiB，原源/宿主来源0B，
+原报告/A/B/生产和使用输入保持；不将方案关闭当代码实现或live授权。
+
+root明确批准且只派发L0实施`ctx_08512b6b1f16`/`task_925392e5ff9e`，
+复用原作者工作区，先引入本最终独审，新增module/tests/实现报告三文件。
+要求实际可用的LocalProfile/PhaseBudget reserve-commit-cancel/
+PhaseDeadline显式整数/RecordCodec四输入纯内存重放/两device算术，
+固定schema与最坏byte/entry表必须证明192KiB内部预留及P8/F16收尾可表示，
+不够只允许更早INCOMPLETE或收紧正常输入，不扩原4/8MiB、64KiB receipt。
+检测byte/prefix/observed/EOF/未读unknown、原exit/异常/daemon effect分开绑定，
+MAX_INT/派生计数、原deadline和所有raw/name/role/phase/授权伪造有回归。
+只显式bytes/data-only，不文件/fd/clock/env/limits/child/socket或新execute/pin；
+四个live/capture/build/production=false，B exact SyntheticIO/原A schema不改。
+测试外层wall20s/CPU10s/AS1GiB/两CPU/core0/file16MiB保留更紧继承，
+不得setUpModule写共享资源；最终新模块一次与必要定点分别记账，原失败保留。
+精确计划/最终独审/A-B必要纯API及报告新repo正文2MiB，
+新代码自检另明确列保守账，原源/宿主来源0B，无目录扫描或其他阶段探测。
+交付后另派独审再root接线，当前只有启动回执，无新代码/测试通过结果。
+L1-L3/真实来源/CLI/执行packet/发布磁盘仍待另行实施与验证，
+P/F/production/runtime与14/41/82/38/120s、16OPEN保持。
+
 各作者提交窄实现、测试、实际不足和关联源码身份，协调者安排独立审查。
 T5 完成必须是本轮实际阻塞已修复并验证；单纯记录失败只完成一次实验记录，
 不能勾选“问题已解决”或“全部能力完成”。

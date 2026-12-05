@@ -100,7 +100,7 @@ flowchart TD
 
 | 角色 | 当前实际任务与状态 | 文件边界 |
 | --- | --- | --- |
-| A：元数据修正/复审 | adapter待审修订 `ce33b73`；原独审复审 `ctx_c4f520149dbd` / `task_51d02804458e` | 计划P2/P3待独立关闭，L0未派发；真实adapter/来源/P/F仍未交付或获准 |
+| A：元数据修正/复审 | adapter计划复审 `f3b0be1` 已保存；L0实施 `ctx_08512b6b1f16` / `task_925392e5ff9e` | 计划P2/P3独立关闭，纯内存L0任务已派发、未交付；L1-L3及真实adapter/来源/P/F仍未交付或获准 |
 | B：入口/初始化 | native `7e70edc`、父gate修正 `ae7f863`、复审 `678ef8d` 已合入 | 原P3独立关闭，主目录9项mock通过；SOURCE_NATIVE_PARTIAL，UE/ABI/传递consumer仍开放 |
 | C：跨模块与回调前提 | 最终实现 `98a2e31`、复审 `bd0abd4` 已合入 | W/唯一CPP新pin接线已完成；UE统一宏/安装/ABI仍开放 |
 | D：默认关闭验收入口 | 产品实现/独审、测试隔离 `31db8af` 与组合独审 `98f33ce` 已合入 | 主线独立入口29方法/3.617秒通过；产品五触发与测试污染触发关闭，真实server/地图/cohort未绑定 |
@@ -360,6 +360,16 @@ L2固定child/socket传输，L3流程接线；P/F各自仍是后续独立阶段�
 对唯一P8MiB/F64MiB比较；静态拒绝向量/合法边界及6本地链接通过。
 原审查者复审`ctx_c4f520149dbd`进行中，只有文档/静态检查，
 P2/P3仍待独立关闭，L0代码尚未派发。
+
+方案[定点复审](carla-daemon-local-adapter-plan-independent-rereview-20261205.md)
+`c16448d`以`f3b0be1`保存，确认原P2/P3在计划层面CLOSED、无新具体发现。
+只有静态契约/六个整数向量核对，未运行tests/checkers，不是L0实现证据。
+root现已明确派发纯内存L0任务`ctx_08512b6b1f16`：
+仅新增`daemon_local_records.py`、对应测试和实现报告，
+交付固定schema/显式正文codec、预算reservation、deadline整数值与两device算术。
+192KiB及P8/F16尾部提案仍需代码给最坏byte/entry表并独审；
+L0不访问文件/时钟/环境/limits/child/socket，L1-L3另派发。
+当前只有任务启动，不算通过或主验收关闭；仍5关闭/16开放。
 
 ## 保全与记录
 
