@@ -545,6 +545,13 @@ adopt/access/borrow/publish 在真实 worker 和同线程 fallback 中均须拒�
 同步 pin/负测/报告，默认空白策略不得豁免；最终以修正后精确版本复审。
 候选未合入、bootstrap producer 未找到，原生多 TU 与局部失败清理不关闭整个T8.4。
 
+格式修正最终交付 `2a82e584dae75c52d2d00ad45b23361ff84447d8`：
+完整 patch 为9147 B /
+`af26c39ed7f402fcd6efe5742b31b4de896a2a73c5e6627d2026e5aa0a06fb96`。
+协调者默认提交空白检查 exit0，并以 `msg_2bb63cbfd342` 转交独审。
+作者报告默认 apply/check、六份 treated 输出不变及11项 native 通过；
+最终语义/兼容审查仍待返回，不沿用旧版本批准或提前合入。
+
 ## T9 验收入口
 
 待实际 compile/link cohort 和 T8 前提明确后，补齐只读配置检查、固定场景、

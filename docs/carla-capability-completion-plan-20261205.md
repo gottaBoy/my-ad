@@ -29,7 +29,7 @@ UBT/task/container 退出均为 6，未 OOM；宿主 CLI exit 1，来源/封存�
 | --- | --- | --- |
 | T7 工具/链接与独审修正 | 实现 `881e7cf`，复审 `145a9fb`；下一项 `ctx_88445f905afc` | 已合入并通过构建链409项组合；metadata-only/实际闭包入口继续实现，真实工具/链接仍待完成 |
 | T5 实际 callback 转换错误 | 实现 `1b0f429`，独审 `1c46440` | StringCast 修正及 setup 回归已合入；最终新 cohort 实际编译仍待完成 |
-| T8.4 InitGPU/bootstrap/分阶段清理 | 作者 `1190c022`；修正 `ctx_ed5d5335081f`，独审 `ctx_d90c746caab9` | 首批九文件已交付，尚未合入；默认空白检查问题待修正，构造授权和真实阶段清理正在独审 |
+| T8.4 InitGPU/bootstrap/分阶段清理 | 作者 `1190c022`，包装修正 `2a82e58`；独审 `ctx_d90c746caab9` | 尚未合入；默认空白检查修正已复核通过，构造授权、真实阶段清理和修正后精确字节正在独审 |
 
 完整初始化、真实 callback/extended-scope、未知 producer/getter/graphics、
 最终工具与源码 cohort、实际链接仍开放。文件归属及验收见
@@ -842,6 +842,8 @@ CPU 通过没有把 E5 的真实 BUILD_FAILED/6 改为成功。
 
 T8.4 作者 `1190c022` 报告六份选中源码 checker 通过、11 项 native 方法通过、
 无 skip；这不是主线组合结果。协调者复现新 patch 第159行默认空白检查失败，
-已交作者修正，并派发独审检查 Construction、真实初始化/清理与旧接口兼容。
+作者随后交付 `2a82e58`，保留 binary separator 并追加固定结尾注释；
+协调者复核提交的默认空白检查 exit0，精确版本已转交独审，
+继续检查 Construction、真实初始化/清理与旧接口兼容。
 bootstrap compute producer 仍未找到，完整 rollback/replacement、UE DSO/TLS
 及最终同版本编译链接未证明，T8.4 保持开放。

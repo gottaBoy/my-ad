@@ -66,7 +66,7 @@ T3/T4 的最高验收状态为 `COMPILE_ONLY_PASS_PARTIAL`：
 | 编号 | 后续待办 | 当前边界 |
 | --- | --- | --- |
 | T7 | 实现固定最终链接 profile、证据和回归，核对 `std::thread`、pthread、libc++/ABI 实际解析 | 最终实现 `881e7cf`、复审 `145a9fb` 已合入，原发现逐项关闭，409 项组合通过；真实闭包/工具/链接待完成 |
-| T8 | 分项实现真实运行前提，先修复无异常线程启动失败 | 已审资源实现以 `d6797bc` 合入；最新完整兼容471项通过；InitGPU `1190c022` 已交付，格式修正及独审进行中，尚未合入 |
+| T8 | 分项实现真实运行前提，先修复无异常线程启动失败 | 已审资源实现以 `d6797bc` 合入；最新完整兼容471项通过；InitGPU `1190c022` 及格式修正 `2a82e58` 已交付，独审进行中，尚未合入 |
 | T9 | 实现 GPU A/B/A、CARLA RPC/tick、传感器和退出验收入口 | 入口代码可准备；真实 GPU/生成目标执行仍为 `PAUSED` |
 
 - [x] T7.1 固定 link 枚举及 schema 3：treatment/execution 映射、旧最终产物排除和 attempt 拒绝的代码/独审/组合回归通过。
@@ -189,6 +189,14 @@ T8.4 九文件候选 `1190c022` 由作者报告六源码 checker 和11项 native
 复用已有作者/审查工作区。首批实现尚未合入主线，不新增已关闭项。
 两路须核对修正后精确字节、默认应用和空白策略，且 bootstrap producer、
 完整 rollback/replacement、UE DSO/TLS 和新 cohort 实际编译链接仍开放。
+
+包装修正 `2a82e58` 已返回，只改 patch/checker/test/report 四文件；
+协调者实际 `git show --format= --check 2a82e58` exit0。
+作者报告完整 artifact 默认 apply/check 通过、六份 treated bytes/SHA 不变，
+11 项 native 方法通过、无 skip、15.013 秒；未改 G/W/owner 语义。
+最终 patch 为9147 B /
+`af26c39ed7f402fcd6efe5742b31b4de896a2a73c5e6627d2026e5aa0a06fb96`。
+该精确修订已转交独审；以上作者结果不替代独审或主线组合，不新增关闭项。
 
 ## 最新主线检查点
 
