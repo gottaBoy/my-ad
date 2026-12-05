@@ -2,6 +2,7 @@
 
 from contextlib import contextmanager
 import copy
+import errno
 import importlib.util
 import io
 import json
@@ -612,21 +613,311 @@ class MetadataReviewRegressionTests(unittest.TestCase):
                                        metadata_index=0, verify_only=True)
 
     def test_expiry_after_candidate_write_never_publishes_success(self):
-        actual = runner.AttemptDirectory.write_new
-        def delayed(artifacts, relative, data, *args, **kwargs):
-            value = actual(artifacts, relative, data, *args, **kwargs)
-            if relative == "inventory-result.pending":
+        actual = entry._result_candidate
+        @contextmanager
+        def delayed(*args, **kwargs):
+            with actual(*args, **kwargs) as candidate:
                 self.clock = 121.0
-            return value
+                yield candidate
         with self.protocol(), mock.patch.object(entry.time, "monotonic", side_effect=lambda: self.clock), \
-                mock.patch.object(runner.AttemptDirectory, "write_new", delayed):
+                mock.patch.object(entry, "_result_candidate", delayed):
             result = entry.execute()
         self.assertEqual(result["status"], "METADATA_INVENTORY_INCOMPLETE")
         self.assertTrue(result["cleaned"])
         attempt = Path(result["attempt_dir"])
-        self.assertTrue((attempt / "inventory-result.pending").exists())
+        self.assertFalse((attempt / "inventory-result.pending").exists())
         self.assertEqual(json.loads((attempt / "inventory-result.json").read_bytes())["status"],
                          "METADATA_INVENTORY_INCOMPLETE")
+
+
+class MetadataPublicationTests(unittest.TestCase):
+    setUp = MetadataInventoryTests.setUp
+    inspection = MetadataInventoryTests.inspection
+    control = MetadataInventoryTests.control
+    raw_copy = MetadataInventoryTests.raw_copy
+    socket = MetadataInventoryTests.socket
+    protocol = MetadataInventoryTests.protocol
+
+    def test_final_collision_in_publication_gap_preserves_sentinel(self):
+        actual = os.link
+        sentinel, observed = b"existing evidence must survive\n", {}
+        def collide(source, destination, **kwargs):
+            fd = os.open(destination, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
+                         0o600, dir_fd=kwargs["dst_dir_fd"])
+            with os.fdopen(fd, "wb") as stream:
+                stream.write(sentinel)
+                observed["inode"] = os.fstat(stream.fileno()).st_ino
+            return actual(source, destination, **kwargs)
+        with self.protocol(), mock.patch.object(os, "link", side_effect=collide):
+            result = entry.execute()
+        final = Path(result["attempt_dir"]) / "inventory-result.json"
+        self.assertEqual(final.read_bytes(), sentinel)
+        self.assertEqual(final.stat().st_ino, observed["inode"])
+        self.assertEqual(result["status"], "METADATA_INVENTORY_INCOMPLETE")
+        self.assertTrue(result["cleaned"])
+
+    def test_replaced_pending_symlink_never_publishes_foreign_target(self):
+        actual = entry._result_candidate
+        target = self.base / "foreign.json"
+        data = b'{"status":"FOREIGN_UNVERIFIED"}\n'
+        target.write_bytes(data)
+        inode = target.stat().st_ino
+        @contextmanager
+        def replace(artifacts, *args, **kwargs):
+            with actual(artifacts, *args, **kwargs) as candidate:
+                pending = artifacts.path / "inventory-result.pending"
+                pending.symlink_to(target)
+                yield candidate
+        with self.protocol(), mock.patch.object(entry, "_result_candidate", replace):
+            result = entry.execute()
+        final = Path(result["attempt_dir"]) / "inventory-result.json"
+        self.assertFalse(final.is_symlink())
+        self.assertEqual(result["status"], "METADATA_INVENTORY_INCOMPLETE")
+        self.assertEqual(target.read_bytes(), data)
+        self.assertEqual(target.stat().st_ino, inode)
+        self.assertTrue(result["cleaned"])
+        self.assertTrue((Path(result["attempt_dir"]) / "inventory-result.pending").is_symlink())
+
+    def test_regular_pending_conflict_keeps_foreign_inode_and_refuses_success(self):
+        actual, seen = entry._result_candidate, {}
+        content = b"foreign regular pending\n"
+        @contextmanager
+        def replace(artifacts, *args, **kwargs):
+            with actual(artifacts, *args, **kwargs) as candidate:
+                pending = artifacts.path / "inventory-result.pending"
+                pending.write_bytes(content)
+                seen["inode"] = pending.stat().st_ino
+                yield candidate
+        with self.protocol(), mock.patch.object(entry, "_result_candidate", replace):
+            result = entry.execute()
+        pending = Path(result["attempt_dir"]) / "inventory-result.pending"
+        self.assertEqual(pending.read_bytes(), content)
+        self.assertEqual(pending.stat().st_ino, seen["inode"])
+        self.assertEqual(result["status"], "METADATA_INVENTORY_INCOMPLETE")
+        self.assertTrue(result["cleaned"])
+
+    def test_actual_publication_has_verified_candidate_inode_bytes_and_single_link(self):
+        actual, pinned = os.link, {}
+        candidate, read = entry._result_candidate, os.read
+        active, counts = {}, {0: 0, 1: 0}
+        @contextmanager
+        def track(artifacts, data, evidence):
+            with candidate(artifacts, data, evidence) as value:
+                active.update(fd=value[0], size=len(data))
+                try:
+                    yield value
+                finally:
+                    active.clear()
+        def bounded(fd, size):
+            if fd == active.get("fd"):
+                links = os.fstat(fd).st_nlink
+                self.assertIn(links, (0, 1))
+                self.assertGreater(size, 0)
+                self.assertLessEqual(size, active["size"] - counts[links])
+                data = read(fd, size)
+                counts[links] += len(data)
+                return data
+            return read(fd, size)
+        def link(source, destination, **kwargs):
+            self.assertTrue(source.startswith("/proc/self/fd/"))
+            fd = int(source.rsplit("/", 1)[1])
+            value = os.fstat(fd)
+            self.assertEqual(value.st_nlink, 0)
+            pinned.update(inode=value.st_ino, device=value.st_dev,
+                          data=os.pread(fd, task.MAX_JSON + 1, 0))
+            response = actual(source, destination, **kwargs)
+            self.assertEqual(os.fstat(fd).st_nlink, 1)
+            return response
+        with self.protocol(), mock.patch.object(os, "link", side_effect=link), \
+                mock.patch.object(entry, "_result_candidate", track), \
+                mock.patch.object(os, "read", side_effect=bounded):
+            result = entry.execute()
+        self.assertEqual(result["status"], "METADATA_INVENTORY_CAPTURED_UNEVALUATED", result["errors"])
+        final = Path(result["attempt_dir"]) / "inventory-result.json"
+        value = final.stat()
+        self.assertFalse(final.is_symlink())
+        self.assertEqual((value.st_dev, value.st_ino, value.st_nlink),
+                         (pinned["device"], pinned["inode"], 1))
+        self.assertEqual(final.read_bytes(), pinned["data"])
+        self.assertEqual(counts, {0: len(pinned["data"]), 1: len(pinned["data"])})
+        self.assertEqual(json.loads(final.read_bytes()), result)
+        self.assertFalse((final.parent / "inventory-result.pending").exists())
+        self.assertFalse((final.parent / "inventory-result.failure.json").exists())
+
+    def test_final_symlink_collision_uses_real_no_replace_and_never_follows_target(self):
+        actual, seen = os.link, {}
+        target = self.base / "untouched.json"
+        target.write_bytes(b"foreign target\n")
+        original = target.stat().st_ino
+        def collide(source, destination, **kwargs):
+            os.symlink(target, destination, dir_fd=kwargs["dst_dir_fd"])
+            seen["inode"] = os.stat(destination, dir_fd=kwargs["dst_dir_fd"], follow_symlinks=False).st_ino
+            return actual(source, destination, **kwargs)
+        with self.protocol(), mock.patch.object(os, "link", side_effect=collide):
+            result = entry.execute()
+        final = Path(result["attempt_dir"]) / "inventory-result.json"
+        self.assertEqual(result["status"], "METADATA_INVENTORY_INCOMPLETE")
+        self.assertTrue(final.is_symlink())
+        self.assertEqual(final.lstat().st_ino, seen["inode"])
+        self.assertEqual(target.read_bytes(), b"foreign target\n")
+        self.assertEqual(target.stat().st_ino, original)
+        self.assertEqual(result["publication_failure_path"], "inventory-result.failure.json")
+        self.assertEqual(json.loads((final.parent / result["publication_failure_path"]).read_bytes()), result)
+
+    def test_candidate_regular_inode_or_byte_substitution_never_publishes_success(self):
+        actual = entry._result_candidate
+        foreign = self.base / "other-inode"
+        fd = os.open(foreign, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(fd, "wb") as stream:
+            stream.write(b"foreign inode\n")
+        original = foreign.stat().st_ino
+        for mode in ("inode", "bytes"):
+            @contextmanager
+            def replace(artifacts, *args, **kwargs):
+                with actual(artifacts, *args, **kwargs) as candidate:
+                    candidate_fd, _ = candidate
+                    if mode == "inode":
+                        other = os.open(foreign, os.O_RDWR | os.O_NOFOLLOW)
+                        try:
+                            os.dup2(other, candidate_fd)
+                        finally:
+                            os.close(other)
+                    else:
+                        os.pwrite(candidate_fd, b"X", 0)
+                    yield candidate
+            with self.subTest(mode=mode), self.protocol(), mock.patch.object(entry, "_result_candidate", replace):
+                result = entry.execute()
+            self.assertEqual(result["status"], "METADATA_INVENTORY_INCOMPLETE")
+            self.assertTrue(result["cleaned"])
+            self.assertEqual(foreign.read_bytes(), b"foreign inode\n")
+            self.assertEqual(foreign.stat().st_ino, original)
+            final = Path(result["attempt_dir"]) / "inventory-result.json"
+            self.assertEqual(json.loads(final.read_bytes())["status"], "METADATA_INVENTORY_INCOMPLETE")
+            self.calls, self.copies, self.heads = [], [], []
+
+    def test_post_link_error_or_deadline_creates_failure_marker_and_preserves_cleanup(self):
+        actual = entry._candidate_bytes
+        for mode in ("error", "deadline"):
+            self.clock = 0.0
+            def fail(*args, **kwargs):
+                if args[-1] == 1:
+                    if mode == "deadline":
+                        self.clock = 121.0
+                    else:
+                        raise ValueError("synthetic post-link verification failure")
+                return actual(*args, **kwargs)
+            with self.subTest(mode=mode), self.protocol(), \
+                    mock.patch.object(entry.time, "monotonic", side_effect=lambda: self.clock), \
+                    mock.patch.object(entry, "_candidate_bytes", side_effect=fail):
+                result = entry.execute()
+            final = Path(result["attempt_dir"]) / "inventory-result.json"
+            marker = final.parent / "inventory-result.failure.json"
+            self.assertEqual(result["status"], "METADATA_INVENTORY_INCOMPLETE")
+            self.assertTrue(result["cleaned"])
+            self.assertEqual(result["publication_failure_path"], marker.name)
+            self.assertEqual(json.loads(marker.read_bytes()), result)
+            self.assertEqual(json.loads(final.read_bytes())["status"],
+                             "METADATA_INVENTORY_CAPTURED_UNEVALUATED")
+            self.assertTrue(all(row["raw_returncode"] == 0 for row in result["extraction"]["copies"]))
+            self.calls, self.copies, self.heads = [], [], []
+
+    def test_existing_failure_marker_and_repeated_publication_never_overwrite_evidence(self):
+        with self.protocol():
+            result = entry.execute()
+        self.assertEqual(result["status"], "METADATA_INVENTORY_CAPTURED_UNEVALUATED", result["errors"])
+        attempt = Path(result["attempt_dir"])
+        final = attempt / "inventory-result.json"
+        original, inode = final.read_bytes(), final.stat().st_ino
+        with runner.BindPins([attempt]) as pins:
+            artifacts = runner.AttemptDirectory(attempt, pins)
+            evidence = entry.EvidenceIO(result["local_evidence_io"]["deadline"])
+            entry.persist_result(artifacts, result, evidence)
+            self.assertEqual(result["status"], "METADATA_INVENTORY_INCOMPLETE")
+            self.assertEqual(result["publication_failure_path"], "inventory-result.failure.json")
+            marker = attempt / "inventory-result.failure.json"
+            saved, marker_inode = marker.read_bytes(), marker.stat().st_ino
+            result["status"] = "METADATA_INVENTORY_CAPTURED_UNEVALUATED"
+            entry.persist_result(artifacts, result, evidence)
+        self.assertEqual(result["status"], "METADATA_INVENTORY_INCOMPLETE")
+        self.assertIsNone(result["publication_failure_path"])
+        self.assertEqual((final.read_bytes(), final.stat().st_ino), (original, inode))
+        self.assertEqual((marker.read_bytes(), marker.stat().st_ino), (saved, marker_inode))
+
+    def test_failure_marker_symlink_introduced_during_publication_invalidates_success(self):
+        actual, seen = os.link, {}
+        target = self.base / "foreign-failure-target"
+        target.write_bytes(b"foreign failure evidence\n")
+        inode = target.stat().st_ino
+        def mark(source, destination, **kwargs):
+            value = actual(source, destination, **kwargs)
+            os.symlink(target, "inventory-result.failure.json", dir_fd=kwargs["dst_dir_fd"])
+            seen["inode"] = os.stat("inventory-result.failure.json", dir_fd=kwargs["dst_dir_fd"],
+                                    follow_symlinks=False).st_ino
+            return value
+        with self.protocol(), mock.patch.object(os, "link", side_effect=mark):
+            result = entry.execute()
+        marker = Path(result["attempt_dir"]) / "inventory-result.failure.json"
+        self.assertEqual(result["status"], "METADATA_INVENTORY_INCOMPLETE")
+        self.assertTrue(result["cleaned"])
+        self.assertIsNone(result["publication_failure_path"])
+        self.assertTrue(marker.is_symlink())
+        self.assertEqual(marker.lstat().st_ino, seen["inode"])
+        self.assertEqual((target.read_bytes(), target.stat().st_ino), (b"foreign failure evidence\n", inode))
+
+    def test_unsupported_unnamed_open_or_link_fails_without_named_fallback(self):
+        actual = os.open
+        for mode in ("open", "link"):
+            def unsupported(path, flags, *args, **kwargs):
+                if flags & os.O_TMPFILE == os.O_TMPFILE:
+                    raise OSError(errno.EOPNOTSUPP, "synthetic unsupported unnamed filesystem")
+                return actual(path, flags, *args, **kwargs)
+            with self.subTest(mode=mode), self.protocol(), \
+                    mock.patch.object(os, "open", side_effect=unsupported if mode == "open" else actual), \
+                    mock.patch.object(os, "link", side_effect=OSError(errno.EOPNOTSUPP,
+                                      "synthetic unsupported descriptor publication")):
+                result = entry.execute()
+            self.assertEqual(result["status"], "METADATA_INVENTORY_INCOMPLETE")
+            self.assertTrue(result["cleaned"])
+            self.assertFalse((Path(result["attempt_dir"]) / "inventory-result.pending").exists())
+            self.calls, self.copies, self.heads = [], [], []
+
+    def test_actual_metadata_only_inspection_hashes_use_explicit_json_limit(self):
+        actual, calls = task.file_identity, []
+        def measured(path, limit=task.MAX_FILE, owned=True, deadline=None):
+            if Path(path).name in ("package-metadata-before.json", "package-metadata-after.json"):
+                calls.append((Path(path).name, limit, deadline, Path(path).stat().st_size))
+            return actual(path, limit, owned=owned, deadline=deadline)
+        with self.protocol(), mock.patch.object(task, "file_identity", new=measured):
+            result = entry.execute()
+        self.assertEqual(result["status"], "METADATA_INVENTORY_CAPTURED_UNEVALUATED", result["errors"])
+        self.assertEqual(len(calls), 2)
+        self.assertEqual({name for name, _, _, _ in calls},
+                         {"package-metadata-before.json", "package-metadata-after.json"})
+        for _, limit, deadline, size in calls:
+            self.assertEqual(limit, task.MAX_JSON)
+            self.assertEqual(deadline, result["local_evidence_io"]["deadline"])
+            self.assertLessEqual(size, limit)
+
+    def test_oversized_inspection_serialization_is_rejected_before_write_or_hash(self):
+        actual, hashed = entry.InventoryDocker.inspect, []
+        identity = task.file_identity
+        def inspect(docker, identifier):
+            value = actual(docker, identifier)
+            if len(self.calls) == 4:
+                value["SyntheticPadding"] = "x" * task.MAX_JSON
+            return value
+        def measured(path, *args, **kwargs):
+            if Path(path).name.startswith("package-metadata-") and Path(path).suffix == ".json":
+                hashed.append(str(path))
+            return identity(path, *args, **kwargs)
+        with self.protocol(), mock.patch.object(entry.InventoryDocker, "inspect", inspect), \
+                mock.patch.object(task, "file_identity", new=measured):
+            result = entry.execute()
+        self.assertEqual(result["status"], "METADATA_INVENTORY_INCOMPLETE")
+        self.assertTrue(result["cleaned"])
+        self.assertTrue(any("serialized inspection exceeds JSON bound" in error for error in result["errors"]))
+        self.assertFalse((Path(result["attempt_dir"]) / "package-metadata-before.json").exists())
+        self.assertFalse(hashed)
 
 
 class MetadataTransportTests(unittest.TestCase):

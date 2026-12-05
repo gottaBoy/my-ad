@@ -794,13 +794,19 @@ def collect_package_metadata(artifacts, docker, identifier, name, preparation, *
         inspection = docker.inspect(identifier)
         validate_container(inspection, identifier, name, preparation, artifacts.path, task.COMPILE_LINK_PROFILE,
                            metadata_only=metadata_only)
-        artifacts.write_json("package-metadata-" + phase + ".json", inspection)
         inspection_path = artifacts.path / ("package-metadata-" + phase + ".json")
         if metadata_only:
             check_metadata_deadline(deadline)
-            inspections[phase] = task.file_identity(inspection_path, deadline=deadline)
+            inspection_data = (json.dumps(inspection, indent=2, sort_keys=True) + "\n").encode()
+            if len(inspection_data) > task.MAX_JSON:
+                raise ValueError("metadata-only serialized inspection exceeds JSON bound")
+            check_metadata_deadline(deadline)
+            artifacts.write_new(inspection_path.name, inspection_data)
+            check_metadata_deadline(deadline)
+            inspections[phase] = task.file_identity(inspection_path, task.MAX_JSON, deadline=deadline)
             check_metadata_deadline(deadline)
         else:
+            artifacts.write_json(inspection_path.name, inspection)
             inspections[phase] = task.file_identity(inspection_path)
         parent_state = []
         state["parents"][phase] = parent_state

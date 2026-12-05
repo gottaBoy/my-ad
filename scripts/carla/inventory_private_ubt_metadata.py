@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+from contextlib import contextmanager
 from datetime import datetime, timezone
 import hashlib
 import importlib.util
@@ -12,6 +13,7 @@ import math
 import os
 from pathlib import Path
 import re
+import stat
 import subprocess
 import sys
 import time
@@ -462,6 +464,89 @@ def validate_copy_records(attempt, rows, identifier, *, evidence, control_budget
     return aggregate
 
 
+def _absent_publication_leaf(parent, name):
+    if name not in ("inventory-result.pending", "inventory-result.failure.json"):
+        raise ValueError("unsupported fixed publication guard")
+    try:
+        os.stat(name, dir_fd=parent, follow_symlinks=False)
+    except FileNotFoundError:
+        return
+    raise ValueError("metadata inventory publication conflict: " + name)
+
+
+class _CandidateCloseUncertain(ValueError):
+    pass
+
+
+def _candidate_state(value):
+    return runner.BindPins.identity(value) + (
+        value.st_size, value.st_nlink, value.st_mtime_ns, value.st_ctime_ns)
+
+
+@contextmanager
+def _result_candidate(artifacts, data, evidence):
+    evidence.check()
+    if len(data) > task.MAX_JSON:
+        raise ValueError("metadata inventory candidate exceeds JSON bound")
+    parent = artifacts.directory_fd()
+    temporary = getattr(os, "O_TMPFILE", None)
+    if type(temporary) is not int:
+        raise ValueError("metadata inventory unnamed candidate operation unsupported")
+    fd = os.open(".", temporary | os.O_RDWR | os.O_CLOEXEC, 0o600, dir_fd=parent)
+    try:
+        original = os.fstat(fd)
+        if original.st_mode != (stat.S_IFREG | 0o600) or original.st_uid != os.geteuid() \
+                or original.st_gid != os.getegid() or original.st_nlink != 0 or original.st_size != 0:
+            raise ValueError("metadata inventory unnamed candidate is not private/empty/regular")
+        written = 0
+        while written < len(data):
+            evidence.check()
+            count = os.write(fd, data[written:written + 65536])
+            if type(count) is not int or not 0 < count <= min(65536, len(data) - written):
+                raise ValueError("metadata inventory candidate short/invalid write")
+            written += count
+        os.fsync(fd)
+        evidence.check()
+        current = os.fstat(fd)
+        if runner.BindPins.identity(current) != runner.BindPins.identity(original):
+            raise ValueError("metadata inventory candidate inode changed during write")
+        yield fd, current
+    finally:
+        previous = sys.exc_info()[1]
+        try:
+            os.close(fd)
+        except OSError as error:
+            detail = "; original error: " + str(previous)[:1024] if previous is not None else ""
+            raise _CandidateCloseUncertain(
+                "metadata inventory candidate close is uncertain: " + str(error) + detail) from error
+
+
+def _candidate_bytes(fd, data, original, evidence, links):
+    evidence.check()
+    before = os.fstat(fd)
+    if before.st_mode != (stat.S_IFREG | 0o600) or before.st_uid != os.geteuid() \
+            or before.st_gid != os.getegid() or before.st_nlink != links \
+            or before.st_size != len(data) \
+            or runner.BindPins.identity(before) != runner.BindPins.identity(original) \
+            or before.st_mtime_ns != original.st_mtime_ns \
+            or links == 0 and before.st_ctime_ns != original.st_ctime_ns:
+        raise ValueError("metadata inventory pinned candidate metadata differs")
+    os.lseek(fd, 0, os.SEEK_SET)
+    copied = bytearray()
+    while len(copied) < len(data):
+        evidence.check()
+        block = os.read(fd, min(65536, len(data) - len(copied)))
+        copied.extend(block)
+        evidence.check()
+        if not block:
+            raise ValueError("metadata inventory pinned candidate ended early")
+    after = os.fstat(fd)
+    if copied != data or _candidate_state(before) != _candidate_state(after):
+        raise ValueError("metadata inventory pinned candidate bytes/metadata changed")
+    evidence.check()
+    return after
+
+
 def persist_result(artifacts, result, evidence):
     def serialized():
         data = (json.dumps(result, indent=2, sort_keys=True) + "\n").encode()
@@ -469,31 +554,56 @@ def persist_result(artifacts, result, evidence):
             raise ValueError("metadata inventory result exceeds JSON bound; raw artifacts retained")
         return data
 
+    result["publication_protocol"] = "UNNAMED_FD_LINK_NOREPLACE_V1"
+    result["publication_failure_path"] = None
     if result["status"] == "METADATA_INVENTORY_CAPTURED_UNEVALUATED":
         try:
+            parent = artifacts.directory_fd()
+            artifacts.pins.check()
+            _absent_publication_leaf(parent, "inventory-result.pending")
+            _absent_publication_leaf(parent, "inventory-result.failure.json")
+            # These fixed publication reads are reserved, not added to the
+            # completed adapter measurements after the JSON has been frozen.
+            evidence.reserve(2 * task.MAX_JSON, operations=2)
+            evidence.state["publication_reserved_read_bytes"] = 2 * task.MAX_JSON
             evidence.check()
             data = serialized()
             evidence.check()
-            artifacts.write_new("inventory-result.pending", data)
-            artifacts.pins.check()
-            evidence.check()
-            parent = artifacts.directory_fd()
-            try:
-                os.stat("inventory-result.json", dir_fd=parent, follow_symlinks=False)
-            except FileNotFoundError:
-                pass
-            else:
-                raise ValueError("metadata inventory final report already exists")
-            evidence.check()
-            os.rename("inventory-result.pending", "inventory-result.json",
-                      src_dir_fd=parent, dst_dir_fd=parent)
+            with _result_candidate(artifacts, data, evidence) as (fd, original):
+                _candidate_bytes(fd, data, original, evidence, 0)
+                artifacts.pins.check()
+                _absent_publication_leaf(parent, "inventory-result.pending")
+                _absent_publication_leaf(parent, "inventory-result.failure.json")
+                evidence.check()
+                os.link(f"/proc/self/fd/{fd}", "inventory-result.json",
+                        dst_dir_fd=parent, follow_symlinks=True)
+                evidence.check()
+                published = _candidate_bytes(fd, data, original, evidence, 1)
+                linked = os.stat("inventory-result.json", dir_fd=parent, follow_symlinks=False)
+                if _candidate_state(linked) != _candidate_state(published):
+                    raise ValueError("metadata inventory published leaf differs from pinned candidate")
+                _absent_publication_leaf(parent, "inventory-result.pending")
+                _absent_publication_leaf(parent, "inventory-result.failure.json")
+                artifacts.pins.check()
+                evidence.check()
+            return
+        except _CandidateCloseUncertain as error:
+            result["status"] = "METADATA_INVENTORY_INCOMPLETE"
+            result["errors"].append(str(error))
             return
         except (OSError, ValueError) as error:
             result["status"] = "METADATA_INVENTORY_INCOMPLETE"
             result["errors"].append(str(error))
-    # After expiry only the bounded failure record may be written. A pending
-    # candidate is not an authoritative receipt and is never promoted on error.
-    artifacts.write_new("inventory-result.json", serialized())
+    # The candidate context has closed before any failure write. Existing
+    # evidence of any type is never overwritten, followed, or unlinked.
+    for name in ("inventory-result.json", "inventory-result.failure.json"):
+        result["publication_failure_path"] = name
+        try:
+            artifacts.write_new(name, serialized())
+            return
+        except (OSError, ValueError) as error:
+            result["errors"].append("failure record " + name + ": " + str(error))
+    result["publication_failure_path"] = None
 
 
 def execute(docker_factory=InventoryDocker):

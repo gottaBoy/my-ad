@@ -1,5 +1,9 @@
 # T7.5 Stopped-Image Metadata Inventory
 
+The final publication/accounting correction section supersedes earlier
+named-pending/rename descriptions and source identities, which are retained
+as checkpoint history.
+
 Implementation checkpoint on the isolated `carla-e2-compile-runner` branch,
 based on reviewed `949dd6f2a1db811ace83151184fb7c92ff82cb1e`.
 This revision supplies a usable metadata capture entry without preparing or
@@ -431,3 +435,176 @@ independent acceptance. The 246-member/726-ancestor/1944-HEAD seed set
 remains a proposal; capture authority remains 14/41/82. No NuGet.Config
 contents or SDK seeds were read, the 39th call remains unauthorized, and
 no real capture or build evidence is claimed by these synthetic results.
+
+## Publication and Accounting Correction After Review 46dd896
+
+Independent rereview `46dd896c0ff460a37feb77715aff34c3324c8c54` closed the
+original raw-binding and deadline P2s at `f9b312d`, then found a new
+publication P2 and an inspection-bound accounting P3. This correction
+preserves the earlier closures and remains subject to exact-byte
+independent rereview before integration or capture. Whole T7.5/closure/
+private-DLL/link remains INCOMPLETE.
+
+Before changing publication, two complete synthetic-entry regressions
+reproduced the review findings against the ordinary rename implementation:
+an existing final sentinel was overwritten, and a substituted pending
+symlink became the final receipt. That four-method development run exited
+1 with two expected publication failures and two passing inspection-cap
+tests, zero errors/skips, in 5.374 seconds. It is defect reproduction,
+not a passing correction run.
+
+The coordinator approved the exact unnamed-inode boundary in
+`msg_7e02105e760d`: standard Python/Linux filesystem APIs only, fixed
+names and the held owned attempt directory FD, no new shared API,
+binding, capability, source root, process or execution permission.
+The candidate now has no replaceable named pending leaf. Creation is:
+
+```text
+os.open(".", O_TMPFILE | O_RDWR | O_CLOEXEC, 0600, dir_fd=held_attempt_fd)
+```
+
+The FD remains open through writing, bounded byte verification and
+publication/readback. The code requires a private empty regular inode
+owned by the invoking uid/gid with nlink zero, writes only bounded result
+JSON, flushes it, and checks stable device/inode/type/mode/ownership/size/
+mtime/ctime plus exact bytes. Before and after staging, any object at
+`inventory-result.pending` refuses success without opening, unlinking or
+modifying that object.
+
+The sole success publication operation is:
+
+```text
+os.link("/proc/self/fd/<internally-held-candidate-fd>",
+        "inventory-result.json",
+        dst_dir_fd=the_same_held_attempt_fd,
+        follow_symlinks=True)
+```
+
+This uses Linux's proc-self-FD linkat alternative. Destination creation
+has actual atomic no-replace semantics: an existing final regular file or
+symlink returns EEXIST instead of being replaced. Source identity comes
+from the internally held unnamed inode rather than a named pending
+lookup. After publication, the final no-follow metadata must match the
+pinned candidate, with the sole link-count transition zero to one and
+exact stable bytes. Two reads each request at most the serialized length;
+metadata checks detect size drift without an extra EOF byte probe.
+Parent pins and the original absolute deadline remain checked across
+these bounded stages and acceptance.
+
+There is no rename/replace or named-candidate fallback. Unsupported
+O_TMPFILE, proc-FD, link or filesystem behavior is INCOMPLETE. The real
+bounded temporary-filesystem positive case passed with matching candidate
+and destination device/inode/bytes and nlink one. Real-kernel collision
+tests preserved preexisting final file and symlink inodes/bytes and all
+symlink targets. This proves those fixture operations on the test
+filesystem, not support or a successful capture on the future attempt
+filesystem.
+
+Failure handling is fixed-name and exclusive/no-follow. The ordinary
+failure receipt remains `inventory-result.json` when absent; if it
+conflicts or post-link verification fails, the only alternative is
+`inventory-result.failure.json`. Any failure marker, of any type,
+invalidates success. A leftover candidate-looking JSON must never be
+accepted solely from its internal CAPTURED status. Both fixed destinations
+conflicting means no third report is created: existing bytes/inodes and
+targets remain untouched and bounded in-memory facts identify that no
+new failure path was available. A candidate is closed before failure
+files are attempted; uncertain candidate closure conservatively retains
+only in-memory failure facts rather than risking a third live inode.
+Returned status, selected failure path, errors, already-proven cleanup
+and raw exits remain explicit. No foreign pending/final/failure leaf is
+deleted. Candidate/failure allocation stays within the original two-JSON
+inode/headroom bound.
+
+The receipt now records `publication_protocol=UNNAMED_FD_LINK_NOREPLACE_V1`
+and `publication_failure_path`. Publication reads reserve 8 MiB/two read
+operations inside the same existing I/O ledger before JSON serialization.
+They are conservatively reserved, not added afterward to the frozen
+`completed_read_bytes` field. That field remains only explicit adapter/
+raw-reparse completed measurements, not a complete observed ledger of
+unadapted helper or publication reads. No deadline or transport/hash/
+JSON/file budget is renewed.
+
+For P3, metadata-only before/after inspection serialization is explicitly
+bounded to MAX_JSON (4 MiB) before writing, with the original deadline
+checked around the segment. Both actual unadapted inspection identity
+calls now explicitly pass `limit=MAX_JSON`, with the same deadline.
+The normal `metadata_only=False` write/hash path retains its old behavior.
+Direct call wrappers in the full synthetic capture observe exactly these
+two configured limits and their actual serialized sizes; oversized
+serialization is rejected before creating the phase file or hashing it.
+No reservation or JSON limit was increased.
+
+Accounting history is retained accurately. The independent f9b312d
+diagnostic measured 5,990,451 explicit completed bytes
+(5,847,091 adapter bytes plus 143,360 raw-reparse bytes), while observing
+154 unadapted segments including two configured 8-GiB inspection hashes.
+The 42 final-parser loader segments were correctly bounded by MAX_JSON.
+The review's first instrumentation process exited 1 after Mock
+side-effect stack frames polluted classification; its second direct
+wrapper process also exited 1 because the claimed per-segment 4-MiB
+assertion was false. Neither failed diagnosis is a pass or an exhaustion
+finding. The measurements and reservations above describe their exact
+historical revision, not a fabricated current complete read total.
+
+The old planned 15-method final-link run still remains INCOMPLETE after
+exit 137/nine progress dots, with no summary or established cause. It was
+not reinterpreted as a pass/product OOM and was not blindly repeated.
+The prior rereview's 57-method/zero-skip result was 30.370 seconds; it is
+separate from this correction's tests.
+
+Current focused regressions cover actual unchanged publication, real
+file/symlink no-replace collisions introduced at publication, introduced
+pending regular/symlink objects, pinned candidate byte/inode substitution,
+existing/late failure markers, repeated no-overwrite attempts, unsupported
+filesystem operations, post-link error/deadline failure-marker outcomes,
+and exact configured inspection serialization/hash caps. They use actual
+complete entry/persistence functions and real filesystem link operations,
+with only bounded protocol transports substituted. The previous three
+raw/source-deadline triggers, default PLAN_ONLY, no-mount/never-started
+cleanup, legacy extraction and stream bounds remain in the focused
+combination. No actual Docker/socket/image/HEAD/copy/create/start/remove,
+SDK/package content/evaluation, .NET/UE/compiler/link/target/GPU,
+installation or system mutation was performed.
+
+Final exact-byte combination: **69 methods, 0 skips, 0 failures,
+0 errors, 57.200 seconds, exit 0**. It contains the previous focused
+57 methods plus 12 publication/accounting methods. The earlier
+11-method publication run passed in 24.405 seconds, and an intermediate
+69-method run passed in 55.670 seconds before the final candidate read
+loop was tightened to avoid an unnecessary EOF probe. Those overlapping
+runs are not added to the final method count. The final positive case
+also instruments actual FD read requests to prove each verification pass
+stays within the serialized length.
+
+Final command, preserving tighter inherited limits:
+
+```sh
+timeout 100s env -u LD_LIBRARY_PATH -u LD_DEBUG -u LD_DEBUG_OUTPUT -u LD_AUDIT -u LD_PRELOAD \
+  python3 -I -B -S -c 'import json,os,resource,sys,time,unittest;os.sched_setaffinity(0,sorted(os.sched_getaffinity(0))[:2])
+for kind,ceiling in ((resource.RLIMIT_AS,1073741824),(resource.RLIMIT_CPU,75),(resource.RLIMIT_CORE,0),(resource.RLIMIT_FSIZE,16777216)):
+ soft,hard=resource.getrlimit(kind);bound=min([ceiling]+[value for value in(soft,hard) if value!=resource.RLIM_INFINITY]);resource.setrlimit(kind,(bound,bound))
+sys.path.insert(0,"tests");names=["test_carla_private_ubt_metadata_inventory","test_carla_isolated_build.ImageBuiltinTarTests","test_carla_private_link_ubt.PackageMetadataTests","test_carla_private_link_ubt.SharedImageStreamTests"];suite=unittest.defaultTestLoader.loadTestsFromNames(names);print(json.dumps({"planned_methods":suite.countTestCases(),"modules":names,"affinity":sorted(os.sched_getaffinity(0)),"limits":{str(k):resource.getrlimit(k)for k in(resource.RLIMIT_AS,resource.RLIMIT_CPU,resource.RLIMIT_CORE,resource.RLIMIT_FSIZE)}}),flush=True);started=time.monotonic();result=unittest.TextTestRunner(verbosity=1).run(suite);print(json.dumps({"actual_methods":result.testsRun,"skips":len(result.skipped),"failures":len(result.failures),"errors":len(result.errors),"elapsed_seconds":round(time.monotonic()-started,3)}),flush=True);sys.exit(not result.wasSuccessful())'
+```
+
+Observed limits were affinity `[0,1]`, AS 1 GiB, CPU 75 seconds, core
+zero, file 16 MiB. Inert Python fixture children retain their existing
+tighter child controls and reaping checks. There was no resource-exhaustion
+workload or repeated interrupted final-link harness.
+
+Corrected source identities:
+
+| File | Bytes | SHA256 |
+| --- | ---: | --- |
+| `inventory_private_ubt_metadata.py` | 39647 | `9c567943a14f3bcd5e9713b540be884d2ab27816da99e9a0adf6470c856a5886` |
+| `run_isolated_baseline.py` | 141477 | `f961901eeed4cfd2066931451cbb64563ecab98ffdc51061898fb18b2d35b883` |
+| `test_carla_private_ubt_metadata_inventory.py` | 59513 | `5bdfeaa16f205a575ecbcd94d8484d79cced1222715cf356cfe99f7895e9b8ff` |
+| `isolated_build_task.py` (unchanged) | 69241 | `c7b6c9cc6f0727a4d592cea5f151caf234f320407c7c76e47559233ee9c96451` |
+| `ue_private_link_ubt.py` (unchanged) | 80236 | `3a352078448a4f4f492d7b56a5692296866eb1f24c485bd9d15b668ffde0a832` |
+
+Only entry/runner/focused tests/this report changed. Task/private helper/
+E3/catalog/diagnostic registry/root main and previous evidence were not
+edited. Current copy authority remains 14/41/82; the 246-member seed set,
+SDK seeds, NuGet.Config contents and 39th call remain outside authority.
+There is no crash-durability, atomic-time or defense-against-unbounded
+concurrent namespace mutation claim beyond the actual bounded observations.
