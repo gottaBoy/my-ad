@@ -100,7 +100,7 @@ flowchart TD
 
 | 角色 | 当前实际任务与状态 | 文件边界 |
 | --- | --- | --- |
-| A：元数据修正/复审 | adapter计划复审 `f3b0be1` 已保存；L0实施 `ctx_08512b6b1f16` / `task_925392e5ff9e` | 计划P2/P3独立关闭，纯内存L0任务已派发、未交付；L1-L3及真实adapter/来源/P/F仍未交付或获准 |
+| A：元数据修正/复审 | L0候选 `dd7fc38` 已交付；codec独审 `ctx_7583e18fa7f4`，预算独审 `ctx_58c79d73067a` | 作者最终42项纯内存通过，双路独审待完成、候选未合入；L1-L3及真实来源/P/F未交付或获准 |
 | B：入口/初始化 | native `7e70edc`、父gate修正 `ae7f863`、复审 `678ef8d` 已合入 | 原P3独立关闭，主目录9项mock通过；SOURCE_NATIVE_PARTIAL，UE/ABI/传递consumer仍开放 |
 | C：跨模块与回调前提 | 最终实现 `98a2e31`、复审 `bd0abd4` 已合入 | W/唯一CPP新pin接线已完成；UE统一宏/安装/ABI仍开放 |
 | D：默认关闭验收入口 | 产品实现/独审、测试隔离 `31db8af` 与组合独审 `98f33ce` 已合入 | 主线独立入口29方法/3.617秒通过；产品五触发与测试污染触发关闭，真实server/地图/cohort未绑定 |
@@ -370,6 +370,17 @@ root现已明确派发纯内存L0任务`ctx_08512b6b1f16`：
 192KiB及P8/F16尾部提案仍需代码给最坏byte/entry表并独审；
 L0不访问文件/时钟/环境/limits/child/socket，L1-L3另派发。
 当前只有任务启动，不算通过或主验收关闭；仍5关闭/16开放。
+
+L0作者现已交付`dd7fc38`，仅新增records module/tests/实现报告三文件，
+实际实现四输入正文codec、budget reservation/probe、显式整数deadline及两device算术。
+作者最终完整一次42方法/0skip/0failure/error/exit0：
+unittest0.087秒、含import的wrapper0.161秒；两个定点运行另记，不相加。
+七类tail提出每行1280B、合计9088B封顶与82正文F receipt43500B例子，
+这些都是作者实现证据，尚未独立确认。
+root派两路独审：`ctx_7583e18fa7f4`/`task_6fdd54f37b63`核codec/正文重放，
+并只跑一次完整42；`ctx_58c79d73067a`/`task_ac8fd2d88fd6`核预算/
+probe/tail/deadline/device/no-I/O，只做独立窄反例，不重复完整套件。
+两路各交独立报告，候选暂不合入，L1-L3与实际P/F/production/runtime仍未授权。
 
 ## 保全与记录
 

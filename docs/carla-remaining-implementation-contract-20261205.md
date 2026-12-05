@@ -1543,6 +1543,34 @@ MAX_INT/派生计数、原deadline和所有raw/name/role/phase/授权伪造有�
 L1-L3/真实来源/CLI/执行packet/发布磁盘仍待另行实施与验证，
 P/F/production/runtime与14/41/82/38/120s、16OPEN保持。
 
+收到`msg_9939d40855a9`，L0作者候选
+`dd7fc38977b958c4a7ccb91c2034d3dcdb4f59cb`仅新增三文件：
+module42751B/e6d65b79e2285703d28287d6fdff491719008a21a6ce828f38730583ba1882a6，
+tests36736B/2ebd4e36260fce73878138f2239766196651254400569a0af804ae503c713064，
+report21344B/1cc1cf0b8d41b849e03d1315349e6ff909f45d3422747785d4e9a825fa5e2425。
+包含实际profile/budget reserve-commit-cancel/probe/四输入正文codec/
+绝对deadline整数/两device共同loss，无CLI/main/execute/pin/真实I/O。
+报告给七类tail精确字段、1280B每行及9088B合计保守界，
+82正文/七tail的F receipt43500B可重放；尚未独审认可，不当作上界已最终证明。
+作者定点10方法unittest0.034秒/wrapper0.109秒、定点7方法0.038/0.112秒，
+最终完整一次42方法/0skip/0failure/error/exit0，unittest0.087秒/wrapper0.161秒。
+时间与重叠方法分开记录，本轮作者无测试失败；旧历史原文不改。
+作者显式旧repo191612B，含三import与Git预留上界655953B，
+三新文件自检另列2MiB保守账；原源/系统来源0B，A/B与所有旧输入冻结。
+
+root同时派两路独审，均只新增自己的报告、从固定候选Git最小export测试，
+不merge作者/root整历史，不改候选、不push：
+`ctx_7583e18fa7f4`/`task_6fdd54f37b63`负责四输入codec/wire/正文独立重放/
+原exit/parsed/授权与未知格式，允许唯一一次完整42及必要窄反例；
+`ctx_58c79d73067a`/`task_ac8fd2d88fd6`负责budget/reservation/probe/tail/
+最坏byte-entry/deadline/device/no-I/O，只做独立窄反例、不重复完整42。
+两路固定外层wall20s/CPU10s/AS1GiB/两CPU/core0/file16MiB保留更紧继承，
+新旧repo各2MiB、probe/报告自检另列账，原源/宿主来源0B，不跑旧B/A/native。
+回归内部全I/O哨兵，loader源码读取与应用层I/O分开；不照抄作者报告heredoc执行。
+两路发现交原作者修正，不由审查者改实现。当前候选不合入，
+root本轮只记录身份、不重复测试，L1-L3/真实P/F/production及runtime继续未授权，
+16OPEN、生产14/41/82/38/120s保持。
+
 各作者提交窄实现、测试、实际不足和关联源码身份，协调者安排独立审查。
 T5 完成必须是本轮实际阻塞已修复并验证；单纯记录失败只完成一次实验记录，
 不能勾选“问题已解决”或“全部能力完成”。
