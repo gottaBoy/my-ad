@@ -32,7 +32,8 @@ PATCH_INPUTS = (
 )
 CANONICAL_INPUTS = {
     "carla_parent_admission.h": (26481, "0f82d7589003c9fe8546a5ee4d27d1aec1ec96deee644abe09bf3b2b0b2c9717"),
-    "carla_compute_worker.h": (20420, "81b15885508f8d32927697925ea3a004e27bb63714b82a070c3c6e780a6541b8"),
+    "carla_compute_worker.h": (21699, "8a7dad2dc6b06675e5041a1430ff335f238c4d9c3347b5d5658728b1e9463933"),
+    "carla_compute_backend_marker.cpp": (464, "ef8d2c38646120e1b368bba54632d3e32f1c15c00cd124657163049f8186349e"),
     "carla_owner_admission.h": (19128, "f4be7561c08f8a911852e7900f2bcb8f5cee8e24a70eb9f1c13cfa7b644bad72"),
     "carla_ue_compute_context.h": (7051, "86a99e40c201eb67a1a147250a63fc14b4969c14b1a8a6cdd0f12a1c9b4b0023"),
 }

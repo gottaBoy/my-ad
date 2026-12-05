@@ -177,7 +177,27 @@ test-carla-build-pipeline:
 			tests.test_carla_ue_compile_preparation tests.test_carla_isolated_build \
 			tests.test_carla_dotnet_startup_diagnostic tests.test_carla_ue_compile_evidence \
 			tests.test_carla_final_link tests.test_carla_private_link_ubt \
-			tests.test_carla_t7_review_fixes
+			tests.test_carla_t7_review_fixes tests.test_carla_private_ubt_metadata_inventory \
+			tests.test_carla_private_ubt_closure_design
+
+.PHONY: test-carla-private-ubt-metadata carla-private-ubt-metadata-plan test-carla-backend-dso
+
+test-carla-private-ubt-metadata:
+	env -u LD_LIBRARY_PATH -u LD_DEBUG -u LD_DEBUG_OUTPUT \
+		-u LD_AUDIT -u LD_PRELOAD -u UE_SDKS_ROOT PYTHONDONTWRITEBYTECODE=1 \
+		python3 -B -m unittest -v tests.test_carla_private_ubt_metadata_inventory \
+			tests.test_carla_private_ubt_closure_design
+
+carla-private-ubt-metadata-plan:
+	env -u LD_LIBRARY_PATH -u LD_DEBUG -u LD_DEBUG_OUTPUT \
+		-u LD_AUDIT -u LD_PRELOAD -u UE_SDKS_ROOT PYTHONDONTWRITEBYTECODE=1 \
+		python3 -I -B -S scripts/carla/inventory_private_ubt_metadata.py
+
+test-carla-backend-dso:
+	env -u LD_LIBRARY_PATH -u LD_DEBUG -u LD_DEBUG_OUTPUT \
+		-u LD_AUDIT -u LD_PRELOAD -u CARLA_COMPUTE_WORKER_INCLUDE \
+		PYTHONDONTWRITEBYTECODE=1 \
+		python3 -B -m unittest -v tests.test_carla_backend_dso
 
 carla-dotnet-startup:
 	env -u LD_LIBRARY_PATH -u LD_DEBUG -u LD_DEBUG_OUTPUT \
@@ -225,6 +245,7 @@ test-carla-compat:
 			tests.test_carla_ue_compute_context tests.test_carla_ue_compute_context_source \
 			tests.test_carla_compute_resource tests.test_carla_compute_resource_source \
 			tests.test_carla_initgpu_construction tests.test_carla_initgpu_lifecycle \
+			tests.test_carla_backend_dso \
 			tests.test_carla_worker
 
 .PHONY: test-carla-initgpu-lifecycle carla-initgpu-lifecycle-check
