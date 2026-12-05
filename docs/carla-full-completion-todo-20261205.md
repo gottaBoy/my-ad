@@ -117,6 +117,9 @@ Device Ready检查，保留合法最后清理。C已复现跨DSO的六guard绕�
 A复审实际69方法通过、无skip、55.528秒；两个新增close-tail触发仍报成功，
 所以只合入[审查报告](carla-private-ubt-metadata-publication-final-review-20261205.md)，
 窄修正继续，测试通过不等于最终采集gate关闭。
+B随后报告readiness新overlay的6项方法通过、无skip、8.723秒，尚待交付/独审；
+已找到具体shader创建链，prepublication可达性未证明，继续定点追两个获准来源。
+这些结果不改变原16项开放计数，也不将尚未审查的代码合入主线。
 
 ## 保全与记录
 

@@ -752,6 +752,20 @@ Linux宏1统一委托default-visibility externC `carla_compute_backend_marker_v1
 B已收到W归属协调：暂依赖已审W，不删除pin、不互改，C交付后统一最终W/CPP/宏闭包。
 host探针不替代UE真实导出/模块依赖/ABI/有效宏证明，也不关闭完整callback等待图。
 
+B问题 `msg_94acb0908778` 报告新body-only readiness overlay及实际getter/factory/
+module/shader析构片段6方法通过、无skip、8.723秒，尚待提交和独审。
+ShaderResource.cpp实际25882 B /
+`d2e0d46f0e708df511ac6f751d4662860b80897947817bed6b9ebae07f7966ed`，
+观察到BeginCreateAllShaders经render-command/raw Resource、GetShader、
+CreateShaderOrCrash、InlineCode CreateRHIShaderOrCrash到SF_Compute/RHICreateComputeShader；
+这证明producer存在，不证明prepublication可达。
+`msg_891a00dc7595` 批准下一固定RenderCore/Public/ShaderMap.h最多256KiB、
+Private/ShaderCodeLibrary.cpp最多512KiB，前缀Engine/Source/Runtime/，共最多768KiB；
+仍计入B42去重文件/4MiB，无扫描/自动替换/运行权限。
+作者此前ledger17实际UE文件/1117851 B，历史ENOENT继续保留。
+应追实际eager caller/SharedCode虚目标及生命周期尾部，普通getter修正与新producer协议
+分开窄提交；不能把没有prepublication证明写成bootstrap覆盖或全部T8完成。
+
 各作者提交窄实现、测试、实际不足和关联源码身份，协调者安排独立审查。
 T5 完成必须是本轮实际阻塞已修复并验证；单纯记录失败只完成一次实验记录，
 不能勾选“问题已解决”或“全部能力完成”。
