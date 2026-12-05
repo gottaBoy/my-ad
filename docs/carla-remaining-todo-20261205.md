@@ -181,6 +181,15 @@ T7 最终作者组合为 208 方法、无 skip、45.670 秒：
 当前只授权入口实现/fixture；新入口须提交审查后才做第一次实际停止容器采集，
 不运行 .NET/UE/GPU，不放开任意 root/SDK/cache 复制或未知 SDK。
 
+新入口已由 `1edf391` 交付；协调者默认提交空白检查 exit0，
+已派发独审 `ctx_fdb174213f41` / `task_a859db3c66d1`，
+复用 `carla-isolated-review`。作者177项组合和最终24项聚焦均无 skip、
+分别22.893秒与7.788秒，有重叠，不相加；不是主线409项的新运行。
+默认 `PLAN_ONLY` 不接触 Docker；`--capture` 的固定14文件采集尚未执行。
+共享 runner 有新字节，须审查通过后才合入/登记精确诊断 pair。
+246-member seed artifact 只声明未来候选及726 ancestors/1944 HEADs，
+不代表包已存在、闭包完整或新采集权限。T7.5 保持开放。
+
 T8.4 九文件候选 `1190c022` 由作者报告六源码 checker 和11项 native 方法通过，
 无 skip，14.851 秒。协调者实际默认 `git show --format= --check 1190c022`
 退出2，新 patch 第159行有 EOF 空行；不排除该规则或豁免文件。
