@@ -273,6 +273,34 @@ C实际复现了模块A已进入backend、模块B却看到未进入的情况，�
 不能只测试整数2。另一条metadata修正也要在正常close之后复核最终文件身份，
 因为目录仍相同不代表叶节点仍是刚才验证的对象。
 
+## 新集成入口与结果
+
+metadata最终修正及复审、W共享标记及模式校验、getter Ready保护已经审查合入。
+可以从这些命令学习：
+
+```sh
+make carla-private-ubt-metadata-plan
+make test-carla-private-ubt-metadata
+make test-carla-backend-dso
+make carla-compute-entry-check
+make test-carla-compute-entry
+```
+
+第一个只输出计划；JSON里的attempt路径是将来要生成的名称，不表示已经采集或建目录。
+metadata测试使用协议替身和小临时文件；DSO测试只加载自己构建的CPU共享库。
+entry检查在临时副本组合真实补丁，同时明确bootstrap/raw getter覆盖仍为false。
+
+主目录C/meta完整兼容492项通过、无skip、197.021秒；构建链460项通过、
+无skip、130.733秒。B在此后合入，新依赖下单独6项通过、无skip、9.055秒。
+这不是一次498项组合，也不与旧483/409或作者/独审次数相加。
+W/CPP已在检查器中固定精确身份，未来UE所有consumer/provider仍必须统一mode1，
+完成唯一安装/导出和真实ABI/链接验证；单独更新头文件hash不代表引擎已经接好。
+
+下一步的真实小采集与这些测试分开：
+[执行前记录](carla-metadata-capture-preflight-20261205.md)只允许固定14个镜像元数据文件，
+容器不会启动，不执行XML或工具，不复制完整UE。
+任何实际不支持或失败都按原样记录，成功也只是可用性观察，不是完整CARLA通过。
+
 ## InitGPU 新入口怎么看
 
 ```sh

@@ -245,8 +245,23 @@ test-carla-compat:
 			tests.test_carla_ue_compute_context tests.test_carla_ue_compute_context_source \
 			tests.test_carla_compute_resource tests.test_carla_compute_resource_source \
 			tests.test_carla_initgpu_construction tests.test_carla_initgpu_lifecycle \
+			tests.test_carla_compute_entry \
 			tests.test_carla_backend_dso \
 			tests.test_carla_worker
+
+.PHONY: test-carla-compute-entry carla-compute-entry-check
+
+test-carla-compute-entry:
+	env -u LD_LIBRARY_PATH -u LD_DEBUG -u LD_DEBUG_OUTPUT \
+		-u LD_AUDIT -u LD_PRELOAD -u CARLA_COMPUTE_WORKER_INCLUDE \
+		PYTHONDONTWRITEBYTECODE=1 \
+		python3 -B -m unittest -v tests.test_carla_compute_entry
+
+carla-compute-entry-check:
+	env -u LD_LIBRARY_PATH -u LD_DEBUG -u LD_DEBUG_OUTPUT \
+		-u LD_AUDIT -u LD_PRELOAD -u CARLA_COMPUTE_WORKER_INCLUDE \
+		PYTHONDONTWRITEBYTECODE=1 \
+		python3 -I -B -S scripts/carla/check_compute_entry_patch.py
 
 .PHONY: test-carla-initgpu-lifecycle carla-initgpu-lifecycle-check
 

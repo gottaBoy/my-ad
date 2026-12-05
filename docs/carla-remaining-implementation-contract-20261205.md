@@ -824,6 +824,61 @@ root读精确diff/报告并复核默认空白检查通过；作者最终9方法�
 旧W pin、CPP/consumer统一宏闭包和B入口checker须独审后统一，不接受任意hash或混合模式。
 两项P2及所有完整T7/T8/真实运行验收不因作者交付自动关闭。
 
+### 最终复审、主线集成与后续分工
+
+A最终复审 `22eed896` 以 `9734c3e` 合入，final叶P2关闭、无新具体发现，
+实际24方法通过、无skip、42.286秒，另三条原/邻近触发拒绝成功。
+作者五提交依次以 `d9115ee`、`3a4c820`、`56d68c5`、`8936d48`、`6c3c2ed` 合入，
+entry/runner/task/design/测试/声明seeds等最终字节逐项等于 `8876d30`。
+C最终复审 `afe8dbc` 以 `bd0abd4` 合入，模式P2关闭、无新具体发现；
+多命令共7个不同方法通过，不记为一次7项组合，原export缺fixture失败单列。
+两份作者提交以 `c31470e`、`98a2e31` 合入，最终W/CPP/测试等逐字节等于 `ee87e2f`。
+
+root `0151500` 仅增加确定依赖接线和测试入口：
+lifecycle canonical固定新W21699/8a7dad及provider CPP464/ef8d完整SHA，
+诊断registry增加 `6c3c2ed` 的runner f961901e.../task c7b6c9cc...精确pair并保留历史。
+旧catalog、原E5输入不变，不认证新的UE安装/宏/ABI。
+新metadata计划入口实际PLAN_ONLY（未连接Docker）；lifecycle checker实际PASS。
+主目录实际构建链一次460方法通过、无skip、130.733秒；
+C/meta完整兼容一次492方法通过、无skip、197.021秒，二者分别记账。
+
+B独审 `9d1f3e9` 以 `fd0c6da` 合入，PARTIAL范围无具体发现；
+作者 `505c929` 以 `6fbd240` 合入，六文件字节相同，原历史ledger不改写。
+新entry checker继承当前lifecycle的精确新W/CPP闭包，实际checker PASS；
+新cohort下聚焦6方法通过、无skip、9.055秒。完整入口已含B，未伪称旧492+新6单次498。
+B后续 `ctx_2108f06ff27f` / `task_6696bdcfaa9a` 只做新caller图，不改冻结checkpoint。
+
+追加源读取决定 `msg_683eb0169820`：限定ShaderMap.cpp384KiB、
+ShaderCodeArchive.h256KiB、ShaderCodeArchive.cpp512KiB，累计去重cap45、原4MiB不变。
+随后 `msg_d9dcbb5a5312` 只追加公开ShaderCodeArchive.h128KiB、
+GlobalShader.h128KiB/GlobalShader.cpp256KiB、RenderingThread.h128KiB/
+RenderingThread.cpp384KiB，cap49。前缀均为Engine/Source/Runtime/RenderCore/；
+Private/ShaderCodeArchive.h实际ENOENT保留，只有具体正向factory边能称已观察。
+最后 `msg_8c4323adf311` 追加固定Launch/Private/LaunchEngineLoop.cpp512KiB与
+Engine/Private/ShaderCompiler/ShaderCompiler.cpp1024KiB，统一Runtime/前缀，
+cap51/unique文本4MiB不变；先stat且两者合计不超过1285314 B才本轮读取，
+使已声明本任务ORIGINAL累计1623675 B加双读仍小于4MiB，不把它当全部历史I/O。
+旧账、本任务累计和去重量分开保留，语义尽量从已读缓冲分析，无目录扫描或自动替代。
+
+D以 `2b9d990`、`f0bf47d` 交付PARTIAL默认关闭入口/固定CPU supervisor及22项CPU通过
+（无skip、2.686秒）；未合入。独审 `ctx_989d1e4dabc6` / `task_65a91d4ed8d8` ready。
+`msg_c84420a71e52` 只批准CARLA PythonAPI/carla/src七份确切绑定cpp，
+各128KiB/总896KiB，实际源HEAD f6cbc59，唯一106543 B、累计170861 B，前后无漂移。
+只认证源签名/默认值，compiled API/version/wire-layout/map/vehicle/pose/cohort仍OPEN。
+source.lock旧计划234caf/UE791不当实际运行身份；current compile catalog的f6/UE550
+也不提供新二进制绑定。实际CARLA import/RPC/server/GPU仍禁止，CPU fixture单独标记。
+
+root首次固定14文件实际采集单独按
+[执行前记录](carla-metadata-capture-preflight-20261205.md)进行一次；
+不能因代码/CPU通过放开246seeds/SDK/NuGet/第39次求值或运行UE/GPU。
+
+D独审交付 `eff4853`：22方法通过、无skip、2.687秒，不重复作者结果。
+三个无进程窄负例实际复现P2：cleanup KeyboardInterrupt可跳过停服/raw exit；
+settings-map值类型缺少复验；leader退出而group仍活时未发清理信号。
+最终负例3方法通过/0.112秒表示成功复现缺陷，不能称已修正。
+候选仍不合入；原作者继续窄修正及回归，再由独审者复核。
+公开PLAN_ONLY/无条件PAUSED未发现绕过，完整T9.1/T9.2保持开放。
+
 各作者提交窄实现、测试、实际不足和关联源码身份，协调者安排独立审查。
 T5 完成必须是本轮实际阻塞已修复并验证；单纯记录失败只完成一次实验记录，
 不能勾选“问题已解决”或“全部能力完成”。

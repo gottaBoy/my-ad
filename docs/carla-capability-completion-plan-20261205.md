@@ -25,6 +25,8 @@ UBT/task/container 退出均为 6，未 OOM；宿主 CLI exit 1，来源/封存�
 **471 项通过、无 skip，112.501 秒**。不与作者/独审重复运行相加。
 InitGPU 首批代码复审合入后，最新 `make test-carla-compat` 实际
 **483 项通过、无 skip，130.378 秒**，包含两个新模块和全部旧模块。
+本次C/meta集成组合实际492项通过、无skip、197.021秒；
+构建链460项通过、无skip、130.733秒。B随后聚焦6项通过/9.055秒，分别记账。
 首批线程修正 `42f37f7`、`188421a` 及首 include `f5993ac` 保留。
 全部提案仍 default-off、UNAPPLIED，最终同版本 UE compile/link 尚未通过。
 
@@ -32,12 +34,12 @@ InitGPU 首批代码复审合入后，最新 `make test-carla-compat` 实际
 
 | 工作 | 当前任务 | 状态 |
 | --- | --- | --- |
-| T7 工具/链接与独审修正 | 已合入 `881e7cf` / `145a9fb`；metadata final叶修正 `8876d30`，复审 `ctx_678234262654` | final叶P2修正已交付待审；候选未合入，实际采集/工具/链接仍待完成 |
+| T7 工具/链接与独审修正 | metadata实现 `6c3c2ed`、复审 `9734c3e` 已合入 | 各代码发现闭环，460项组合通过；固定首次采集待执行，实际闭包/工具/链接仍未完成 |
 | T5 实际 callback 转换错误 | 实现 `1b0f429`，独审 `1c46440` | StringCast 修正及 setup 回归已合入；最终新 cohort 实际编译仍待完成 |
 | T8.4 InitGPU/bootstrap/分阶段清理 | 最终实现 `0453bfb`，复审 `e2d0b3d` | 首批生命周期代码已合入，原P2独立复审关闭；整项T8.4及最终引擎验证仍开放 |
-| T8入口/bootstrap | B交付 `505c929` PARTIAL | 选定getter Ready修正6项通过，待独审；bootstrap/其他raw入口仍开放 |
-| T8跨模块/回调前提 | C模式校验 `ee87e2f`；复审 `ctx_62c6551885c3` | 非法模式P2修正已交付待审；最终UE安装/宏/ABI仍未通过 |
-| T9.1默认关闭验收入口 | D `ctx_c7e70942328c` / `task_ef752638ab2a` | 已ready实施，只做默认关闭入口/CPU测试，不执行GPU |
+| T8入口/bootstrap | B实现 `6fbd240`、独审 `fd0c6da`；后续 `ctx_2108f06ff27f` | 选定Ready保护已合入；bootstrap/其他raw入口仍开放 |
+| T8跨模块/回调前提 | C实现 `98a2e31`、复审 `bd0abd4` | 模式P2关闭，主线host组合492通过；最终UE安装/宏/ABI仍未通过 |
+| T9.1默认关闭验收入口 | D候选 `f0bf47d`，独审报告 `eff4853` | 独审三个P2待修；22项CPU通过不关闭问题，真实版本/地图/服务端/cohort未绑定 |
 
 完整初始化、真实 callback/extended-scope、未知 producer/getter/graphics、
 最终工具与源码 cohort、实际链接仍开放。文件归属及验收见

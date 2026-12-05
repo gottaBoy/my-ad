@@ -4,10 +4,10 @@
 [完整实现与验收清单](carla-full-completion-todo-20261205.md)；
 本页继续保留原21项验收计数及逐次证据历史。
 
-本轮实际并行：A `8876d30` 已交付，复审 `ctx_678234262654`；
-C `ee87e2f` 已交付，复审 `ctx_62c6551885c3`；
-D `ctx_c7e70942328c` 实施默认关闭验收入口，三路ready。
-B `505c929` 已交付PARTIAL getter Ready修正及producer图，待独审/依赖协调。
+最新：A最终metadata实现/复审以 `6c3c2ed` / `9734c3e` 合入；
+C最终W/provider实现/复审以 `98a2e31` / `bd0abd4` 合入；
+B PARTIAL Ready实现/独审以 `6fbd240` / `fd0c6da` 合入，callgraph后续继续。
+D PARTIAL `f0bf47d` 独审报告 `eff4853` 发现三个P2，交作者修正。
 这些是任务状态，不是通过证据；21项仍关闭5项、开放16项。
 B已提出实际callee和getter阶段缺口，获准定点读取及新overlay的Ready检查。
 C已在host共享库复现backend marker分离和六guard绕过，唯一provider/W窄修正获准实施；
@@ -24,14 +24,16 @@ actual run 为 `baseline-20261205T084812Z-d4702f2c765e4af3bfa6652e1752a46e`。
 ORIGINAL/seal 保全通过，owned container 已停止并移除。
 InitGPU 合入前，主线资源与转换修正集成完整兼容 471 项通过、无 skip，112.501 秒。
 InitGPU 复审合入后，最新完整兼容一次483项通过、无skip、130.378秒。
+本次C/meta完整兼容一次492项通过、无skip、197.021秒；
+B后来加入的6项在新cohort下单独通过、无skip、9.055秒，不伪称一次498组合。
 T7 执行/证明代码和复审已合入，准备至链接的八模块组合
 409 项通过、无 skip，96.748 秒；两个结果各自记录，不相加。
+新metadata/design纳入后，构建链实际460项通过、无skip、130.733秒。
 本清单随实际结果更新，不用任务启动回执代替通过证据。
-当前metadata入口原raw/source期限P2、原发布触发及JSON限额P3已复审关闭，
-新增正常candidate close尾部P2仍在修正；
-其修正 `7ae79ab` 已交付、待精确复审；
-最新复审 `118fd0a` 已关闭原marker/期限触发，final叶完整身份P2仍待新修正。
-入口代码未合入，真实采集未执行，详见下方复审记录。
+当前metadata各项P2/P3对最终 `8876d30` 均有复审闭环，已审代码合入。
+首次实际14文件采集将按已提交执行前记录推进，尚未取得真实可用性结果。
+完整T7.5/source/SDK/package/privateDLL/link仍开放，GPU继续PAUSED。
+入口代码已合入，真实采集未执行；下方保留各候选交付时的历史复审记录。
 用户已要求全部实现；具体文件归属、固定链接接口和运行前提见
 [剩余实现契约](carla-remaining-implementation-contract-20261205.md)。
 
@@ -392,3 +394,7 @@ OOMKilled=false、RestartCount=0、Pid=0、Running=false。
 - [匿名发布最终候选审查及关闭尾部P2](carla-private-ubt-metadata-publication-final-review-20261205.md)
 - [关闭尾部复审及final身份P2](carla-private-ubt-metadata-close-tail-rereview-20261205.md)
 - [backend DSO独审及非法模式P2](carla-backend-dso-independent-review-20261205.md)
+- [backend模式P2最终复审](carla-backend-dso-independent-rereview-20261205.md)
+- [metadata final叶最终复审](carla-private-ubt-metadata-final-leaf-rereview-20261206.md)
+- [compute entry部分保护独审](carla-compute-entry-independent-review-20261205.md)
+- [首次固定metadata采集执行前记录](carla-metadata-capture-preflight-20261205.md)
