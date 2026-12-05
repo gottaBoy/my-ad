@@ -1082,6 +1082,18 @@ metadata作者新任务ctx_3401819d7650/task_90d3feff7f97只编写具体语义fi
 不运行Docker/version/dpkg或读取系统来源文件，不授权生产capture重试。
 14/41/82/38和120秒生产预算不变，真实daemon/live前提、全T7/T8/T9仍OPEN。
 
+固定入口/共享loader独审1709cb0以98f33ce合入，未发现新具体P1/P2/P3，
+31db8af组合的共享资源污染触发CLOSED；原五产品触发及旧报告不变。
+独审12方法/0skip/0failure/error/0.061秒/exit0，禁Popen/socket且所有资源写入mock，
+验证非法argv先拒绝、tight/infinite/零限额、先限额后loader、空失败skip拒绝，
+旧负对照实际0plan/1setup error，新模块内层纯plan与固定入口组合正常且父快照不变。
+没有再次跑root29/metadata16完整进程套件，不把作者/协调者结果计为独立方法。
+helper1508B/466572333116c8fc365a2c0d15d115a90844a71f4060a95f4ecbadfadf78dabb，
+Makefile44441B/eed2f314f8f690d763093838de02fb5082abc72debf05bbabd895360ef51b9f0，
+与17cef43/31db8af相同；产品plan/supervisor仍与aa2ec1d相同。
+此前待组合独审的一批本地实现/记录现在可推送；没有新的生产运行权限，
+实际daemon语义fixture计划与Device/context源码续查继续，16项主验收不变。
+
 各作者提交窄实现、测试、实际不足和关联源码身份，协调者安排独立审查。
 T5 完成必须是本轮实际阻塞已修复并验证；单纯记录失败只完成一次实验记录，
 不能勾选“问题已解决”或“全部能力完成”。

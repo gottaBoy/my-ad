@@ -370,7 +370,9 @@ PARSED_ONLY/SEMANTICS_UNVERIFIED，三个执行授权都为false。
 两个CPU测试命令现在先进入`run_cpu_checks.py`，在自己的Python进程内设置限额，
 再加载固定套件。T9模块不再永久修改共享unittest进程的资源或CPU亲和性；
 新增实际loader组合回归后，主目录T9为29项/0skip/3.617秒，
-旧28项是前一版本历史，不相加。组合隔离独审继续，完整test-local未运行。
+旧28项是前一版本历史，不相加。
+[组合隔离独审](carla-cpu-suite-entry-independent-review-20261206.md)现已通过，
+原共享污染触发关闭；独审12无进程方法不与root29/16相加，完整test-local未运行。
 这也解释了为什么测试限制应放在独立入口：测试保护本次任务时，
 不能意外改变随后其他本地测试可用的资源。
 

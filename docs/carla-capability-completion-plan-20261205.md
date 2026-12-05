@@ -42,7 +42,7 @@ T9准备代码集成后，新独立入口28项通过、无skip、3.622秒，不�
 | T8.4 InitGPU/bootstrap/分阶段清理 | 最终实现 `0453bfb`，复审 `e2d0b3d` | 首批生命周期代码已合入，原P2独立复审关闭；整项T8.4及最终引擎验证仍开放 |
 | T8入口/bootstrap | 两续报告独审 `4c74484`，最新报告 `d9a15ad`，Device续查 `ctx_ee00be0ddcfb` | 默认getter已到Device，实际返回/销毁尾部、parallel getter/compute/registry仍开放 |
 | T8跨模块/回调前提 | C实现 `98a2e31`、复审 `bd0abd4` | 模式P2关闭，主线host组合492通过；最终UE安装/宏/ABI仍未通过 |
-| T9.1默认关闭验收入口 | 产品实现/独审已合入，测试隔离 `31db8af`，组合复核 `ctx_124ca9dc99f5` | 产品五触发关闭，独立入口29项通过；真实版本/地图/服务端/cohort未绑定 |
+| T9.1默认关闭验收入口 | 产品实现/独审与测试隔离组合独审 `98f33ce` 已合入 | 产品五触发/测试污染触发关闭，独立入口29项通过；真实版本/地图/服务端/cohort未绑定 |
 
 完整初始化、真实 callback/extended-scope、未知 producer/getter/graphics、
 最终工具与源码 cohort、实际链接仍开放。文件归属及验收见

@@ -9,7 +9,8 @@ C最终W/provider实现/复审以 `98a2e31` / `bd0abd4` 合入；
 B PARTIAL Ready与各调用图已保存，两续报告独审以 `4c74484` 合入；
 Bypass/default getter报告 `d9a15ad` 待独审，Device/context寿命任务 `ctx_ee00be0ddcfb` 继续。
 D准备实现 `a723703`、最终独审 `828409e` 已合入，五个具体触发复审闭环；
-测试共享进程隔离修正 `31db8af` 与固定入口组合待复核，主目录最终29项/3.617秒通过。
+测试隔离 `31db8af` 与固定入口组合独审 `98f33ce` 已闭环，
+主目录最终29项/3.617秒通过；没有执行完整test-local或真实CARLA。
 首次metadata采集exit1：未审Docker29.2.1/API1.53语义阻断；
 离线实现/独审 `b61e53b` / `a0ac91e` 已合入，主目录16项/4.572秒通过；
 只解析不授权，生产兼容未修改；真实daemon夹具计划 `ctx_3401819d7650` 尚未执行。
@@ -422,3 +423,4 @@ OOMKilled=false、RestartCount=0、Pid=0、Running=false。
 - [离线metadata profile独立代码审查](carla-metadata-offline-profile-independent-review-20261206.md)
 - [context两续报告独立局部审查](carla-command-list-callgraphs-independent-review-20261206.md)
 - [Bypass与Vulkan default getter续查](carla-bypass-context-getters-callgraph-20261205.md)
+- [固定CPU入口与共享loader组合独审](carla-cpu-suite-entry-independent-review-20261206.md)
