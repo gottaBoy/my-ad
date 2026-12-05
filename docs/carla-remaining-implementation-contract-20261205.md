@@ -916,6 +916,19 @@ tests45231B/75400e9ab771af72e6c3e2ae593fe5f29dbe4a7bb41315bc8bd1cbc628499bb0。
 先无进程故障注入，再限定固定有界CPU验证，不制造孤儿，不读新third_party。
 候选仍未合入，原P2保持待复审；PLAN_ONLY/无条件PAUSED/recorded未开放不变。
 
+metadata只读方案作者 `f4206eb` 以 `c694ddf` 保存报告，
+SHA52b05ad4f5ed5bca1ace009375b5198c4038c12c1d7a073cc8b534097894d789。
+15份固定attempt证据去重60543B，本地取证保守累计1277209B<2MiB；
+纯parser重放两项assert/0.011秒只复现旧cohort拒绝及人工旧header结构对照，
+不是daemon兼容测试，不与unittest方法相加。
+报告提出独立profile/schema、requested/advertised API区分、离线负例和未来单独语义fixture；
+尚未实施、未增加调用、没有重试。上游Stat函数体相同等结论属于作者固定源码比较，
+本机daemon来源/依赖/错误映射和真实语义仍未认证。
+独审 `ctx_6f32e5255737` / `task_6b275162ea54` 复用carla-isolated-prepare，
+只复核方案/精确官方文本与固定3份attempt证据，本地累计正文<=2MiB；
+无新third_party/Docker/socket/语义fixture/生产软件改变或扩大14/41/82/38预算。
+最终是否实施窄离线profile仍待具体审查决定，不能因本报告合入就放行production。
+
 各作者提交窄实现、测试、实际不足和关联源码身份，协调者安排独立审查。
 T5 完成必须是本轮实际阻塞已修复并验证；单纯记录失败只完成一次实验记录，
 不能勾选“问题已解决”或“全部能力完成”。

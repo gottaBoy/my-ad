@@ -34,7 +34,7 @@ InitGPU 首批代码复审合入后，最新 `make test-carla-compat` 实际
 
 | 工作 | 当前任务 | 状态 |
 | --- | --- | --- |
-| T7 工具/链接与独审修正 | metadata实现/复审已合入，首次采集exit1 | 未审Docker29.2.1/API1.53语义阻断；只读方案ctx_2615dbf644e0，闭包/工具/链接未完成 |
+| T7 工具/链接与独审修正 | 首次采集exit1；兼容方案报告 `c694ddf`，独审 `ctx_6f32e5255737` | 未审Docker29.2.1/API1.53语义阻断；生产parser未改，闭包/工具/链接未完成 |
 | T5 实际 callback 转换错误 | 实现 `1b0f429`，独审 `1c46440` | StringCast 修正及 setup 回归已合入；最终新 cohort 实际编译仍待完成 |
 | T8.4 InitGPU/bootstrap/分阶段清理 | 最终实现 `0453bfb`，复审 `e2d0b3d` | 首批生命周期代码已合入，原P2独立复审关闭；整项T8.4及最终引擎验证仍开放 |
 | T8入口/bootstrap | callgraph/独审以 `ad5402e` / `1d53c91` 合入；续任务 `ctx_6860c6d1868f` | 局部正常创建链顺序获源码支持；InitializeImmediateContexts/registry等仍开放 |

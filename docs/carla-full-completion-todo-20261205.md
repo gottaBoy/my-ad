@@ -100,7 +100,7 @@ flowchart TD
 
 | 角色 | 当前实际任务与状态 | 文件边界 |
 | --- | --- | --- |
-| A：元数据修正/复审 | 首次采集INCOMPLETE；语义方案 `ctx_2615dbf644e0` / `task_74826ae22993` | 只读取证与官方版本语义比较，不修改白名单、不重试 |
+| A：元数据修正/复审 | 只读方案报告 `c694ddf`；独审 `ctx_6f32e5255737` / `task_6b275162ea54` | 仅方案待审；不修改白名单、不重试，离线profile成功也不认证真实daemon |
 | B：入口/初始化 | 调用图/独审以 `ad5402e` / `1d53c91` 合入；续任务 `ctx_6860c6d1868f` | 正常首次成功创建链的postpublication顺序有局部证明；继续唯一InitializeImmediateContexts边 |
 | C：跨模块与回调前提 | 最终实现 `98a2e31`、复审 `bd0abd4` 已合入 | W/唯一CPP新pin接线已完成；UE统一宏/安装/ABI仍开放 |
 | D：默认关闭验收入口 | 修正 `b3746a0` 待独审 `ctx_c20bc403f408` / `task_b486ef293f12` | 作者26方法通过/2.786秒；原三个P2未因作者通过自动关闭，真实server/地图/cohort未绑定 |
@@ -154,6 +154,11 @@ C最新私有stringify/static_assert只接受展开后单个0/1，作者9方法�
 这次只合入文档，没有新native或引擎执行，不增加主验收关闭数。
 下一步唯一追加源为RHICommandList.cpp79966B；最多两读后作者已知累计4080918B，
 仍限4MiB，去重cap明确为53（新源和续报告），不扫描目录。
+
+首次metadata失败的[只读取证与兼容方案](carla-metadata-first-failure-compatibility-20261206.md)
+由作者 `f4206eb` 交付，以 `c694ddf` 保存报告；这是作者方案，不是新cohort已获准。
+独审 `ctx_6f32e5255737` 复核固定上游来源、raw重放与最小离线profile/tests边界，
+不执行Docker或任何采集重试，不因方案存在就修改生产parser。
 
 ## 保全与记录
 

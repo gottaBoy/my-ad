@@ -10,7 +10,8 @@ B PARTIAL Ready实现/独审已合入；callgraph/独审以 `ad5402e` / `1d53c91
 唯一InitializeImmediateContexts边续任务 `ctx_6860c6d1868f` 继续。
 D PARTIAL三个P2修正 `b3746a0` 已交付，作者26项CPU通过/2.786秒；
 独审 `ctx_c20bc403f408` 继续，候选未合入、P2未自动关闭。
-首次metadata采集exit1：未审Docker29.2.1/API1.53语义阻断；方案 `ctx_2615dbf644e0` 只读取证。
+首次metadata采集exit1：未审Docker29.2.1/API1.53语义阻断；
+只读方案报告以 `c694ddf` 保存，独审 `ctx_6f32e5255737` 继续，生产兼容未修改。
 这些是任务状态，不是通过证据；21项仍关闭5项、开放16项。
 B已提出实际callee和getter阶段缺口，获准定点读取及新overlay的Ready检查。
 C已在host共享库复现backend marker分离和六guard绕过，唯一provider/W窄修正获准实施；
@@ -406,3 +407,4 @@ OOMKilled=false、RestartCount=0、Pid=0、Running=false。
 - [T9默认关闭准备独审与三个P2](carla-runtime-acceptance-independent-review-20261206.md)
 - [启动eager链与排队资源尾部调用图](carla-compute-bootstrap-callgraph-20261205.md)
 - [调用图独立局部审查](carla-compute-bootstrap-callgraph-independent-review-20261206.md)
+- [metadata首次失败只读取证及待审兼容方案](carla-metadata-first-failure-compatibility-20261206.md)

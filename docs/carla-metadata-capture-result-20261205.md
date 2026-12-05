@@ -124,3 +124,7 @@ CARLA 功能矩阵没有由本次证明，GPU/CARLA runtime 继续 PAUSED。
 并行工作继续：T9 默认关闭入口的三个 P2 交原作者修正；
 B 调用图报告 `aea079d` 交独立审查 `ctx_790a692e6690`，
 其源级顺序结论不代替真实宏、插件、ABI 或引擎执行。
+
+后续只读取证已形成[兼容方案报告](carla-metadata-first-failure-compatibility-20261206.md)，
+作者 `f4206eb` 的原文以 `c694ddf` 保存，独审 `ctx_6f32e5255737` 继续。
+该报告和本次失败记录均不授权修改生产profile或重跑采集；原始attempt保持不变。
