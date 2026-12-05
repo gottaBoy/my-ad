@@ -32,7 +32,7 @@ InitGPU 首批代码复审合入后，最新 `make test-carla-compat` 实际
 
 | 工作 | 当前任务 | 状态 |
 | --- | --- | --- |
-| T7 工具/链接与独审修正 | 已合入 `881e7cf` / `145a9fb`；metadata最终修正 `1f2ee31`，复审 `ctx_435679949688` | 原两项P2关闭；发布P2/限额P3修正交付、待复审，候选未合入，实际采集/工具/链接仍待完成 |
+| T7 工具/链接与独审修正 | 已合入 `881e7cf` / `145a9fb`；metadata候选复审 `64cc414`，尾部修正 `ctx_16dbabfbcba6` | 原发布触发/P3关闭，新正常close尾部P2待修；候选未合入，实际采集/工具/链接仍待完成 |
 | T5 实际 callback 转换错误 | 实现 `1b0f429`，独审 `1c46440` | StringCast 修正及 setup 回归已合入；最终新 cohort 实际编译仍待完成 |
 | T8.4 InitGPU/bootstrap/分阶段清理 | 最终实现 `0453bfb`，复审 `e2d0b3d` | 首批生命周期代码已合入，原P2独立复审关闭；整项T8.4及最终引擎验证仍开放 |
 | T8入口/bootstrap | B `ctx_713c3ea21e22` | 新一轮实际callee/getter/授权链实施已ready |

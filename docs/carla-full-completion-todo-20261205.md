@@ -45,8 +45,9 @@ Waymax 数据实验不代替这份 CARLA 验收。
 
 ## 可执行顺序
 
-1. 先关闭metadata发布P2和JSON限额P3；最终候选为作者 `1f2ee31`，当前尚未合入。
-   原raw绑定和期限P2已复审关闭，不能因新增问题回写原结论。
+1. 先完成metadata验收；作者 `1f2ee31` 的原发布触发和JSON限额P3已复审关闭，
+   但正常candidate close之后缺最后期限/marker检查，新的尾部P2仍待修。
+   原raw绑定和source期限等结论保留，不能因新增问题回写原结论；候选尚未合入。
 2. 精确复审、主线集成和相关组合验证后，才单独决定固定14文件的小型真实采集。
    固定14/41/82以及120秒预算不变；未知Docker/文件系统语义保留INCOMPLETE。
 3. 用实际结果确定下一份精确source/SDK/package输入；246 seeds等仍是提案。
@@ -97,7 +98,7 @@ flowchart TD
 
 | 角色 | 当前实际任务与状态 | 文件边界 |
 | --- | --- | --- |
-| A：元数据最终复审 | `ctx_435679949688` / `task_c2077f8cd837`，ready；复审 `1f2ee31` | 只新增独立报告/必要独立复现；不修改生产源码 |
+| A：元数据修正/复审 | 复审报告 `64cc414` 已交付；修正 `ctx_16dbabfbcba6` / `task_b7a9c9708b3e`，ready | 作者窄改entry/tests/report，原审查者随后独立复审；候选不提前合入 |
 | B：入口/初始化 | `ctx_713c3ea21e22` / `task_d023255f3428`，ready；实际producer/getter/授权链 | 新entry补丁、checker、native fixture及专用报告；G/H API变动先协调 |
 | C：跨模块与回调前提 | `ctx_d31b7bd35bbe` / `task_cf6be4e14bfb`，ready；已复现marker分离，实施获准的单存储方案 | 自建CPU共享库fixture、W窄接线/新provider CPP、测试/报告；G/H/owner不改 |
 | D：默认关闭验收入口 | `task_ef752638ab2a`，pending；依赖B/C返回，尚未启动worker | 新入口/真实适配代码/有界CPU测试/学习报告；PAUSED可靠拒绝实际执行 |
@@ -113,6 +114,9 @@ B已合并主线计划，并提出具体callee读取问题；协调者只批准�
 B另获准读取两个确切Shader来源和一个ShaderResource.cpp候选，并实施Lease身份后的
 Device Ready检查，保留合法最后清理。C已复现跨DSO的六guard绕过；
 唯一provider方案已获准，仍待最终代码、正负探针与独审，不表示真实UE模块已修复。
+A复审实际69方法通过、无skip、55.528秒；两个新增close-tail触发仍报成功，
+所以只合入[审查报告](carla-private-ubt-metadata-publication-final-review-20261205.md)，
+窄修正继续，测试通过不等于最终采集gate关闭。
 
 ## 保全与记录
 

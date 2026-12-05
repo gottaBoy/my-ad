@@ -434,6 +434,15 @@ unsupported与deadline路径都须实际有界测试，不能仅断言mock调用
 原I/O/hash/report headroom和14/41/82不变，不声称原子时钟/崩溃持久化或
 对无界并发命名空间修改的防护。标准API方案获准不代表该版本已经正确或可以采集。
 
+最终候选 `1f2ee31` 经 `dca4da0` 审查，报告以 `64cc414` 合入：
+原覆盖/命名pending替换触发及MAX_JSON限额P3关闭，新增正常candidate close尾部P2。
+with内部验证后正常close结束，必须在成功return前再核对同一held parent/pins、
+固定pending/failure guards和原deadline，失败走已有exclusive失败事实路径。
+修正 `ctx_16dbabfbcba6` / `task_b7a9c9708b3e` 已ready，不重写已审匿名发布器，
+不增加hash/time/capture预算，不删已有marker/final或创建第三JSON inode。
+两条新回归分别在真实正常close后创建固定marker或将时钟推进121/原120，
+都必须拒绝成功并保留实际cleanup/rawexit；精确复审前不合入或实际采集。
+
 ## T8 运行前提分项
 
 | 编号 | 必须解决的具体问题 | 验收 |

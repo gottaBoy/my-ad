@@ -4,7 +4,7 @@
 [完整实现与验收清单](carla-full-completion-todo-20261205.md)；
 本页继续保留原21项验收计数及逐次证据历史。
 
-本轮实际并行：A `ctx_435679949688` 精确复审metadata `1f2ee31`；
+本轮实际并行：A复审已交付 `64cc414`，作者 `ctx_16dbabfbcba6` 修正metadata关闭尾部；
 B `ctx_713c3ea21e22` 实施真实入口/bootstrap；C `ctx_d31b7bd35bbe`
 验证跨DSO backend标记，三路均已ready。
 D验收入口 `task_ef752638ab2a` 已创建pending，依赖B/C，尚未启动worker。
@@ -27,7 +27,8 @@ InitGPU 复审合入后，最新完整兼容一次483项通过、无skip、130.3
 T7 执行/证明代码和复审已合入，准备至链接的八模块组合
 409 项通过、无 skip，96.748 秒；两个结果各自记录，不相加。
 本清单随实际结果更新，不用任务启动回执代替通过证据。
-当前metadata入口原两项P2已复审关闭，新发布P2和JSON限额P3仍在修正；
+当前metadata入口原raw/source期限P2、原发布触发及JSON限额P3已复审关闭，
+新增正常candidate close尾部P2仍在修正；
 入口代码未合入，真实采集未执行，详见下方复审记录。
 用户已要求全部实现；具体文件归属、固定链接接口和运行前提见
 [剩余实现契约](carla-remaining-implementation-contract-20261205.md)。
@@ -237,6 +238,11 @@ metadata修正 `f9b312d7c88176bc8c05eac468bf0d1971b0f698` 已交付四文件，
 含真实临时文件系统的不覆盖/inode绑定；协调者默认提交空白检查exit0。
 这只证明测试文件系统，未来attempt文件系统及实际采集仍未通过；
 新修订将按精确字节再独审，代码/pair当前未合入。
+最终候选复审 `dca4da0` 已以 `64cc414` 合入报告：原发布触发及P3关闭，
+实际69方法通过、无skip、55.528秒；新增正常close之后marker/期限未复查的P2。
+两个实际匿名文件/link的完整触发仍返回CAPTURED，故采集gate继续开放。
+窄修正 `ctx_16dbabfbcba6` / `task_b7a9c9708b3e` 已ready，
+只在正常关闭后、成功返回前补同一有限检查，不加预算或报告目标；候选仍未合入。
 
 T8.4 九文件候选 `1190c022` 由作者报告六源码 checker 和11项 native 方法通过，
 无 skip，14.851 秒。协调者实际默认 `git show --format= --check 1190c022`
@@ -358,3 +364,4 @@ OOMKilled=false、RestartCount=0、Pid=0、Running=false。
 - [InitGPU P2修正独立复审](carla-initgpu-lifecycle-independent-rereview-20261205.md)
 - [元数据入口独立审查及两项P2](carla-private-ubt-metadata-independent-review-20261205.md)
 - [元数据修正复审及发布P2/限额P3](carla-private-ubt-metadata-independent-rereview-20261205.md)
+- [匿名发布最终候选审查及关闭尾部P2](carla-private-ubt-metadata-publication-final-review-20261205.md)
