@@ -1,0 +1,787 @@
+{
+  "schema": 1,
+  "date": "2026-12-05",
+  "task": "task_d023255f3428",
+  "dispatch": "ctx_713c3ea21e22",
+  "workspace_base": "d7cfd1ccdbc36980cc37a74d8d2ec6c0823f9a08",
+  "merged_main": "27b0c41",
+  "metadata_fields": [
+    "device",
+    "inode",
+    "size",
+    "mtime_ns",
+    "ctime_ns"
+  ],
+  "engine": [
+    {
+      "path": "Engine/Source/Runtime/RHI/Private/DynamicRHI.cpp",
+      "bytes": 34272,
+      "sha256": "bbae01d79f0474b1eac43b7164b94b8c062e19b9492c1305263b59d1850a5b5f",
+      "metadata": [
+        66306,
+        8390241,
+        34272,
+        1789280036091286766,
+        1789280036091286766
+      ],
+      "semantic_line_ranges": [
+        [
+          269,
+          283
+        ],
+        [
+          406,
+          424
+        ]
+      ],
+      "out_of_range_requests": [],
+      "identity_read": "complete file; semantic review only selected ranges and named symbols"
+    },
+    {
+      "path": "Engine/Source/Runtime/RHI/Private/PipelineStateCache.cpp",
+      "bytes": 149906,
+      "sha256": "c79572ec0223dfb780426217bb879a02783deec8b7b4578c16a8997e19a8e5a3",
+      "metadata": [
+        66306,
+        8390249,
+        149906,
+        1789280036091286766,
+        1789280036091286766
+      ],
+      "semantic_line_ranges": [],
+      "out_of_range_requests": [],
+      "identity_read": "complete file; semantic review only selected ranges and named symbols"
+    },
+    {
+      "path": "Engine/Source/Runtime/RHI/Public/DynamicRHI.h",
+      "bytes": 67725,
+      "sha256": "9e47fb56ce09392c6de43059439f90396bd912f994fb7af342c0d95f7bf1d2a9",
+      "metadata": [
+        66306,
+        8390276,
+        67725,
+        1789280036093461034,
+        1789280036093461034
+      ],
+      "semantic_line_ranges": [
+        [
+          133,
+          147
+        ],
+        [
+          204,
+          218
+        ],
+        [
+          321,
+          344
+        ],
+        [
+          1014,
+          1028
+        ],
+        [
+          1067,
+          1084
+        ],
+        [
+          1132,
+          1149
+        ]
+      ],
+      "out_of_range_requests": [],
+      "identity_read": "complete file; semantic review only selected ranges and named symbols"
+    },
+    {
+      "path": "Engine/Source/Runtime/RHI/Public/RHIResources.h",
+      "bytes": 178441,
+      "sha256": "93f58630e86d71662ff7b55e7dde2785c83396a6e951a4a329d8695e62cfaf1a",
+      "metadata": [
+        66306,
+        8390307,
+        178441,
+        1789280036093931053,
+        1789280036093931053
+      ],
+      "semantic_line_ranges": [],
+      "out_of_range_requests": [],
+      "identity_read": "complete file; semantic review only selected ranges and named symbols"
+    },
+    {
+      "path": "Engine/Source/Runtime/RenderCore/Private/RenderResource.cpp",
+      "bytes": 18988,
+      "sha256": "c7db3d363a50962e35d9db0f80df35b8be1c3f5c133f40213ae7d040b1f6dc14",
+      "metadata": [
+        66306,
+        8390481,
+        18988,
+        1789280036100512642,
+        1789280036100512642
+      ],
+      "semantic_line_ranges": [
+        [
+          1,
+          205
+        ]
+      ],
+      "out_of_range_requests": [],
+      "identity_read": "complete file; semantic review only selected ranges and named symbols"
+    },
+    {
+      "path": "Engine/Source/Runtime/RenderCore/Private/Shader.cpp",
+      "bytes": 90842,
+      "sha256": "438d8f892ddcd007c956188a02298eb157d88818a145fb278c1f6086bea734c6",
+      "metadata": [
+        66306,
+        8390487,
+        90842,
+        1789280036101512647,
+        1789280036101512647
+      ],
+      "semantic_line_ranges": [
+        [
+          419,
+          442
+        ]
+      ],
+      "out_of_range_requests": [],
+      "identity_read": "complete file; semantic review only selected ranges and named symbols"
+    },
+    {
+      "path": "Engine/Source/Runtime/RenderCore/Private/ShaderCodeLibrary.cpp",
+      "bytes": 161471,
+      "sha256": "82a14725417252e6de86566ac8d6314b4df32be5c04153db8be597f08daaf8d7",
+      "metadata": [
+        66306,
+        8390490,
+        161471,
+        1789280036101512647,
+        1789280036101512647
+      ],
+      "semantic_line_ranges": [
+        [
+          276,
+          327
+        ],
+        [
+          998,
+          1068
+        ],
+        [
+          1091,
+          1535
+        ],
+        [
+          3165,
+          3218
+        ],
+        [
+          3929,
+          3964
+        ]
+      ],
+      "out_of_range_requests": [],
+      "identity_read": "complete file; semantic review only selected ranges and named symbols"
+    },
+    {
+      "path": "Engine/Source/Runtime/RenderCore/Private/ShaderResource.cpp",
+      "bytes": 25882,
+      "sha256": "d2e0d46f0e708df511ac6f751d4662860b80897947817bed6b9ebae07f7966ed",
+      "metadata": [
+        66306,
+        8390502,
+        25882,
+        1789280036102512653,
+        1789280036102512653
+      ],
+      "semantic_line_ranges": [
+        [
+          64,
+          96
+        ],
+        [
+          153,
+          195
+        ],
+        [
+          418,
+          492
+        ],
+        [
+          502,
+          534
+        ],
+        [
+          537,
+          587
+        ],
+        [
+          629,
+          731
+        ]
+      ],
+      "out_of_range_requests": [],
+      "identity_read": "complete file; semantic review only selected ranges and named symbols"
+    },
+    {
+      "path": "Engine/Source/Runtime/RenderCore/Public/RenderResource.h",
+      "bytes": 19743,
+      "sha256": "ded6ee1b7d7f46f5e0c1dada098f3812fcab2f7a7508f247d7c1bc9bd1919728",
+      "metadata": [
+        66306,
+        8390574,
+        19743,
+        1789280036104512664,
+        1789280036104512664
+      ],
+      "semantic_line_ranges": [
+        [
+          52,
+          89
+        ],
+        [
+          97,
+          153
+        ],
+        [
+          158,
+          183
+        ],
+        [
+          227,
+          247
+        ],
+        [
+          467,
+          487
+        ],
+        [
+          577,
+          602
+        ]
+      ],
+      "out_of_range_requests": [],
+      "identity_read": "complete file; semantic review only selected ranges and named symbols"
+    },
+    {
+      "path": "Engine/Source/Runtime/RenderCore/Public/Shader.h",
+      "bytes": 102106,
+      "sha256": "8fc0057fadbfc77f01e3e2fd8b55a5d4c11d08998bb390dbbd0ab7efc303da8e",
+      "metadata": [
+        66306,
+        8390582,
+        102106,
+        1789280036105512670,
+        1789280036105512670
+      ],
+      "semantic_line_ranges": [
+        [
+          330,
+          432
+        ],
+        [
+          467,
+          490
+        ],
+        [
+          503,
+          526
+        ],
+        [
+          603,
+          636
+        ],
+        [
+          1214,
+          1237
+        ]
+      ],
+      "out_of_range_requests": [],
+      "identity_read": "complete file; semantic review only selected ranges and named symbols"
+    },
+    {
+      "path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanDevice.cpp",
+      "bytes": 64358,
+      "sha256": "1e5fd5522e7ba12eeeac6ad5ea7a13bbe25859756701927a0102e2e0a2eaf3b7",
+      "metadata": [
+        66306,
+        8393752,
+        64358,
+        1789280036209637749,
+        1789280036209637749
+      ],
+      "semantic_line_ranges": [],
+      "out_of_range_requests": [],
+      "identity_read": "complete file; semantic review only selected ranges and named symbols"
+    },
+    {
+      "path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanDevice.h",
+      "bytes": 17895,
+      "sha256": "5583d145d9d677d98b3b244f88cc03d019afd81dccb9f1594dd0c9ed5eff7bc1",
+      "metadata": [
+        66306,
+        8393753,
+        17895,
+        1789280036209637749,
+        1789280036209637749
+      ],
+      "semantic_line_ranges": [
+        [
+          247,
+          280
+        ],
+        [
+          395,
+          455
+        ],
+        [
+          479,
+          493
+        ],
+        [
+          530,
+          570
+        ]
+      ],
+      "out_of_range_requests": [],
+      "identity_read": "complete file; semantic review only selected ranges and named symbols"
+    },
+    {
+      "path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanPipeline.cpp",
+      "bytes": 139283,
+      "sha256": "63500c0b2c096ba808cce1de0ca527cb4510b5e81b962b87762bcc58b0570952",
+      "metadata": [
+        66306,
+        8426574,
+        139283,
+        1791381109410103352,
+        1791381109410103352
+      ],
+      "semantic_line_ranges": [
+        [
+          1113,
+          1127
+        ],
+        [
+          1650,
+          1730
+        ],
+        [
+          2977,
+          2991
+        ],
+        [
+          3139,
+          3170
+        ],
+        [
+          3205,
+          3219
+        ],
+        [
+          3357,
+          3371
+        ]
+      ],
+      "out_of_range_requests": [],
+      "identity_read": "complete file; semantic review only selected ranges and named symbols"
+    },
+    {
+      "path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanPipeline.h",
+      "bytes": 22959,
+      "sha256": "b522f53f92ac8d858958f34f9a3fb3a52c4900a6a2a1a7629c072a83f184d593",
+      "metadata": [
+        66306,
+        8393768,
+        22959,
+        1789280036210513258,
+        1789280036210513258
+      ],
+      "semantic_line_ranges": [
+        [
+          499,
+          513
+        ],
+        [
+          515,
+          536
+        ],
+        [
+          669,
+          683
+        ]
+      ],
+      "out_of_range_requests": [],
+      "identity_read": "complete file; semantic review only selected ranges and named symbols"
+    },
+    {
+      "path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanRHI.cpp",
+      "bytes": 88265,
+      "sha256": "4f8725d209b81d479d8d8e60e2655710f3e6afb6f7ca840c414bac8f9a5474fd",
+      "metadata": [
+        66306,
+        8393775,
+        88265,
+        1790831566907249649,
+        1790831566907249649
+      ],
+      "semantic_line_ranges": [
+        [
+          561,
+          603
+        ],
+        [
+          911,
+          942
+        ],
+        [
+          1136,
+          1152
+        ]
+      ],
+      "out_of_range_requests": [],
+      "identity_read": "complete file; semantic review only selected ranges and named symbols"
+    },
+    {
+      "path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanResources.h",
+      "bytes": 41105,
+      "sha256": "0656ea5a4a74717bd1f20996e540cc04aad56ab443d3ea3e193dbf88823c65d9",
+      "metadata": [
+        66306,
+        8393783,
+        41105,
+        1790831566896074996,
+        1790831566896074996
+      ],
+      "semantic_line_ranges": [
+        [
+          118,
+          148
+        ],
+        [
+          284,
+          298
+        ],
+        [
+          321,
+          335
+        ],
+        [
+          740,
+          860
+        ],
+        [
+          1349,
+          1363
+        ]
+      ],
+      "out_of_range_requests": [],
+      "identity_read": "complete file; semantic review only selected ranges and named symbols"
+    },
+    {
+      "path": "Engine/Source/Runtime/VulkanRHI/Private/VulkanShaders.cpp",
+      "bytes": 31490,
+      "sha256": "0f6b4c9e84775266a6a88768ee88936b37c13b674892465a308ec4d944a3fd01",
+      "metadata": [
+        66306,
+        8393784,
+        31490,
+        1790831566907249649,
+        1790831566907249649
+      ],
+      "semantic_line_ranges": [
+        [
+          67,
+          108
+        ],
+        [
+          259,
+          262
+        ],
+        [
+          463,
+          477
+        ],
+        [
+          573,
+          577
+        ],
+        [
+          583,
+          630
+        ]
+      ],
+      "out_of_range_requests": [],
+      "identity_read": "complete file; semantic review only selected ranges and named symbols"
+    },
+    {
+      "path": "Engine/Source/Runtime/VulkanRHI/Public/VulkanDynamicRHI.h",
+      "bytes": 24591,
+      "sha256": "05628e683a745a39cd6910dd797ed87cb5c1f0a4687f8d73de114d01ec4bfde1",
+      "metadata": [
+        66306,
+        8393806,
+        24591,
+        1789280036213972318,
+        1789280036213972318
+      ],
+      "semantic_line_ranges": [
+        [
+          40,
+          110
+        ],
+        [
+          112,
+          133
+        ],
+        [
+          261,
+          275
+        ]
+      ],
+      "out_of_range_requests": [
+        [
+          500,
+          675
+        ]
+      ],
+      "identity_read": "complete file; semantic review only selected ranges and named symbols"
+    }
+  ],
+  "metadata_only": [
+    {
+      "path": "Engine/Source/Runtime/RenderCore/Private/ShaderMapResource.cpp",
+      "observation": "ENOENT during no-follow stat; no text read"
+    },
+    {
+      "path": "Engine/Source/Runtime/RenderCore/Public/ShaderMapResource.h",
+      "observation": "ENOENT during no-follow stat; no text read"
+    },
+    {
+      "path": "Engine/Source/Runtime/RenderCore/Public/ShaderMap.h",
+      "observation": "ENOENT before read"
+    }
+  ],
+  "repository_dependencies": [
+    {
+      "path": "docs/carla-full-completion-todo-20261205.md",
+      "bytes": 10243,
+      "sha256": "4637e27fad281cf403186c25d5bbb39bd7deca115228f034fcc4417c44152aa3",
+      "metadata": [
+        66306,
+        15783459,
+        10243,
+        1796483988022623477,
+        1796483988022623477
+      ]
+    },
+    {
+      "path": "docs/carla-initgpu-lifecycle-independent-rereview-20261205.md",
+      "bytes": 10047,
+      "sha256": "5d6f9c406ee02a9e34de0a24b5b387b8ac198ea791c1817b28507abc66145941",
+      "metadata": [
+        66306,
+        15783460,
+        10047,
+        1796483988022623477,
+        1796483988022623477
+      ]
+    },
+    {
+      "path": "scripts/carla/check_compute_resource_patch.py",
+      "bytes": 36901,
+      "sha256": "e79a55027ce7bd54ebf905499ea4a570932a8b0b7d31f18f3438297ee3c43569",
+      "metadata": [
+        66306,
+        15783424,
+        36901,
+        1796472041182213500,
+        1796472041182213500
+      ]
+    },
+    {
+      "path": "scripts/carla/check_parent_admission_patch.py",
+      "bytes": 22892,
+      "sha256": "cf157216e3be23803c319a46c02fbe2d7158f9c20312d2c429c4aa7c1229754d",
+      "metadata": [
+        66306,
+        15782620,
+        22892,
+        1796472041182213500,
+        1796472041182213500
+      ]
+    },
+    {
+      "path": "scripts/carla/check_owner_adapter_patch.py",
+      "bytes": 29182,
+      "sha256": "85ca562ff4af50d7f5793ce98ae4c82cd4cc7068b565beb793575f918a0e8708",
+      "metadata": [
+        66306,
+        15782616,
+        29182,
+        1796472041182213500,
+        1796472041182213500
+      ]
+    },
+    {
+      "path": "scripts/carla/check_initgpu_lifecycle_patch.py",
+      "bytes": 30513,
+      "sha256": "29bf230369a6e1d481a75340739e34ec104311a88ee4f78963d872fa602d0370",
+      "metadata": [
+        66306,
+        15783442,
+        30513,
+        1796479597802221601,
+        1796479597802221601
+      ]
+    },
+    {
+      "path": "scripts/carla/carla_parent_admission.h",
+      "bytes": 26481,
+      "sha256": "0f82d7589003c9fe8546a5ee4d27d1aec1ec96deee644abe09bf3b2b0b2c9717",
+      "metadata": [
+        66306,
+        15782590,
+        26481,
+        1796477280494080617,
+        1796477280494080617
+      ]
+    },
+    {
+      "path": "scripts/carla/carla_owner_admission.h",
+      "bytes": 19128,
+      "sha256": "f4be7561c08f8a911852e7900f2bcb8f5cee8e24a70eb9f1c13cfa7b644bad72",
+      "metadata": [
+        66306,
+        15782588,
+        19128,
+        1796410000152582897,
+        1796410000152582897
+      ]
+    },
+    {
+      "path": "scripts/carla/carla_compute_worker.h",
+      "bytes": 20420,
+      "sha256": "81b15885508f8d32927697925ea3a004e27bb63714b82a070c3c6e780a6541b8",
+      "metadata": [
+        66306,
+        15782585,
+        20420,
+        1796472041182213500,
+        1796472041182213500
+      ]
+    },
+    {
+      "path": "scripts/carla/carla_ue_compute_context.h",
+      "bytes": 7051,
+      "sha256": "86a99e40c201eb67a1a147250a63fc14b4969c14b1a8a6cdd0f12a1c9b4b0023",
+      "metadata": [
+        66306,
+        15783423,
+        7051,
+        1796472041182213500,
+        1796472041182213500
+      ]
+    },
+    {
+      "path": "scripts/carla/patches/ue-rhi-parent-admission-default-off.patch",
+      "bytes": 9388,
+      "sha256": "2673940f291f5622f31dd0809b7fa315c5cd5721c5228cb71c52acf738c7c737",
+      "metadata": [
+        66306,
+        15782460,
+        9388,
+        1796472041183213508,
+        1796472041183213508
+      ]
+    },
+    {
+      "path": "scripts/carla/patches/ue-vulkan-owner-admission-default-off.patch",
+      "bytes": 10304,
+      "sha256": "34717bac9dcc0849f057c7d925321410e67c67b08daa7e5e389e856757eb1e2e",
+      "metadata": [
+        66306,
+        15782467,
+        10304,
+        1796472041183213508,
+        1796472041183213508
+      ]
+    },
+    {
+      "path": "scripts/carla/patches/ue-compute-resource-lifetime-default-off.patch",
+      "bytes": 12636,
+      "sha256": "18395bd6e48a6366fea41c9b18b1858d27090df4792206856dce2ac6593b28e3",
+      "metadata": [
+        66306,
+        15783425,
+        12636,
+        1796472041183213508,
+        1796472041183213508
+      ]
+    },
+    {
+      "path": "scripts/carla/patches/ue-initgpu-lifecycle-default-off.patch",
+      "bytes": 9132,
+      "sha256": "e8fe4b4f30afda70d387b015a28f9aaa4ddee93dff728d4ca9581616fc4ffe89",
+      "metadata": [
+        66306,
+        15783443,
+        9132,
+        1796479272661176757,
+        1796479272661176757
+      ]
+    },
+    {
+      "path": "tests/test_carla_compute_resource_source.py",
+      "bytes": 17592,
+      "sha256": "5ad8e9406e07725d1604e6589692d259293a62e238df82334b896b31d5b808d4",
+      "metadata": [
+        66306,
+        15783433,
+        17592,
+        1796472041184213515,
+        1796472041184213515
+      ]
+    },
+    {
+      "path": "tests/carla_compute_resource_source_fixture.cpp",
+      "bytes": 25768,
+      "sha256": "14292ddb9a691acac10dc7aa5f46f1d4016996bc3b7697abcc458723e848d8d2",
+      "metadata": [
+        66306,
+        15783429,
+        25768,
+        1796472041184213515,
+        1796472041184213515
+      ]
+    },
+    {
+      "path": "tests/test_carla_bridge_cpu_native.py",
+      "bytes": 12048,
+      "sha256": "b2cf80c8ae1636bc84e1c26ac75bb28c3c4fe4d9bf562826558bd99e2a48ff74",
+      "metadata": [
+        66306,
+        15782617,
+        12048,
+        1796410000153219109,
+        1796410000153219109
+      ]
+    }
+  ],
+  "scope": {
+    "engine_unique_files": 18,
+    "engine_unique_bytes": 1279322,
+    "repository_dependency_unique_files": 17,
+    "repository_dependency_unique_bytes": 309726,
+    "existing_unique_text_files": 35,
+    "existing_unique_text_bytes": 1589048,
+    "limit_unique_files": 42,
+    "limit_unique_bytes": 4194304
+  },
+  "limits": "No new source roots/scans; no historical InitGPU ledger reconstruction",
+  "notes": [
+    "Shader.cpp is an investigated candidate, not a production treatment input",
+    "RHIResources.h exact FRHIShaderLibrary declaration lookup returned ValueError; no replacement path scanned",
+    "new delivery files and this ledger/report are identified by their final Git commit, outside input identities"
+  ]
+}
