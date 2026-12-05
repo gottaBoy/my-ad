@@ -240,6 +240,14 @@ proof 的路径 map 须符合固定 source/bin/generated 范围，既有来源�
 具体 OOM/kill、停止失败、路径漂移、proof 漂移/损坏、backup 冲突、重复清理、
 必要证据超限及重计不符的回归须由作者交付，再独审；当前未完成验收。
 
+T7 随后以最终 `43528369a459782978d7f38895773f02cf5fdb23` 正式交付，
+作者三模块合成协议组合 208 方法通过、无 skip、45.670 秒；
+包括固定 metadata HEAD/封存和 task/宿主共享失败保留。
+独审 `ctx_8ad0f67c0c77` 已复用既有工作区启动，结论尚未返回。
+协调者核对四份最终源码身份及干净状态，未合入 E5 的活动执行文件。
+真实 image metadata/package 可用性、完整 source/SDK/package 闭包与冻结 relocation、
+真实私有 DLL 来源和最终新 cohort 链接均未因此完成。
+
 ## T8 运行前提分项
 
 | 编号 | 必须解决的具体问题 | 验收 |

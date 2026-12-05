@@ -62,15 +62,15 @@ REPRO: retained 1331 > 1024 bytes after link cleanup; private tool contribution 
 如果需要 E3 API 变化，作者先报告具体接口，不直接修改其冻结版本。
 
 T7 的 168 项作者组合结果是此发现之前的覆盖，不能关闭该新复现。
-作者修正、聚焦回归和后续独立审查均待交付。
+初次记录时作者修正与回归尚待交付，最新提交及独审状态见下文。
 
 ## 作者修正进展与异常终止分支
 
 作者消息 `msg_2a33c5833b58` 报告已实现 task 层三目录统一失败保留：
 子进程收回后清理、保留 raw exits 和已验证 private provenance、
 移除未验证成功 seal、裁减未验收 bulk，并显式报告必要证据无法容纳。
-作者报告本协调者缩小预算复现及 bootstrap/E3/link 组合场景已通过，
-但尚未交付该修正的精确 commit 和完整测试报告，P2 不提前关闭。
+作者当时报告本协调者缩小预算复现及 bootstrap/E3/link 组合场景已通过；
+随后通过最终 `4352836` 正式交付，P2 仍待独立复核关闭。
 
 作者同时提出 OOM/host-monitor kill 导致 task 清理未执行时的宿主补救。
 协调者读了当前分支的统一 helper、task 失败出口、host cleanup 与 finally 接线，
@@ -79,6 +79,32 @@ T7 的 168 项作者组合结果是此发现之前的覆盖，不能关闭该新
 必须先证明精确容器已停止且移除、路径 pins 保持，再处理固定派生目录；
 未验证旧 private proof 原始字节仅能进入固定失败备份和 INCOMPLETE 报告。
 该授权不是代码通过、实际 OOM 实验或真实链接验收。
+
+## 最终作者提交已进入独审
+
+消息 `msg_f97120e85788` 交付完整检查点：
+`f2d074f`、`e667666`、`4adbf27`、`43528369a459782978d7f38895773f02cf5fdb23`。
+作者报告三模块组合 208 方法通过、无 skip、45.670 秒，
+分别为 139 build、15 link 和 54 private/metadata/retention。
+这些是合成协议/有界 Python 子进程，未执行真实 Docker、HEAD、package 提取、
+.NET bootstrap、UE 编译/链接或 GPU；不能和主线兼容测试相加。
+
+协调者只读核对作者工作区干净、四份最终源文件大小与完整 SHA256 均符合交付，
+未重复运行 208 项，也未改动 main 的 E5 执行字节。
+
+| 最终作者文件 | Bytes | SHA256 |
+| --- | ---: | --- |
+| `isolated_build_task.py` | 63853 | `b5d8093331fabea8c12cb8913bd4eb9e3b1ade53e1cd15e2797222df1aa49ee1` |
+| `run_isolated_baseline.py` | 124523 | `787b0f131af98bf2191dc488470d0bd14b09a3b6f1a81231cbe9b3b16053e490` |
+| `ue_private_link_ubt.py` | 74730 | `7303e6d00c7358ae5078f5e920f2734fca54229bf37ebb1d83803ac862c0936c` |
+| `ue_final_link_evidence.py` | 43537 | `b0e92a0e5cc03ff58ac5a69d2dc9243a5a158fe0744a9b31a658d51697d414f5` |
+
+独审复用已有 `carla-isolated-prepare` 工作区：
+`ctx_8ad0f67c0c77` / `task_9a583653c455`，回执 ready。
+要求审查整个 12 文件 scoped delta、独立重建原缩小预算触发、
+核对 metadata/HEAD/seals/链接解析/共享失败清理和宿主 OOM 分支，
+并用聚焦负测验证具体缺口。审查报告与原 P2 关闭结论尚未返回。
+作者实现、diagnostic 精确哈希登记和主目录组合待独审/E5 退出后再集成。
 
 ## 其他检查及边界
 
