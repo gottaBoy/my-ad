@@ -673,3 +673,88 @@ SDK/NuGet/.NET/UE/compiler/link、third_party 新读取、安装或系统修改�
 公开 PLAN_ONLY、--execute 无条件 PAUSED、RECORDED_REVIEW=None、
 CPU origin/kind 不能成为 CARLA_RECORDED 均保持；
 完整 T9.1/T9.2/T7/T8 和真实 API/map/cohort/server/budget 等未知继续 OPEN。
+
+## 追加：共享 unittest 解释器的资源隔离修正
+
+任务 `task_44b48efcd941` / `ctx_2f21e7a8e562`，沿用本机同一作者工作区，
+开始干净、HEAD 为 `aa2ec1d57ac86ea9869377b3d55381ff7a382038`。
+原五个产品 P2 CLOSED 保持，不因测试组合缺口重开。
+本轮只修改本测试模块与追加本报告；产品 plan/supervisor、原独审报告不变，
+没有合并 root。
+
+只读参考协调者 root 的两个确切文件：
+`/home/my/workspace/autodrive/my-ad/scripts/carla/run_cpu_checks.py` 和 Makefile。
+root 的独立入口为固定 runtime-acceptance / metadata-parent-profile 两个 suite；
+runtime-acceptance 的父限额由专用 Python 进程设置，Makefile 外层 wall45s。
+本任务没有修改、运行或合入这两个 root 文件。
+
+问题是测试模块的 setUpModule 会永久写入当前解释器的 affinity 和资源硬上限。
+`test-local` 使用同一个 Python 进程 discover 多个模块，CPU 限额又是累计 CPU 时间，
+因此这个模块可能影响其前后其他 suite，不能把它当作合法的共享模块初始化。
+修正直接删除 setUpModule；没有恢复软限制、提高硬限制或刷新 CPU 预算。
+固定 CPU child 的 `_cpu_limits` 完整保留，独立运行入口仍负责父方预算。
+
+新增 `test_shared_loader_preserves_parent_resources`：
+在同一个解释器中保存 AS/CPU/core/file 软硬限额及 affinity 快照，
+mock 禁止 resource.setrlimit、os.sched_setaffinity 和 Popen，
+再用实际 TestLoader 与独立 TextTestRunner 运行本模块原有的纯 plan 方法。
+检查内层确实运行 1 个原有方法、无 skip，并核对前后快照相等。
+没有源码字符串断言，没有递归执行整个模块，没有 CPU 耗尽或 OS 信号复现。
+
+### 修正前失败与修正后通过
+
+先仅新增回归，保留原 setUpModule，实际执行以下限定包装器：
+
+```sh
+timeout 20s env -u LD_LIBRARY_PATH -u LD_DEBUG -u LD_DEBUG_OUTPUT -u LD_AUDIT -u LD_PRELOAD PYTHONDONTWRITEBYTECODE=1 python3 -I -B -S -c 'import importlib.util,json,os,resource,sys,unittest
+os.sched_setaffinity(0,sorted(os.sched_getaffinity(0))[:2])
+for kind,bound in ((resource.RLIMIT_AS,1024**3),(resource.RLIMIT_CPU,10),(resource.RLIMIT_CORE,0),(resource.RLIMIT_FSIZE,16*1024**2)):
+ soft,hard=resource.getrlimit(kind); hard=bound if hard==resource.RLIM_INFINITY else min(hard,bound); soft=hard if soft==resource.RLIM_INFINITY else min(soft,hard); resource.setrlimit(kind,(soft,hard))
+path="/home/my/orca/workspaces/my-ad/carla-ue-compute-context/tests/test_carla_runtime_acceptance_plan.py"; spec=importlib.util.spec_from_file_location("t9_shared_parent_regression",path); module=importlib.util.module_from_spec(spec); sys.modules[spec.name]=module; spec.loader.exec_module(module); suite=unittest.TestLoader().loadTestsFromName("RuntimeAcceptanceTest.test_shared_loader_preserves_parent_resources",module=module); result=unittest.TextTestRunner(verbosity=2).run(suite)
+print("BOUNDED_PARENT="+json.dumps({"affinity":sorted(os.sched_getaffinity(0)),"limits":{name:resource.getrlimit(kind) for name,kind in (("AS",resource.RLIMIT_AS),("CPU",resource.RLIMIT_CPU),("CORE",resource.RLIMIT_CORE),("FSIZE",resource.RLIMIT_FSIZE))}},sort_keys=True)); sys.exit(not result.wasSuccessful())'
+```
+
+修正前实际结果：外层 1 method、0 skipped、1 failure、0.012s、exit1；
+内层 setUpModule 在 sched_setaffinity 处触发 `AssertionError: shared parent affinity`，
+内层原 plan 方法未执行，内层报告 0 tests / 1 error / 0.011s。
+这是测试组合行为的真实失败记录，不删除、不改写为原产品 P2 回归。
+禁止写入的 mock 没有委托系统，资源/affinity 快照仍保持包装器值。
+
+删除 setUpModule 后，只再运行同一聚焦命令：
+外层 1 method、0 skipped、0 failure/error、0.002s、exit0。
+内层实际执行原有 `test_plan_only_has_no_probe_import_or_execution` 1 项并通过；
+资源写入与 Popen 仍被禁止，前后快照相等。
+内层是同一原有测试的组合运行，不把它另加为一个独立产品方法。
+
+两次包装器均输出相同的实际父限额：
+
+```text
+affinity=[0,1]
+AS=[1073741824,1073741824]
+CPU=[10,10]
+CORE=[0,0]
+FSIZE=[16777216,16777216]
+```
+
+以上限制只在专用执行包装器里收紧，保留更紧继承值；
+共享测试模块不再写父限额或 affinity。
+本轮没有运行完整实际 CPU 进程模块或全仓 discover，
+最终完整组合验证由 root 通过其固定独立入口执行，再独审。
+
+### 身份与保全
+
+测试文件最终 57469 bytes，SHA256
+`5653dc54c3967ed2bfd81c10f245c56794034ba6b1b153aea89fa764ac732902`；
+本追加报告自身的最终 bytes/SHA 在交付消息记录。
+`git diff --exit-code aa2ec1d --` 对两个产品文件及已有独审报告均为 0。
+
+| 未改的产品文件 | SHA256（与 aa2ec1d 相同） |
+| --- | --- |
+| runtime_acceptance_plan.py | `445158e8939f3a25c9aababba138d0283e00d197dbd49f2ddc384608fdaa4fde` |
+| runtime_acceptance_supervisor.py | `e9a5313ee8e8388fee28dbbba350d9a8128b7f0f63d237b9677995abc2a6a7c4` |
+
+默认 `git diff --check` 通过，旧失败、原五个产品 P2 和独审结论没有回写。
+没有 Docker/socket/CARLA/RPC/GPU、.NET/UE/compiler/SDK/NuGet、
+third_party 新读取、安装或系统修改，生产14/41/82/38保持。
+源码与产品协议不变，完整 T9.1/T9.2/T7/T8 目标仍 OPEN，
+运行仍 PAUSED，不自动合入 root。

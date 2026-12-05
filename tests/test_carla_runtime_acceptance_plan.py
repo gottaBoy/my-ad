@@ -37,16 +37,6 @@ IMAGE = bytes(range(256)) * (t9.WIDTH * t9.HEIGHT * 4 // 256)
 LIDAR = struct.pack("<ffff", 1.0, 2.0, 3.0, 0.5)
 
 
-def setUpModule():
-    os.sched_setaffinity(0, sorted(os.sched_getaffinity(0))[:2])
-    for kind, bound in ((resource.RLIMIT_CORE, 0), (resource.RLIMIT_AS, 1024**3),
-                        (resource.RLIMIT_CPU, 20), (resource.RLIMIT_FSIZE, 16 * 1024**2)):
-        soft, hard = resource.getrlimit(kind)
-        hard = bound if hard == resource.RLIM_INFINITY else min(hard, bound)
-        soft = hard if soft == resource.RLIM_INFINITY else min(soft, hard)
-        resource.setrlimit(kind, (soft, hard))
-
-
 def fixture_plan():
     value = t9.plan()
     cohort = {name: t9.identity(("SYNTHETIC ONLY:" + name).encode())
@@ -320,6 +310,24 @@ class RuntimeAcceptanceTest(unittest.TestCase):
     def validate(self, result, payloads, value):
         data = t9.encoded(result)
         return t9.validate_result(data, payloads, value, t9.identity(data))
+
+    def test_shared_loader_preserves_parent_resources(self):
+        kinds = (resource.RLIMIT_AS, resource.RLIMIT_CPU, resource.RLIMIT_CORE, resource.RLIMIT_FSIZE)
+        before_limits = {kind: resource.getrlimit(kind) for kind in kinds}
+        before_affinity = os.sched_getaffinity(0)
+        suite = unittest.TestLoader().loadTestsFromName(
+            "RuntimeAcceptanceTest.test_plan_only_has_no_probe_import_or_execution",
+            module=sys.modules[__name__])
+        output = io.StringIO()
+        with mock.patch.object(resource, "setrlimit", side_effect=AssertionError("shared parent limits")), \
+                mock.patch.object(os, "sched_setaffinity", side_effect=AssertionError("shared parent affinity")), \
+                mock.patch.object(subprocess, "Popen", side_effect=AssertionError("shared parent process")):
+            result = unittest.TextTestRunner(stream=output, verbosity=2).run(suite)
+        self.assertEqual({kind: resource.getrlimit(kind) for kind in kinds}, before_limits)
+        self.assertEqual(os.sched_getaffinity(0), before_affinity)
+        self.assertTrue(result.wasSuccessful(), output.getvalue())
+        self.assertEqual(result.testsRun, 1)
+        self.assertEqual(result.skipped, [])
 
     def test_plan_only_has_no_probe_import_or_execution(self):
         with mock.patch("builtins.open", side_effect=AssertionError("file access")), \
