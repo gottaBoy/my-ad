@@ -224,7 +224,23 @@ test-carla-compat:
 			tests.test_carla_parent_admission_native tests.test_carla_parent_admission_patch \
 			tests.test_carla_ue_compute_context tests.test_carla_ue_compute_context_source \
 			tests.test_carla_compute_resource tests.test_carla_compute_resource_source \
+			tests.test_carla_initgpu_construction tests.test_carla_initgpu_lifecycle \
 			tests.test_carla_worker
+
+.PHONY: test-carla-initgpu-lifecycle carla-initgpu-lifecycle-check
+
+test-carla-initgpu-lifecycle:
+	env -u LD_LIBRARY_PATH -u LD_DEBUG -u LD_DEBUG_OUTPUT \
+		-u LD_AUDIT -u LD_PRELOAD -u CARLA_COMPUTE_WORKER_INCLUDE \
+		PYTHONDONTWRITEBYTECODE=1 \
+		python3 -B -m unittest -v tests.test_carla_initgpu_construction \
+			tests.test_carla_initgpu_lifecycle
+
+carla-initgpu-lifecycle-check:
+	env -u LD_LIBRARY_PATH -u LD_DEBUG -u LD_DEBUG_OUTPUT \
+		-u LD_AUDIT -u LD_PRELOAD -u CARLA_COMPUTE_WORKER_INCLUDE \
+		PYTHONDONTWRITEBYTECODE=1 \
+		python3 -I -B -S scripts/carla/check_initgpu_lifecycle_patch.py
 
 .PHONY: test-carla-compute-resource carla-compute-resource-check
 

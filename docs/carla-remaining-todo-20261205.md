@@ -9,7 +9,8 @@ actual run 为 `baseline-20261205T084812Z-d4702f2c765e4af3bfa6652e1752a46e`。
 具体 clang 错误为 VulkanDebug.cpp 的未知类型 `FTCHARToANSI`。
 最终宿主报告已交付并以 `a837596` 合入：CLI exit 1，
 ORIGINAL/seal 保全通过，owned container 已停止并移除。
-当前主线资源与转换修正集成完整兼容 471 项通过、无 skip，112.501 秒。
+InitGPU 合入前，主线资源与转换修正集成完整兼容 471 项通过、无 skip，112.501 秒。
+InitGPU 复审合入后，最新完整兼容一次483项通过、无skip、130.378秒。
 T7 执行/证明代码和复审已合入，准备至链接的八模块组合
 409 项通过、无 skip，96.748 秒；两个结果各自记录，不相加。
 本清单随实际结果更新，不用任务启动回执代替通过证据。
@@ -66,7 +67,7 @@ T3/T4 的最高验收状态为 `COMPILE_ONLY_PASS_PARTIAL`：
 | 编号 | 后续待办 | 当前边界 |
 | --- | --- | --- |
 | T7 | 实现固定最终链接 profile、证据和回归，核对 `std::thread`、pthread、libc++/ABI 实际解析 | 最终实现 `881e7cf`、复审 `145a9fb` 已合入，原发现逐项关闭，409 项组合通过；真实闭包/工具/链接待完成 |
-| T8 | 分项实现真实运行前提，先修复无异常线程启动失败 | 已审资源实现以 `d6797bc` 合入；最新完整兼容471项通过；InitGPU P2修正 `7ffe3f8` 已交付，复审进行中，候选尚未合入 |
+| T8 | 分项实现真实运行前提，先修复无异常线程启动失败 | 资源及InitGPU首批代码已合入，复审 `e2d0b3d` 关闭原P2；最新主线完整兼容483项通过，整项仍未完成 |
 | T9 | 实现 GPU A/B/A、CARLA RPC/tick、传感器和退出验收入口 | 入口代码可准备；真实 GPU/生成目标执行仍为 `PAUSED` |
 
 - [x] T7.1 固定 link 枚举及 schema 3：treatment/execution 映射、旧最终产物排除和 attempt 拒绝的代码/独审/组合回归通过。
@@ -231,6 +232,16 @@ normal/null-Pipeline对照及null-Immediate1的依赖保留/重复调用/零析�
 已交 `ctx_030e0b83caf0` / `task_4059bcf7e60e` 原审查者复审。
 原P2先保留待结论，元数据两项P2仍在作者分支修正；主线不提前合入或勾选。
 
+复审 `89fe0b7` 已以 `e2d0b3d` 合入，原Pipeline析构授权P2对精确修订关闭，
+无新具体发现；5项方法通过、无skip、9.802秒，含原反例两配置和正常/早期回滚对照。
+三份作者提交以 `c498a6c`、`26fd7d9`、`0453bfb` 合入，
+新检查入口实际PASS，最终九文件与作者版逐字节一致。
+完整T8.4/bootstrap/replacement/DSO/ABI/宏和最终同版本UE编译链接仍未验收；
+不据此勾选T8.4/T8.8，21项验收仍为5关闭/16开放。元数据两项P2仍待修正复审。
+主目录实际完整 `make test-carla-compat` 一次483项通过、无skip、130.378秒，
+覆盖新两个模块和旧接口/资源/关闭回归。当前仅两个metadata P2待修，
+这与16项整体开放验收分别计数，不把P2关闭换算成整项能力完成。
+
 ## 最新主线检查点
 
 资源作者 `f89e6b3` / 主线 `d6797bc`，独审主线 `5345dba`。
@@ -305,4 +316,5 @@ OOMKilled=false、RestartCount=0、Pid=0、Running=false。
 - [T7 实现与边界](carla-final-link-implementation-20261205.md)
 - [T7 修正独立复审](carla-final-link-independent-rereview-20261205.md)
 - [InitGPU 生命周期独立审查及P2](carla-initgpu-lifecycle-independent-review-20261205.md)
+- [InitGPU P2修正独立复审](carla-initgpu-lifecycle-independent-rereview-20261205.md)
 - [元数据入口独立审查及两项P2](carla-private-ubt-metadata-independent-review-20261205.md)

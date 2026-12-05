@@ -227,7 +227,9 @@ Immediate context；后者分配失败时，新增代码尝试删除前者、撤
 独审补入真实析构守卫后，两种CPU配置都触发abort，暴露了组件之间的协议冲突。
 作者已交修正 `7ffe3f8`，在缺少合法销毁授权时标记失败并保留管理器和依赖，
 同时保留更早阶段已经证明合法的清理，不绕过原析构保护。
-12项作者测试已通过，现待独立复审；这仍是部分能力，未运行UE或GPU。
+12项作者测试通过后，原审查者又运行5项定向方法，关闭该P2；
+最终实现以 `0453bfb` 合入，复审报告以 `e2d0b3d` 合入。
+这仍是部分能力，未运行UE或GPU。
 具体反例、对照和验证范围见[独审报告](carla-initgpu-lifecycle-independent-review-20261205.md)。
 
 元数据入口独审还展示了证据绑定（evidence binding）：原始tar相当于收到的包裹，
@@ -239,3 +241,21 @@ Immediate context；后者分配失败时，新增代码尝试删除前者、撤
 到第121秒才做完最终hash，就应保留证据并报告未完成，不能因清理已经完成而报成功。
 这两项已交作者修正；[元数据独审报告](carla-private-ubt-metadata-independent-review-20261205.md)
 保留了具体反例，真实镜像采集仍未执行。
+
+## InitGPU 新入口怎么看
+
+```sh
+make carla-initgpu-lifecycle-check
+make test-carla-initgpu-lifecycle
+```
+
+第一个命令实际已返回 `INITGPU_LIFECYCLE_PATCH_CHECK_PASS`：
+固定六份源码仅在临时副本应用补丁，另外核对真实Pipeline析构守卫来源。
+第二个运行Construction和生命周期两个测试模块，包含有界CPU编译与模拟driver叶节点。
+它们也已加入 `make test-carla-compat`；无需连续重复运行三个入口来累加通过次数。
+主目录完整兼容入口实际一次运行483项通过、无skip、130.378秒；
+前面的471项属于旧版本结果，两者不相加。
+
+看到 `bootstrap_factory_supported=false`、`ue_build=UNBUILT`、
+`proposal=UNAPPLIED` 和 runtime false 是当前真实边界。
+“Failed且对象保留”的测试通过，表示没有越权销毁，不表示初始化成功或CARLA可运行。

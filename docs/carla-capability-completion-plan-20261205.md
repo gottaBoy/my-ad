@@ -18,8 +18,10 @@ UBT/task/container 退出均为 6，未 OOM；宿主 CLI exit 1，来源/封存�
 资源 lease/wake、引用尾部与 cache/flush drain 以 `d6797bc` 合入，
 独审 `5345dba` 无具体发现并完成最终输入直接验证。
 资源集成时完整兼容 466 项通过、无 skip，111.293 秒；
-再合入 callback 转换修正及 setup 回归后，最新完整兼容
+再合入 callback 转换修正及 setup 回归后，该阶段完整兼容
 **471 项通过、无 skip，112.501 秒**。不与作者/独审重复运行相加。
+InitGPU 首批代码复审合入后，最新 `make test-carla-compat` 实际
+**483 项通过、无 skip，130.378 秒**，包含两个新模块和全部旧模块。
 首批线程修正 `42f37f7`、`188421a` 及首 include `f5993ac` 保留。
 全部提案仍 default-off、UNAPPLIED，最终同版本 UE compile/link 尚未通过。
 
@@ -29,7 +31,7 @@ UBT/task/container 退出均为 6，未 OOM；宿主 CLI exit 1，来源/封存�
 | --- | --- | --- |
 | T7 工具/链接与独审修正 | 已合入 `881e7cf` / `145a9fb`；metadata 独审 `974bfed`，修正 `ctx_3f2efec6bbe5` | 主线构建链409项组合通过；新入口独审发现2项P2，候选未合入，实际采集/工具/链接仍待完成 |
 | T5 实际 callback 转换错误 | 实现 `1b0f429`，独审 `1c46440` | StringCast 修正及 setup 回归已合入；最终新 cohort 实际编译仍待完成 |
-| T8.4 InitGPU/bootstrap/分阶段清理 | 独审 `820fe65`；修正 `7ffe3f8`，复审 `ctx_030e0b83caf0` | 候选未合入；P2修正已交付，真实析构守卫和失败保留正按精确新版本复审 |
+| T8.4 InitGPU/bootstrap/分阶段清理 | 最终实现 `0453bfb`，复审 `e2d0b3d` | 首批生命周期代码已合入，原P2独立复审关闭；整项T8.4及最终引擎验证仍开放 |
 
 完整初始化、真实 callback/extended-scope、未知 producer/getter/graphics、
 最终工具与源码 cohort、实际链接仍开放。文件归属及验收见
@@ -41,12 +43,12 @@ GPU/CARLA T9 的真实运行保持暂停。
 | 项目 | 实现内容 | 状态 |
 | --- | --- | --- |
 | B收尾 | StringCast 修正与 setup 回归经独审合入，CPU通过；新 UE 输入实际编译待验证 | INTEGRATED_CPU_VERIFIED |
-| G外部寿命与父任务 | 已审资源 lease/wake/drain 合入，同一 State/队列；完整兼容471项通过，覆盖仍PARTIAL | INTEGRATED_PARTIAL |
+| G外部寿命与父任务 | 已审资源及Construction合入，同一State/队列；最新完整兼容483项通过，覆盖仍PARTIAL | INTEGRATED_PARTIAL |
 | W专用线程服务 | 已审查版本及 Linux pthread 启动/join 修正已合入；新 cohort 尚待引擎编译链接 | INTEGRATED_CPU_VERIFIED |
 | V真实类型适配 | 独立审查及最终14项依赖复验通过，以`7bab766`、`8ae3a7c`合入 | INTEGRATED_CPU_VERIFIED |
 | H真实UE协议接合 | 两路审查通过，以`1cf41a5`、`866f4c4`合入接线提案与验证整理；完整UE未构建/应用 | INTEGRATED_PROPOSED |
 | T7受控链接流程 | schema3/private/link/失败保留代码与修正复审已合入，相关409项通过；实际工具及链接未通过 | INTEGRATED_PROTOCOL_VERIFIED |
-| I集成与审查 | C++兼容471项、构建流程409项分别通过、无skip；入口及学习记录已补齐，不累加方法数 | CHECKPOINT_COMPLETE |
+| I集成与审查 | C++兼容483项、构建流程409项分别通过、无skip；入口及学习记录已补齐，不累加方法数 | CHECKPOINT_COMPLETE |
 | E完整引擎接入 | 实际编译因 VulkanDebug.cpp 的未知 FTCHARToANSI 类型 exit6；报告已合入，原始来源/封存/清理通过，修正后的新 cohort 待实际验证 | REAL_COMPILE_FAILED_PRESERVED |
 | F运行验收 | GPU A/B/A和CARLA RPC/tick/传感器/退出 | PAUSED |
 
@@ -874,3 +876,13 @@ rollback先Failed/保留全部依赖，不调用manager析构；null-Pipeline之
 作者实际12项方法通过、无skip、15.726秒，覆盖真实组合析构guard和canonical predicate；
 协调者复核默认提交空白检查通过，已交 `ctx_030e0b83caf0` 精确复审。
 六份treated仅Device.cpp改变，G/W/H/owner未改；原P2待复审结论，整个T8.4仍开放。
+
+复审 `89fe0b7` 现以 `e2d0b3d` 合入：原P2在精确 `7ffe3f8` 关闭，
+无新具体发现；5项方法通过、无skip、9.802秒，34个native场景全部exit0。
+初始实现、包装修正、P2修正分别以 `c498a6c`、`26fd7d9`、`0453bfb` 合入，
+九文件最终字节与作者版一致。新 `carla-initgpu-lifecycle-check` 实际PASS，
+默认空白检查通过；新两模块已加入完整兼容入口。
+最终cohort/catalog没有改为新输入通过，完整T8.4/bootstrap/DSO/ABI/宏和实际UE链接仍开放。
+主目录实际 `make test-carla-compat` 一次运行483项通过、无skip、130.378秒，
+包含新12项和全部旧模块；不是把作者/复审执行相加。
+构建流程409项的结果属于前述未改runner/task版本，不与483项累加。
