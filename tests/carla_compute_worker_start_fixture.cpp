@@ -12,6 +12,7 @@ namespace {
 std::atomic<int> next_start_error{0};
 std::atomic<int> create_calls{0}, create_successes{0}, join_calls{0};
 std::atomic<int> last_start_error{0};
+std::atomic<int> next_join_error{0};
 }
 
 extern "C" int __real_pthread_create(
@@ -30,6 +31,8 @@ extern "C" int __wrap_pthread_create(
 }
 extern "C" int __wrap_pthread_join(pthread_t thread, void** result) {
   ++join_calls;
+  const int injected = next_join_error.exchange(0);
+  if (injected) return injected;
   return __real_pthread_join(thread, result);
 }
 
@@ -173,6 +176,37 @@ void successful_start() {
   }
   check(join_calls == before_join + 1, "native join repeated on destruction");
 }
+
+[[noreturn]] void join_error_retained(bool attempt_retirement) {
+  Fixture fixture;
+  {
+    auto token = fixture.enter();
+    Worker::Permit permit(fixture.worker, token);
+    auto submission = fixture.worker.submit(permit, Snapshot(0));
+    check(submission.ticket.accepted(), "join-error setup was not accepted");
+    fixture.context.take(submission.ticket.consume(), 0);
+    permit.finish();
+  }
+  const int before = join_calls;
+  next_join_error = EDEADLK;
+  check(!fixture.worker.shutdown() && !fixture.worker.joined() &&
+        join_calls == before + 1, "join error falsely reported native join");
+  check(!fixture.worker.shutdown() && join_calls == before + 1,
+        "sticky join failure retried native join");
+  check(fixture.owner.snapshot().lifecycle == carla_owner::Lifecycle::Open &&
+        fixture.cleanup_stages == 0, "join failure retired/deleted owner");
+  if (attempt_retirement) {
+    std::puts("COMPUTE_NATIVE_JOIN_ERROR_BEFORE_RETIRE");
+    std::fflush(stdout);
+    fixture.worker.shutdown_and_retire(fixture.owner);
+    fail("join failure allowed owner retirement");
+  }
+  std::puts("COMPUTE_NATIVE_JOIN_ERROR_RETAINED");
+  std::fflush(stdout);
+  // A failed join cannot authorize destruction. End this bounded child without
+  // pretending that its retained service had a successful shutdown/destructor.
+  std::_Exit(0);
+}
 }
 
 int main(int argc, char** argv) {
@@ -193,6 +227,10 @@ int main(int argc, char** argv) {
     joined_thread_id();
   } else if (std::strcmp(argv[1], "legacy-error") == 0) {
     legacy_start();
+  } else if (std::strcmp(argv[1], "join-error") == 0) {
+    join_error_retained(false);
+  } else if (std::strcmp(argv[1], "join-error-retire") == 0) {
+    join_error_retained(true);
   } else return 2;
   std::puts("COMPUTE_NATIVE_START_CPU_PASS");
   return 0;

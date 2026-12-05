@@ -196,10 +196,21 @@ def wire_service(owner):
     replace("Private/VulkanRHI.cpp", "\t, Device(nullptr)",
             guard + "\t, CarlaComputeContext(MakeUnique<carla_ue::ComputeContext>())\n#endif\n"
             "\t, Device(nullptr)")
+    replace("Private/VulkanRHI.cpp", "\tCreateInstance();\n\tSelectDevice();",
+            "\tCreateInstance();\n" + guard +
+            "\tif (Instance == VK_NULL_HANDLE) { std::abort(); }\n#endif\n"
+            "\tSelectDevice();\n" + guard +
+            "\tif (!Device) { std::abort(); }\n#endif")
     replace("Private/VulkanRHI.cpp", "\tauto CarlaRetirement = CarlaOwnerGate.retire();",
             guard + "\t// G external parents have drained before this Shutdown entry.\n"
             "\tauto CarlaRetirement = CarlaComputeContext->shutdown_and_retire(CarlaOwnerGate);\n"
             "#else\n\tauto CarlaRetirement = CarlaOwnerGate.retire();\n#endif")
+    cleanup = "\tif (CarlaRetirement.begin_rhi_device_cleanup() != carla_owner::CleanupStep::Run)"
+    replace("Private/VulkanRHI.cpp", cleanup,
+            guard + "\tif (!Device || !GIsRHIInitialized)\n\t{\n"
+            "\t\t// Retirement serializes this read; no partial cleanup is authorized.\n"
+            "\t\tCarlaRetirement.fail_cleanup(carla_owner::CleanupFailure::IncompleteCleanup);\n"
+            "\t\tstd::abort();\n\t}\n#endif\n" + cleanup)
     signatures = (
         "GetOrCreateComputePipeline(FVulkanComputeShader* ComputeShader",
         "RHICreateComputePipelineState(FRHIComputeShader* ComputeShaderRHI",

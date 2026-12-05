@@ -1,6 +1,7 @@
 """Link-wrapped actual pthread startup, one canonical queue, bounded host only."""
 
 from pathlib import Path
+import signal
 import tempfile
 import unittest
 
@@ -56,6 +57,23 @@ class ComputeWorkerStartTest(unittest.TestCase):
 
     def test_legacy_facade_shares_real_start_error_and_join_behavior(self):
         self.run_case("legacy-error", exceptions_only=True)
+
+    def test_join_api_error_never_claims_join_or_authorizes_cleanup(self):
+        for binary in self.binaries:
+            with self.subTest(configuration=binary.name):
+                run = native_command([str(binary), "join-error"])
+                self.assertEqual(0, run.returncode, run.stderr)
+                self.assertEqual("COMPUTE_NATIVE_JOIN_ERROR_RETAINED\n", run.stdout)
+                self.assertNotIn("PASS", run.stdout)
+                self.assertEqual("", run.stderr)
+
+    def test_join_api_error_shutdown_and_retire_fails_closed(self):
+        for binary in self.binaries:
+            with self.subTest(configuration=binary.name):
+                run = native_command([str(binary), "join-error-retire"])
+                self.assertEqual(-signal.SIGABRT, run.returncode, run.stderr)
+                self.assertEqual("COMPUTE_NATIVE_JOIN_ERROR_BEFORE_RETIRE\n", run.stdout)
+                self.assertNotIn("PASS", run.stdout)
 
 
 if __name__ == "__main__":

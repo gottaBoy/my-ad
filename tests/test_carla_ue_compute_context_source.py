@@ -286,12 +286,13 @@ int main(int argc, char** argv) {
 """)
 
     @classmethod
-    def build(cls, name, text):
+    def build(cls, name, text, flags=()):
         source = cls.directory / (name + ".cpp")
         source.write_text(text)
         binary = cls.directory / name
         run = native_command([
             GXX, *BUILD_FLAGS, "-fno-exceptions", "-fno-rtti", "-fno-elide-constructors",
+            *flags,
             "-I", str(INCLUDE), "-I", str(cls.declarations), str(source), "-o", str(binary),
         ], compile=True)
         if run.returncode or run.stdout or run.stderr:
@@ -308,6 +309,123 @@ int main(int argc, char** argv) {
             run = native_command([str(self.binary), scenario])
             self.assertNotEqual(0, run.returncode)
             self.assertNotIn("PASS", run.stdout)
+
+    def test_actual_wrapper_start_api_error_uses_original_caller_once(self):
+        # The selected wrapper/manager text stays exact. Only test input
+        # expectations and the OS API boundary change in this separate binary.
+        boundary = """
+#include <cerrno>
+static std::atomic<int> start_api_calls{0};
+extern "C" int __wrap_pthread_create(
+    pthread_t*, const pthread_attr_t*, void* (*)(void*), void*) {
+  ++start_api_calls;
+  return EAGAIN;
+}
+"""
+        text = self.source.replace("int main(int argc, char** argv) {",
+                                   boundary + "\nint main(int argc, char** argv) {")
+        expectation = "state.original = route; state.worker = !route;"
+        self.assertEqual(1, text.count(expectation))
+        text = text.replace(expectation, "state.original = true; state.worker = false;")
+        text = text.replace(
+            'std::puts("UE_SELECTED_COMPUTE_CPU_PASS");',
+            'check(start_api_calls == 4, "actual selected wrapper API failures");\n'
+            '  std::puts("UE_SELECTED_COMPUTE_CPU_PASS");')
+        binary = self.build("actual_start_error", text, ["-Wl,--wrap=pthread_create"])
+        run = native_command([str(binary)])
+        self.assertEqual(0, run.returncode, run.stderr)
+        self.assertEqual("UE_SELECTED_COMPUTE_CPU_PASS\n", run.stdout)
+
+    def test_selected_constructor_and_shutdown_reject_missing_or_partial_device(self):
+        rhi = self.enabled[RHI]
+        constructor = raw_function(rhi, "FVulkanDynamicRHI::FVulkanDynamicRHI()")
+        constructor_tail = constructor[constructor.index("\tCreateInstance();"):].rsplit("}", 1)[0]
+        shutdown = raw_function(rhi, "void FVulkanDynamicRHI::Shutdown()")
+        shutdown_head = shutdown[shutdown.index("{") + 1:shutdown.index(
+            "\tif (CarlaRetirement.begin_rhi_device_cleanup()")]
+        # Exact selected statements, with missing UE objects and abort sink
+        # explicitly shimmed. No complete UE ctor or Shutdown TU is compiled.
+        text = '#define main canonical_fixture_main\n#include "' + str(FIXTURE) + '"\n' + """
+#undef main
+static bool GIsRHIInitialized = false;
+static int dummy_device = 0, selects = 0;
+struct InitRHI;
+static InitRHI* inspected = nullptr;
+static const char* scenario = nullptr;
+[[noreturn]] static void expected_abort();
+namespace std { [[noreturn]] static void carla_expected_abort() { ::expected_abort(); } }
+#define abort carla_expected_abort
+struct InitRHI {
+  VkInstance Instance = VK_NULL_HANDLE;
+  int* Device = nullptr;
+  carla_owner::Gate CarlaOwnerGate{1};
+  std::unique_ptr<Context> CarlaComputeContext{new Context};
+  void CreateInstance() {
+    if (std::strcmp(scenario, "missing-instance") != 0)
+      Instance = reinterpret_cast<VkInstance>(&dummy_device);
+  }
+  void SelectDevice() {
+    ++selects;
+    if (std::strcmp(scenario, "missing-device") != 0) Device = &dummy_device;
+  }
+  void ConstructTail() {
+""" + constructor_tail + """
+  }
+  void ShutdownHead() {
+""" + shutdown_head + """
+    cleanup(CarlaRetirement, *CarlaComputeContext);
+  }
+};
+#undef abort
+[[noreturn]] static void expected_abort() {
+  check(inspected != nullptr, "known shim owner");
+  const auto state = inspected->CarlaOwnerGate.snapshot();
+  check(state.rhi_device_cleanup == carla_owner::CleanupStage::Pending &&
+        state.device_destruction == carla_owner::CleanupStage::Pending &&
+        state.rhi_tail == carla_owner::CleanupStage::Pending,
+        "partial initialization pretended to clean device");
+  if (std::strcmp(scenario, "missing-instance") == 0) {
+    check(selects == 0 && state.lifecycle == carla_owner::Lifecycle::Open,
+          "selected device after instance failure");
+  } else if (std::strcmp(scenario, "missing-device") == 0) {
+    check(selects == 1 && state.lifecycle == carla_owner::Lifecycle::Open,
+          "missing device not caught after selection");
+  } else {
+    check(inspected->CarlaComputeContext->joined(), "partial shutdown did not join service first");
+    check(state.lifecycle == carla_owner::Lifecycle::Closing &&
+          state.cleanup_failure == carla_owner::CleanupFailure::IncompleteCleanup &&
+          state.cleanup_outcome == carla_owner::CleanupOutcome::Unrecoverable,
+          "partial shutdown hid sticky incomplete cleanup");
+  }
+  std::puts("UE_PARTIAL_INIT_REJECTED_CPU");
+  std::fflush(stdout);
+  std::_Exit(0); // Expected fatal containment; never label it successful cleanup.
+}
+int main(int argc, char** argv) {
+  if (argc != 2) return 2;
+  scenario = argv[1];
+  InitRHI owner;
+  inspected = &owner;
+  owner.ConstructTail();
+  GIsRHIInitialized = std::strcmp(scenario, "partial") != 0;
+  if (std::strcmp(scenario, "shutdown-null-device") == 0) owner.Device = nullptr;
+  owner.ShutdownHead();
+  check(std::strcmp(scenario, "complete") == 0, "unsupported path returned normally");
+  owner.Device = nullptr;
+  GIsRHIInitialized = false;
+  owner.ShutdownHead(); // AlreadyClosed must return before reading partial-init inputs.
+  std::puts("UE_SELECTED_SHUTDOWN_CPU_PASS");
+  return 0;
+}
+"""
+        binary = self.build("partial_initialization", text)
+        for scenario in ("missing-instance", "missing-device", "partial", "shutdown-null-device", "complete"):
+            with self.subTest(scenario=scenario):
+                run = native_command([str(binary), scenario])
+                self.assertEqual(0, run.returncode, run.stderr)
+                self.assertEqual(
+                    "UE_SELECTED_SHUTDOWN_CPU_PASS\n" if scenario == "complete" else
+                    "UE_PARTIAL_INIT_REJECTED_CPU\n", run.stdout)
 
     def test_wrapper_lock_before_handoff_mutation_fails_actual_native_code(self):
         old = "\t\tauto Report = CarlaCall.invoke("
@@ -341,6 +459,9 @@ int main(int argc, char** argv) {
             (PIPELINE, "if (!carla_ue::ComputeContext::enter_body(&CreateComputePipelineBody)) { std::abort(); }", ""),
             (PIPELINE, "auto Report = CarlaCall.invoke(", "FScopeLock Bad(&GraphicsCreateLock);\n\t\tauto Report = CarlaCall.invoke("),
             (RHI, "CarlaComputeContext->shutdown_and_retire(CarlaOwnerGate)", "CarlaOwnerGate.retire()"),
+            (RHI, "if (!Device || !GIsRHIInitialized)", "if (false)"),
+            (RHI, "if (Instance == VK_NULL_HANDLE) { std::abort(); }", ""),
+            (RHI, "if (!Device) { std::abort(); }", ""),
             (PUBLIC, "#error CARLA compute service cannot be enabled:", "// removed compile stop:"),
             (PUBLIC, "#define CARLA_VULKAN_COMPUTE_SERVICE 0", "#define CARLA_VULKAN_COMPUTE_SERVICE 1"),
         )
