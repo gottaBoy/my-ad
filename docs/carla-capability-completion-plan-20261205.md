@@ -15,7 +15,7 @@ callback修复已经独立审查，无正确性阻塞，已以 `c61a918`、`0da4
 | V真实类型适配 | 独立审查及最终14项依赖复验通过，以`7bab766`、`8ae3a7c`合入 | INTEGRATED_CPU_VERIFIED |
 | H真实UE协议接合 | 两路审查通过，以`1cf41a5`、`866f4c4`合入接线提案与验证整理；完整UE未构建/应用 | INTEGRATED_PROPOSED |
 | I集成与审查 | G/W/V/H已合入，主工作区完整兼容447项通过、无skip；学习记录与命令已补齐 | CHECKPOINT_COMPLETE |
-| E完整引擎接入 | 修正后主目录五组316项通过，E2目录漂移P2复审关闭；E3修正`f7ac8b4`待复审；未真实编译 | FIXES_INTEGRATED_REVIEW_PENDING |
+| E完整引擎接入 | 五组316项通过、E1/E2/E3独审问题均关闭；真实输入PLAN_ONLY通过，进入全新副本CPU验证 | SOURCE_REVIEW_COMPLETE_EXECUTION_PREFLIGHT |
 | F运行验收 | GPU A/B/A和CARLA RPC/tick/传感器/退出 | PAUSED |
 
 本轮交付真实可复用C++组件与调用适配，不用新的独立模拟队列替代实际接合。
@@ -715,3 +715,23 @@ task 在 `builtin_files` 外的 AST 保持不变，runner 身份未变，
 E2 的代码审查门槛已关闭，实际镜像 archive 形式与全量提取仍未验证。
 E3 两项 P2 修正的独立复审 `ctx_1fa87e1f9570` 尚待回报。
 整体 E4 和 E5 保持等待，不因单组复审或组合测试通过提前运行真实编译。
+
+## E4 门槛关闭与 E5 输入计划
+
+E3 独立复审作者 `3ce1140` 以 `287812f` 合入：
+[两项 P2 修正复审](carla-ue-compile-evidence-independent-rereview-20261204.md)。
+宏扫描与退出记录保留两项 P2 分别关闭，没有新具体阻塞；
+独立 12 项定向方法与 3 项重建原触发均通过、无 skip。
+既有 316 项主目录组合加上 E1/E2/E3 的独审闭环，
+完成 E4 的代码与 fixture 门槛，不代表实际 UE/PCH/镜像兼容已通过。
+
+协调者复核固定脚本/catalog 哈希、ORIGINAL HEAD 和 dirty Pipeline 身份，
+观察磁盘 available 1013796052992 B、RAM available 104581132288 B。
+真实准备计划命令返回 `PLAN_ONLY`、无错误，
+选定 539931 项、logical 225044162045 B、allocation 226425032704 B，
+满足准备器的成本与预留检查。没有复制完整副本或启动 Docker。
+
+[E5 执行前记录](carla-ue-compile-execution-preflight-20261205.md)
+保留精确字节、命令、时区和结果。计划里的 manifest 仍为空占位，
+生成的候选目录未创建，不能充当 prepared 输入。后续使用真正 `--execute`
+返回的全新目录，保持旧 build003 与 ORIGINAL 不变。

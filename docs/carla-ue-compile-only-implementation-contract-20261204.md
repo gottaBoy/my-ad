@@ -12,9 +12,9 @@
 | E0 共用契约 | 已以 `09c7242` 提交，待实现验证 | 本文；协调者负责集成和学习记录 |
 | E1 输入准备与冻结清单 | P2 复审关闭，准备代码独审通过；package 入口 `caebb45` 已修正 | `prepare_isolated_baseline.py`、新 `ue_compile_profile.py`、`config/carla/ue-compile-only-20261205.json`、准备测试 |
 | E2 host/task 构建流程 | 目录漂移修正 `a264108` 已合入，P2 独立复审关闭 | `run_isolated_baseline.py`、`isolated_build_task.py`、构建测试 |
-| E3 真实选定编译证据 | 两项 P2 修正 `f7ac8b4` 已合入，独立复审中 | 新 `ue_compile_evidence.py`、独立证据测试 |
-| E4 集成与独立审查 | 修正后主目录五组 316 项通过，E2 复审关闭，待 E3 复审 | 核对接口、固定 hash、负测和资源边界 |
-| E5 新副本准备与 CPU 编译 | 待 E4 | 固定新 profile；失败也保留真实诊断 |
+| E3 真实选定编译证据 | 两项 P2 独立复审关闭，`f7ac8b4` 字节核对一致 | 新 `ue_compile_evidence.py`、独立证据测试 |
+| E4 集成与独立审查 | 源码/fixture 门槛完成；五组 316 项通过，E1/E2/E3 P2 均复审关闭 | 核对接口、固定 hash、负测和资源边界 |
+| E5 新副本准备与 CPU 编译 | 真实输入计划通过，待实际新准备/编译 | 固定新 profile；失败也保留真实诊断 |
 | E6 学习记录与提交推送 | 持续 | 解释结果、限制和下一步 |
 
 不得改动 ORIGINAL、旧 build003、副本提案或六份 canonical 头。E1 可以在小型临时
@@ -100,6 +100,13 @@ E3 作者 `eb99b77` 以 `f7ac8b4` 合入。两组修正分别由
 E2 复审 `6017ecd` 以 `fd39b78` 合入，P2 已关闭；
 独立八项定向测试通过、无 skip，不重复全部作者套件。
 E3 修正复审尚待回报，不能把 316 项组合通过记成整体 E4 通过。
+
+E3 复审随后 `3ce1140` / 主目录 `287812f` 返回两项 P2 分别关闭，
+没有新的具体阻塞。独立 12 项定向与 3 项原复现通过、无 skip。
+E4 源码/fixture/组合与独审门槛因此完成；真实 E5 不被提前宣称通过。
+[E5 执行前记录](carla-ue-compile-execution-preflight-20261205.md)
+冻结当前执行字节、资源观察和已通过的真实 `PLAN_ONLY` 选集，
+下一步在全新目录执行准备与固定 CPU NoLink。
 
 ## 共用固定 Profile Helper
 
