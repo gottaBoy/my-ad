@@ -92,6 +92,8 @@ T7 提问 `msg_39f682ac06a4` 的派生命令范围已接受：
 合计最多 37。重放从 after inventory 的实际最终 rsp 建立，
 保留已验证 flags/输入/cwd/environment，仅重定向最终输出，
 另加固定 lld map/cref 诊断文件；派生参数差异和 map 必须封存并由 host 重建核验。
+另明确允许同一次最终重放的固定 `-Wl,--trace` 输入跟踪，
+只写入既有有界 stdout 供 provider/input 核对，不增加命令或放开任意诊断参数。
 E3 与 link 的派生产物合计仍不得超过 16 GiB，共享构建总 4h、
 原磁盘增长、hash、单文件与日志预算。
 ELF/DT_NEEDED、动态未定义符号版本、map 与线程符号来源可使用有界 Python
@@ -232,6 +234,47 @@ T8 实际代码/执行 checkout 是 `/home/my/orca/workspaces/my-ad/carla-ue-com
 具体 lease API、真实 cache drain/wait 锚点先报协调者，再固定跨组件接口。
 交付必须进入真实默认关闭 UE 提案与同一 canonical 组件及确定性交错测试，
 不能只加独立资源计数器或把未知插件路径标为完整覆盖。
+
+### 资源授权接口决定
+
+T8 提问 `msg_3bee9cf9f95b` 已批准进入隔离实现，尚未经过代码独审：
+复用现有 G State，增加有界 resource count 与 wake epoch；
+`ResourceLease<T>` 只由匹配 publication/generation 的已接受、正在执行的
+`Permit<T>` 派生，实际保留 G 所控制对象到资源析构/延迟删除 enqueue 尾部。
+已接受的调用可在 Closing 后完成资源创建，不允许新调用绕过关闭准入。
+`ResourceWake<T>` 只持有稳定控制状态，不保留资源、不授权访问；
+旧 generation 或 Deleted 后的唤醒不能授权或影响下一代。
+计数/epoch 容量和溢出须明确拒绝。
+
+默认关闭的 FDynamicRHI 虚接口传递同一个 parent Permit，
+H 在 member Gate、Device/manager getter 之前核对该授权，
+不支持的 backend 明确拒绝。新选定源码范围允许加入
+`VulkanRHI/Public/VulkanShaderResources.h`、
+`RHI/Public/RHIResources.h`、`RHI/Private/RHIResources.cpp`；
+只影响新 proposal/catalog 版本，不改 E5 旧清单。
+真实 compute shader 创建入口及初始化中尚未 publication 的路径也必须逐项覆盖，
+不能用后来的 pipeline parent 追认之前的 raw Device 访问。
+
+Release 先在仍持活引用时复制稳定 wake，再原子降引用并调用 MarkForDelete，
+之后不得再次读 this、虚表或成员，只能使用已复制 wake。
+FVulkanComputePipeline 的真实 base 顺序是 FVulkanPipeline、FRHIComputePipelineState；
+因此首个 FVulkanPipeline member 的 lease 可晚于 derived 和 RHI shader 引用释放，
+仍须验证整条实际 base/member 析构尾部，不能只凭简化 fixture 推断。
+shader/module 的实例租约不使用可重绑的 static Device 为旧资源授权。
+
+`Retirement::drain_resources(progress)` 在所有 controller/cache/queue 锁之外推进
+已有 RHI flush；先记录 epoch，再推进，最后持同一 wait mutex 核对 count/epoch，
+防止 enqueue 落在 flush 与 wait 之间造成丢失唤醒。cleanup_complete/destroy
+必须拒绝非零 resource count。禁止 busy polling、额外队列或超时伪完成。
+真实 flush 的线程约束和 `GRHIResourceLifetimeRefCount` 扩展寿命门槛也必须绑定：
+正值会使普通 flush 不收集 extended-lifetime 删除，不能清零全局计数或假称全量删除；
+缺少释放/唤醒条件时必须给出具体未完成诊断。
+
+ComputePipelineEntries 和 ShaderFactory 的 ShaderMap 是 raw pointer map，
+Reset 不是减引用；不能为了排空错误地 Release 未拥有引用。
+ShaderModules 的 TRefCountPtr 持有才是需要实际释放的边之一。
+作者须先确定 ShaderFactory/ref 图、支持路径的 cache release 和 progress 锚点，
+保证不持有析构会反向获取的锁。上述是实现接口决定，不是资源安全已通过。
 
 ## T9 验收入口
 
