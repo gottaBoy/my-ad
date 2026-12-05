@@ -5,6 +5,15 @@
 callback修复已经独立审查，无正确性阻塞，已以 `c61a918`、`0da43ec` 合入。
 真实跨线程引擎bridge仍未接入，GPU/CARLA验收暂停。
 
+## 当前剩余待办
+
+最新可勾选清单见 [剩余 TODO](carla-remaining-todo-20261205.md)。
+当前顺序是：T1 全新副本准备、T2 真实镜像头来源、
+T3 CPU NoLink、T4 六 TU/PCH 证据、T5 必要诊断修正、T6 记录提交。
+E5 执行 Agent `ctx_999b3dc6b05b` 最近状态为 live/working，
+完整准备/编译结果尚未交付；不重复启动任务。
+最终链接 T7、运行前提 T8 仍待后续，GPU/CARLA 验收 T9 保持暂停。
+
 ## 可交付能力
 
 | 项目 | 实现内容 | 状态 |
