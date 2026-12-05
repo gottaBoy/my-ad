@@ -1,8 +1,10 @@
 # CARLA 剩余待办
 
 更新日期：2026-12-05。当前执行 Agent 为 `ctx_999b3dc6b05b`，
-复用 `carla-ue-compile-plan` 工作区。最近被动进度为同一准备进程 9m50s、
-写入 I/O 111921704960 B、stderr 0 B；这不是完成百分比。
+复用 `carla-ue-compile-plan` 工作区。最近被动进度
+`2026-12-05T09:38:27.009Z` 为同一准备进程 50m03s，
+读 I/O 641002266940 B、写 I/O 225300601192 B；这不是完成百分比。
+当时 disk available 786313613312 B、RAM available 104463732736 B。
 尚未收到完整副本准备或真实编译的交付结果，UBT/容器/编译器未启动。
 本清单随实际结果更新，不用任务启动回执代替通过证据。
 用户已要求全部实现；具体文件归属、固定链接接口和运行前提见
@@ -54,8 +56,8 @@ T3/T4 的最高验收状态为 `COMPILE_ONLY_PASS_PARTIAL`：
 
 | 编号 | 后续待办 | 当前边界 |
 | --- | --- | --- |
-| T7 | 实现固定最终链接 profile、证据和回归，核对 `std::thread`、pthread、libc++/ABI 实际解析 | 编码任务 `ctx_e9c3fc39a822` 已交付；真实链接等待 T3/T4 及最终输入冻结；目前 `thread_start_linkage=UNPROVEN` |
-| T8 | 分项实现真实运行前提，先修复无异常线程启动失败 | 编码任务 `ctx_706a57d619a2` 已交付；分项勾选，不从编译通过推断运行安全 |
+| T7 | 实现固定最终链接 profile、证据和回归，核对 `std::thread`、pthread、libc++/ABI 实际解析 | 首版 `f2d074f` 在作者分支，139 既有与 14 链接方法通过；私有工具/离线闭包继续，尚未真实链接 |
+| T8 | 分项实现真实运行前提，先修复无异常线程启动失败 | `74fb2ff`、`58f20c3` 已交付，独审 `ctx_7a1643878fe5` 中；其余缺口仍开放 |
 | T9 | 实现 GPU A/B/A、CARLA RPC/tick、传感器和退出验收入口 | 入口代码可准备；真实 GPU/生成目标执行仍为 `PAUSED` |
 
 - [ ] T7.1 固定 link 枚举及 schema 3：明确 treatment/execution 映射，准备时排除旧最终 ELF/receipt，拒绝已有 attempt。
@@ -63,7 +65,7 @@ T3/T4 的最高验收状态为 `COMPILE_ONLY_PASS_PARTIAL`：
 - [ ] T7.3 旧 profile 回归、新 profile 的真实 helper/失败/伪造输出负测。
 - [ ] T7.4 最终源码 cohort 冻结、新独立输入、实际链接通过及独审结论。
 - [ ] T7.5 私有 UBT 工具源补丁、离线构建与来源封存：严格解析未定义符号、直接 clang++ 链接、不执行自定义 poststeps。
-- [ ] T8.1 真实线程启动 API 失败策略，无异常构建和 join/关闭回归；首个实现 `74fb2ff` 在作者分支，待补 join-error 负测与独审。
+- [ ] T8.1 真实线程启动 API 失败策略，无异常构建和 join/关闭回归；代码和 join-error 负测已交付，待独审/最终 cohort 验证。
 - [ ] T8.2 producer/调度入口与外部对象首次读取覆盖。
 - [ ] T8.3 getter/返回引用及调用方清理尾部寿命。
 - [ ] T8.4 部分初始化、设备替换与销毁失败路径。
@@ -82,6 +84,11 @@ post-build 动作。它不能仅凭去掉 NoLink 就通过严格链接验收；
 T7.5 已作为明确代码任务追加，旧工具 cohort 在此前保持未完成。
 T8.1 已有实际 canonical 代码和作者 CPU 测试；其余 producer、引用尾部、
 部分初始化、callback 等具体源码缺口仍按契约分项推进，不自动勾选。
+
+T8 的新部分初始化/Shutdown containment 也只关闭其已测试路径；
+完整 InitGPU rollback、裸 getter/resource 最后引用等没有因此完成。
+T7 私有工具的根目录/child DLL 路径、38 个派生/工具调用及三个 image stream 的
+共享预算已经明确，真实离线 package 闭包尚待封存。
 
 ## 查阅入口
 

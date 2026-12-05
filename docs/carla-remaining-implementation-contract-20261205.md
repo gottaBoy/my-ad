@@ -7,7 +7,8 @@ GPU/CARLA 实际运行沿用现有暂停状态；可以准备其代码、测试�
 ## 并行工作与冻结输入
 
 E5 `ctx_999b3dc6b05b` 正在执行真实新副本准备。
-最近被动进度为同一进程 9m50s、写入 I/O 111921704960 B、stderr 0 B；
+最近被动进度 `2026-12-05T09:38:27.009Z` 为同一进程 50m03s，
+读 I/O 641002266940 B、写 I/O 225300601192 B；
 该计数不是复制百分比，不证明完整 prepared，UBT 尚未启动。
 后续只有实际 receipt/执行报告才能推进 T1 至 T4 的验收状态。
 
@@ -125,6 +126,39 @@ BuildMode 的单一 ActionTypeFilter 不能同时保留 compile/link/metadata �
 此前批准的 schema 3、37 个编译/链接证明命令不能被默默扩展。
 不得把这项待实现工具方案写成当前实际链接或新工具已通过。
 
+后续 `msg_311fa7cd354d` / `msg_52b2380572c9` 的纯实现范围已明确批准：
+
+- 新 helper `scripts/carla/ue_private_link_ubt.py`、
+  `patches/ue-private-link-ubt-20261205.patch` 和独立
+  `config/carla/private-link-ubt-20261205.json`，不改旧 E1 catalog。
+- 私有源/产物只在新 `/output/private-ubt` 树；唯一 bootstrap 为固定 dotnet
+  `build <固定私有csproj> --no-restore --configuration Development --maxcpucount:2 --nologo`。
+  实际 csproj、输出布局、ProjectReference/import/target/assets/package 闭包和
+  DLL/deps/runtimeconfig/shared assembly manifest 必须冻结与复核。
+- 第三个私有修改源为 `Shared/EpicGames.Build/Unreal.cs`：
+  它不是已证明的 5502950 Git blob，记录实际 dependency snapshot 原/处理后身份。
+  RootDirectory 固定绑定 `/workspace/unreal-engine` 和已验证的 Build.version；
+  UBT DLL 固定为 `/output/private-ubt/bin/UnrealBuildTool.dll`，
+  child WriteMetadata/DynamicCompilation 不得退回 stock DLL。
+  不接受任意 root override、ambient assembly 或伪造 Git 来源。
+- 派生证明/工具构建上限为 38 个顶层调用：原 36 个 E3、1 个链接重放、
+  1 个 bootstrap；另有既定 1 次主 UBT 构建。这不是所有子进程数量的上限，
+  所有进程树继续受 pids 512、CPU 2、memory 32 GiB 和共享 4h 约束。
+  私有工具副本/产物与 E3/link 派生文件共同计入 16 GiB，不新开预算。
+- 只允许为现有两个精确 `IMAGE_LINK_INPUTS` 追加 stopped-container cp，
+  只读保存到 `/task/image-link-inputs` 并独立封存完整镜像路径 manifest，
+  task 复核实际 image 文件、host 只复核独立副本，不使用 host `/usr`。
+  builtin 与两个 archive 的三个 stream 共享 160 MiB raw、16 MiB metadata、
+  64 KiB PAX、16384 条目、128 MiB payload 和 120s；
+  builtin 单文件仍 8 MiB，archive 同时受剩余 payload 和 8 GiB evidence cap 约束。
+  固定 basename/root 映射，拒绝 links、special、extra、drift。
+
+实际 assets 包含不可直接使用的 `/root/.nuget` 路径。
+离线 package 闭包尚未独立封存，不能把 `--no-restore` 当作依赖已经可用。
+若需新的缓存取证，先给出 assets 导出的精确 package ID/version/path/count/byte
+清单和固定 seal/映射方案；不复制任意 `/root` 或全局缓存、不安装或下载。
+当前批准的是代码与 fixture，实际 bootstrap/新工具执行仍待独审及输入冻结。
+
 T7 作者须交付可运行代码及聚焦测试，不能仅交付本节的另一份计划。
 最终 canonical 更新导致 catalog 改版时，由协调者串接冻结与执行，
 不在作者分支猜测尚未交付的新哈希。
@@ -161,6 +195,16 @@ T8.1 首个实现已提交 `74fb2ff`，尚留作者分支：Linux 共用 Queue �
 新 W 为 20420 B /
 `81b15885508f8d32927697925ea3a004e27bb63714b82a070c3c6e780a6541b8`，
 没有合入当前 E5 的旧 catalog 或借用其编译结论。
+
+T8 随后交付 `58f20c3`：补实际 join EDEADLK 与退休拒绝的有界预期 abort 测试，
+并修订默认关闭 UE 构造/部分 Shutdown containment。
+该提案应用后只额外改变 VulkanRHI.cpp，其他五个输出保持原字节；
+新 patch 10304 B /
+`34717bac9dcc0849f057c7d925321410e67c67b08daa7e5e389e856757eb1e2e`。
+独审 `ctx_7a1643878fe5` 已返回 `ready`，两提交尚未合入当前 E5 cohort。
+T8 实际代码/执行 checkout 是 `/home/my/orca/workspaces/my-ad/carla-ue-compute-context`，
+不是 Orca 父 pane 的路径；作者已核对 pwd -P 和 Git top-level。
+其余 producer/getter/ref/InitGPU rollback/callback/error handle 仍是具体开放项。
 
 ## T9 验收入口
 
