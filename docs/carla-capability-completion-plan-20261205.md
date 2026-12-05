@@ -32,9 +32,12 @@ InitGPU 首批代码复审合入后，最新 `make test-carla-compat` 实际
 
 | 工作 | 当前任务 | 状态 |
 | --- | --- | --- |
-| T7 工具/链接与独审修正 | 已合入 `881e7cf` / `145a9fb`；metadata 复审 `5dd8839`，新修正 `ctx_dbd13380d363` | 原两项P2关闭；新发布P2及JSON限额P3待修，候选未合入，实际采集/工具/链接仍待完成 |
+| T7 工具/链接与独审修正 | 已合入 `881e7cf` / `145a9fb`；metadata最终修正 `1f2ee31`，复审 `ctx_435679949688` | 原两项P2关闭；发布P2/限额P3修正交付、待复审，候选未合入，实际采集/工具/链接仍待完成 |
 | T5 实际 callback 转换错误 | 实现 `1b0f429`，独审 `1c46440` | StringCast 修正及 setup 回归已合入；最终新 cohort 实际编译仍待完成 |
 | T8.4 InitGPU/bootstrap/分阶段清理 | 最终实现 `0453bfb`，复审 `e2d0b3d` | 首批生命周期代码已合入，原P2独立复审关闭；整项T8.4及最终引擎验证仍开放 |
+| T8入口/bootstrap | B `ctx_713c3ea21e22` | 新一轮实际callee/getter/授权链实施已ready |
+| T8跨模块/回调前提 | C `ctx_d31b7bd35bbe` | canonical backend标记的真实CPU DSO验证已ready |
+| T9.1默认关闭验收入口 | D `task_ef752638ab2a` | pending，依赖B/C返回；未启动worker，不执行GPU |
 
 完整初始化、真实 callback/extended-scope、未知 producer/getter/graphics、
 最终工具与源码 cohort、实际链接仍开放。文件归属及验收见

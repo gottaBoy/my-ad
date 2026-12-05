@@ -701,6 +701,48 @@ C先仅仓库canonical/header/config及自建host共享库，不读引擎树/SDK
 新清单不授予未知SDK/package采集、第39次evaluation、真实构建或GPU执行权限。
 源/工具闭包明确且精确代码复审后，才按既有边界形成下一次实际执行的具体计划。
 
+实际派发：A `ctx_435679949688` / `task_c2077f8cd837`；
+B `ctx_713c3ea21e22` / `task_d023255f3428`；
+C `ctx_d31b7bd35bbe` / `task_cf6be4e14bfb`，均复用旧工作区并返回ready。
+D `task_ef752638ab2a` pending，显式依赖B/C返回，未启动worker。
+依赖任务报告成功只表示交付，不自动授予GPU运行或将报告中的问题改为通过。
+
+B问题 `msg_9dd1ad909dc0` 已由 `msg_1e4b360d1ecc` 回复：
+可额外定点读取 Runtime/RenderCore/Public/RenderResource.h最多128KiB、
+Private/ShaderMapResource.cpp最多384KiB、Public/ShaderMapResource.h最多128KiB，
+统一前缀Engine/Source/Runtime/，合计最多640KiB。
+计入B本轮去重ledger并保持42实际文本/4MiB总上限；nofollow/identity/ranges前后核对。
+不存在或超限不自动替换、不扫描目录；旧InitGPU历史ledger缺口继续保留。
+
+B随后报告：RenderResource.h存在，19743 B /
+`ded6ee1b7d7f46f5e0c1dada098f3812fcab2f7a7508f247d7c1bc9bd1919728`；
+两份ShaderMapResource路径nofollow stat为ENOENT，无正文读取。
+`msg_7c9a48b5452c`批准固定RenderCore/Public/Shader.h、
+Private/Shader.cpp各最多512KiB/共1MiB，仍在B42文件/4MiB内。
+作者读到的具体FShaderMapResource/InlineCode继承空InitRHI，未据此推断全局无producer；
+`msg_09aa72b50aad`再批准固定Private/ShaderResource.cpp最多512KiB，不扩目录扫描。
+不存在路径、实际读取身份与语义结论分别记录，不用新证据填补历史缺口。
+
+同一决定允许新default-off entry overlay只改实际getter正文：
+先核对Lease身份，再核对Device非空及既有CarlaGpuState==Ready，之后才返回Device/
+读取manager。不改变G/H签名；G Closing/Failed不等于Ready Device失效，
+须保留合法最后清理，补early/partial/foreign/空Device/正常Parent及清理尾部回归。
+raw legacy getter和bootstrap producer闭包仍开放，不能以此局部修正替代。
+
+C问题 `msg_d489c9e3743f` 报告host DSO实测：hidden/no-GNU-unique等配置下，
+不同模块的原inline thread_local marker分离，真实worker/同线程fallback的
+Construction六项guard均可绕过。native记录GUARD_BYPASS/exit3，不能改称功能通过。
+`msg_2bac04042cfd`批准仅改W标记接线并新增唯一provider CPP的方向：
+`CARLA_COMPUTE_SHARED_BACKEND_MARKER`默认0保留portable单可执行文件行为；
+Linux宏1统一委托default-visibility externC `carla_compute_backend_marker_v1()`，
+新增 `scripts/carla/carla_compute_backend_marker.cpp`只定义唯一private thread_local bool。
+没有provider、ABI/平台未知时不得fallback另一TLS；严格缺provider链接负测必须失败。
+目标跨模块模式所有consumer/provider统一宏1，实际SONAME/依赖/符号/可见性须验证。
+未来唯一UE安装路径为RHI/Private/CarlaComputeBackendMarker.cpp，
+完整前缀Engine/Source/Runtime/；目前只是待冻结方案，不写真实引擎/catalog/Build.cs。
+B已收到W归属协调：暂依赖已审W，不删除pin、不互改，C交付后统一最终W/CPP/宏闭包。
+host探针不替代UE真实导出/模块依赖/ABI/有效宏证明，也不关闭完整callback等待图。
+
 各作者提交窄实现、测试、实际不足和关联源码身份，协调者安排独立审查。
 T5 完成必须是本轮实际阻塞已修复并验证；单纯记录失败只完成一次实验记录，
 不能勾选“问题已解决”或“全部能力完成”。

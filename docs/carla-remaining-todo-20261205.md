@@ -4,6 +4,15 @@
 [完整实现与验收清单](carla-full-completion-todo-20261205.md)；
 本页继续保留原21项验收计数及逐次证据历史。
 
+本轮实际并行：A `ctx_435679949688` 精确复审metadata `1f2ee31`；
+B `ctx_713c3ea21e22` 实施真实入口/bootstrap；C `ctx_d31b7bd35bbe`
+验证跨DSO backend标记，三路均已ready。
+D验收入口 `task_ef752638ab2a` 已创建pending，依赖B/C，尚未启动worker。
+这些是任务状态，不是通过证据；21项仍关闭5项、开放16项。
+B已提出实际callee和getter阶段缺口，获准定点读取及新overlay的Ready检查。
+C已在host共享库复现backend marker分离和六guard绕过，唯一provider/W窄修正获准实施；
+该发现尚未修正验收，不能从483项单进程/组件组合推断跨DSO正确。
+
 更新日期：2026-12-05。本次 E5 执行 Agent 为 `ctx_999b3dc6b05b`，
 复用 `carla-ue-compile-plan` 工作区。真实新副本准备已通过：
 `2026-12-05T18:09:47+08:00` 退出 0，耗时 4895 秒，

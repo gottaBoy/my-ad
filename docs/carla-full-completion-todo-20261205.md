@@ -95,15 +95,24 @@ flowchart TD
 
 ## 多agent文件归属
 
-| 角色 | 当前实际任务 | 文件边界 |
+| 角色 | 当前实际任务与状态 | 文件边界 |
 | --- | --- | --- |
-| A：元数据最终复审 | 复审 `1f2ee31` 的发布P2/限额P3及既有修正 | 只新增独立报告/必要独立复现；不修改生产源码 |
-| B：入口/初始化 | 定位真实bootstrap producer或明确调用图，补getter/入口授权缺口 | 新entry/bootstrapping补丁、checker、native fixture及专用报告；G/H API变动先协调 |
-| C：跨模块与回调前提 | 实测真实canonical backend marker跨DSO共享及worker/fallback重入拒绝 | 自建CPU共享库fixture、测试、专用报告；W/owner/G生产API变动先协调 |
-| 协调者 | 总清单、接口决定、独审派发、合并、Makefile、学习记录、最终输入冻结 | 不覆盖作者分支或既有使用输入；后续安排T9.1与传递callback任务 |
+| A：元数据最终复审 | `ctx_435679949688` / `task_c2077f8cd837`，ready；复审 `1f2ee31` | 只新增独立报告/必要独立复现；不修改生产源码 |
+| B：入口/初始化 | `ctx_713c3ea21e22` / `task_d023255f3428`，ready；实际producer/getter/授权链 | 新entry补丁、checker、native fixture及专用报告；G/H API变动先协调 |
+| C：跨模块与回调前提 | `ctx_d31b7bd35bbe` / `task_cf6be4e14bfb`，ready；已复现marker分离，实施获准的单存储方案 | 自建CPU共享库fixture、W窄接线/新provider CPP、测试/报告；G/H/owner不改 |
+| D：默认关闭验收入口 | `task_ef752638ab2a`，pending；依赖B/C返回，尚未启动worker | 新入口/真实适配代码/有界CPU测试/学习报告；PAUSED可靠拒绝实际执行 |
+| 协调者 | 总清单、接口决定、独审派发、合并、Makefile、学习记录、最终输入冻结 | 不覆盖作者分支或既有使用输入；继续安排传递callback与后续依赖任务 |
 
 每路交付代码、确切身份、实际命令/结果、失败历史和仍未知范围，再由另一位agent独审。
 同时最多约四个活动agent（含协调者）；后续任务随槽位释放继续派发，不重复开工作区。
+
+三路实际复用 `carla-isolated-review`、`carla-ue-compile-plan`、
+`carla-ue-worker-wiring`，没有因任务历史记录很多而再开大量工作区。
+B已合并主线计划，并提出具体callee读取问题；协调者只批准三个确切RenderCore路径，
+仍守本任务42去重文本/4MiB边界，不能将旧历史ledger缺口说成已恢复。
+B另获准读取两个确切Shader来源和一个ShaderResource.cpp候选，并实施Lease身份后的
+Device Ready检查，保留合法最后清理。C已复现跨DSO的六guard绕过；
+唯一provider方案已获准，仍待最终代码、正负探针与独审，不表示真实UE模块已修复。
 
 ## 保全与记录
 
