@@ -103,6 +103,12 @@ T7 新的传递声明报告 `4adbf27` 在作者分支，824466 B，
 固定 14 个 package import 元数据的有界复制/封存代码已批准实现，
 实际提取和私有工具 bootstrap 尚待独审与最终输入冻结。
 
+协调者对 `e667666` 复现一项 P2：
+final-link 失败保留未扣除 private-ubt 占用，缩小预算的临时 fixture 清理后
+仍留 1331 B，超过 1024 B 上限。已交 T7 作者修正三目录共享清理及回归；
+此前 168 项通过不替代该修正。[检查点审查](carla-final-link-checkpoint-review-20261205.md)
+记录精确范围、复现和未验收项。
+
 ## 查阅入口
 
 - [总进展与历史](carla-capability-completion-plan-20261205.md)
