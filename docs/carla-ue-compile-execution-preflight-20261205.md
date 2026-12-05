@@ -171,3 +171,11 @@ error: Expected PipelineStateCache.h to be first header included.
 补实际应用源码的顺序回归，并检查固定选定 C++ 范围内的同类新增问题。
 该修正不会应用到当前使用中的 snapshot 或 ORIGINAL；
 最终新 cohort 另行冻结和实际验证，T5 尚未关闭。
+
+修正随后由作者 `09cc2d3` 单独交付，主线以 `f5993ac` 合入。
+协调者独立复核无具体发现：实际 old/new patch 完整输出只有预期 include 重排，
+其他两个 G 文件逐字节不变；G/H 组合 16 方法通过、无 skip，14.414 秒，
+另一个独立输出对比探针 1 方法通过、0.027 秒。
+六份 E5 执行文件 SHA256 复核不变，当前副本未修改。
+[复核报告](carla-parent-first-include-independent-review-20261205.md)
+记录精确输入与范围；本次源码修正没有重跑 UE 或替代最终同版本验收。

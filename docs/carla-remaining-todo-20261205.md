@@ -31,7 +31,7 @@ actual run 为 `baseline-20261205T084812Z-d4702f2c765e4af3bfa6652e1752a46e`。
 | T2 | 核验固定隔离容器及真实镜像 builtin 头来源 | 容器已启动，最终来源验收待报告 | 固定镜像和容器配置匹配；有界 tar 提取、host 副本 seal、task 实际镜像树复核通过 |
 | T3 | 执行 CarlaUnreal / LinuxArm64 / Development 的 CPU `-NoLink` 构建 | 真实 UHT/clang 已开始，最终结果待回报 | 原始 UBT/container 退出码、日志、动作与资源监测记录；不能只凭日志标签判成功 |
 | T4 | 对六个实际 TU 及其 PCH producer 取得编译、宏和 include 证据 | 待 T3 成功 | 真实 rsp/工具/输入/输出身份、producer 重放、五宏一致和 canonical/Vulkan 头来源齐全，host 独立复核通过 |
-| T5 | 根据真实首个诊断做必要修正并复审 | PSC 首 include 顺序已定位，窄修正交 T8 作者 | 明确错误、窄修正、对应回归及独审；变更执行字节后重新冻结，不沿用已构建副本冒充新输入 |
+| T5 | 根据真实首个诊断做必要修正并复审 | PSC 首 include 修正以 `f5993ac` 合入，协调者复核及 16 项组合通过；待新 cohort 实际验证 | 明确错误、窄修正、对应回归及独审；变更执行字节后重新冻结，不沿用已构建副本冒充新输入 |
 | T6 | 归档结果和学习说明，提交并推送 | 随阶段推进，最终收尾待结果 | 可定位的新 baseline/attempt、命令/退出、资源与原始输入保全结论、通过范围和剩余限制 |
 
 - [x] T1 完整新副本准备通过。
@@ -149,7 +149,11 @@ UHT 写出 6164 次，日志列出 516 个动作、并行 2、clang 18.1.8/AArch
 固定 UBT 通过 `Logger.LogWarning` 输出这条带 `error:` 的消息，
 因此单条消息不能证明本次最终失败；原运行继续等待真实退出。
 窄修正及实际应用源码的首 include 回归已通过 `msg_5e5b033ebffe`
-交给当前 T8 作者，尚未提交/验收，也没有修改运行中的副本。
+交给当前 T8 作者，随后以作者 `09cc2d3` / 主线 `f5993ac` 交付。
+协调者独立复核无具体发现，G/H 组合 16 方法通过、无 skip、14.414 秒；
+另一个独立 old/new binary patch 应用探针通过，完整变化只有预期 include 重排。
+E5 六份固定执行文件 hash 不变，新 cohort 的实际验证仍待完成，T5 不提前勾选。
+详见 [首 include 独立复核](carla-parent-first-include-independent-review-20261205.md)。
 
 ## 查阅入口
 

@@ -12,7 +12,8 @@ callback修复已经独立审查，无正确性阻塞，已以 `c61a918`、`0da4
 T3 CPU NoLink、T4 六 TU/PCH 证据、T5 必要诊断修正、T6 记录提交。
 E5 执行 Agent `ctx_999b3dc6b05b` 最近状态为 live/working，
 真实新副本准备已通过，同一次固定 runner 已进入实际 UHT/clang；
-首个 include 顺序诊断已定位并交作者修正，最终编译结果尚未交付。
+首个 include 顺序修正已以 `f5993ac` 合入并经协调者独立复核，
+最终编译结果尚未交付，旧 E5 不认证新修正。
 用户要求全部实现，最终链接 T7 与运行前提 T8 的代码开始并行拆分，
 具体归属及验收见 [剩余实现契约](carla-remaining-implementation-contract-20261205.md)。
 T7 编码 `ctx_e9c3fc39a822`、T8 编码 `ctx_706a57d619a2` 均返回 `ready`，
@@ -44,7 +45,7 @@ scope 全 false。T1 已完成，T2-T4 由 Agent 继续固定 runner，结果待
 | V真实类型适配 | 独立审查及最终14项依赖复验通过，以`7bab766`、`8ae3a7c`合入 | INTEGRATED_CPU_VERIFIED |
 | H真实UE协议接合 | 两路审查通过，以`1cf41a5`、`866f4c4`合入接线提案与验证整理；完整UE未构建/应用 | INTEGRATED_PROPOSED |
 | I集成与审查 | G/W/V/H及首批T8已合入，主工作区完整兼容454项通过、无skip；学习记录与命令已补齐 | CHECKPOINT_COMPLETE |
-| E完整引擎接入 | 五组316项通过、独审问题关闭；E5全新副本准备通过，实际UHT/clang已开始，首个源码诊断待修正，最终结果未知 | REAL_COMPILATION_IN_PROGRESS |
+| E完整引擎接入 | 五组316项通过、独审问题关闭；实际UHT/clang已开始，首 include 修正已合入并通过16项聚焦组合，最终新版本编译仍待验证 | REAL_COMPILATION_IN_PROGRESS |
 | F运行验收 | GPU A/B/A和CARLA RPC/tick/传感器/退出 | PAUSED |
 
 本轮交付真实可复用C++组件与调用适配，不用新的独立模拟队列替代实际接合。
