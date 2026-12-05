@@ -9,6 +9,7 @@ from contextlib import contextmanager, ExitStack
 from datetime import datetime, timezone
 import hashlib
 import importlib.util
+import io
 import json
 import math
 import os
@@ -698,10 +699,16 @@ def check_image_link_seals(input_dir: Path, expected: dict, *, deadline=None) ->
     return observed
 
 
-def check_package_metadata(attempt, expected, identifier, name, preparation, *, deadline=None):
+def check_package_metadata(attempt, expected, identifier, name, preparation, *, deadline=None,
+                           metadata_only=False):
+    metadata_mode(metadata_only, preparation, task.COMPILE_LINK_PROFILE)
+    if metadata_only and (type(deadline) not in (int, float) or not math.isfinite(deadline)
+                          or time.monotonic() >= deadline):
+        raise ValueError("metadata-only validation requires the original unexpired deadline")
     module, _ = task.load_fixed_module(HERE / task.PRIVATE_HELPER, "ue_private_link_ubt")
     observed = module.load_copied_metadata(
-        attempt / "input", task.evidence_api(), deadline=deadline or time.monotonic() + 120)
+        attempt / "input", task.evidence_api(),
+        deadline=deadline if metadata_only else deadline or time.monotonic() + 120)
     if not module.same(observed, expected) or observed["portable"]["container_id"] != identifier:
         raise ValueError("independent package metadata copy/manifest seals changed")
     for phase in ("before", "after"):
@@ -710,7 +717,8 @@ def check_package_metadata(attempt, expected, identifier, name, preparation, *, 
         if not module.same(module.identity(data), observed["portable"]["inspections"][phase]):
             raise ValueError("package metadata full container inspection bytes changed")
         inspection = task.strict_json(data)
-        validate_container(inspection, identifier, name, preparation, attempt, task.COMPILE_LINK_PROFILE)
+        validate_container(inspection, identifier, name, preparation, attempt, task.COMPILE_LINK_PROFILE,
+                           metadata_only=metadata_only)
         for mount in inspection["Mounts"]:
             destination = Path(mount["Destination"])
             if any(Path(source).is_relative_to(destination) or destination.is_relative_to(Path(source))
@@ -720,7 +728,11 @@ def check_package_metadata(attempt, expected, identifier, name, preparation, *, 
 
 
 def collect_package_metadata(artifacts, docker, identifier, name, preparation, *,
-                             deadline, watcher, budget, state):
+                             deadline, watcher, budget, state, metadata_only=False):
+    metadata_mode(metadata_only, preparation, task.COMPILE_LINK_PROFILE)
+    if metadata_only and (type(deadline) not in (int, float) or not math.isfinite(deadline)
+                          or time.monotonic() >= deadline):
+        raise ValueError("metadata-only collection requires the original unexpired deadline")
     module, _ = task.load_fixed_module(HERE / task.PRIVATE_HELPER, "ue_private_link_ubt")
     module.metadata_cohort(task.read_bytes(HERE.parent.parent / "config/carla" / module.ASSET_UNION_NAME))
     root = artifacts.pins.mkdir(artifacts.path / "input", module.PACKAGE_METADATA_COPY)
@@ -742,7 +754,8 @@ def collect_package_metadata(artifacts, docker, identifier, name, preparation, *
                             state=copy_state, budget=budget, metadata_index=index),
                         deadline=deadline, watcher=watcher, stderr=stderr, state=copy_state, budget=budget))
         inspection = docker.inspect(identifier)
-        validate_container(inspection, identifier, name, preparation, artifacts.path, task.COMPILE_LINK_PROFILE)
+        validate_container(inspection, identifier, name, preparation, artifacts.path, task.COMPILE_LINK_PROFILE,
+                           metadata_only=metadata_only)
         artifacts.write_json("package-metadata-" + phase + ".json", inspection)
         inspections[phase] = task.file_identity(artifacts.path / ("package-metadata-" + phase + ".json"))
         parent_state = []
@@ -768,7 +781,8 @@ def collect_package_metadata(artifacts, docker, identifier, name, preparation, *
     module.validate_metadata_manifest(json.dumps(value).encode(), files)
     artifacts.write_json("input/" + module.PACKAGE_METADATA_MANIFEST, value)
     observed = module.load_copied_metadata(artifacts.path / "input", task.evidence_api(), deadline=deadline)
-    return check_package_metadata(artifacts.path, observed, identifier, name, preparation, deadline=deadline)
+    return check_package_metadata(artifacts.path, observed, identifier, name, preparation, deadline=deadline,
+                                  metadata_only=metadata_only)
 
 
 def available_bytes(fd: int) -> int:
@@ -958,11 +972,20 @@ def labels(name: str) -> dict[str, str]:
             f"{LABEL}.owner": "1000", f"{LABEL}.image": IMAGE_ID}
 
 
-def create_arguments(path: Path, attempt: Path, name: str, profile: str = task.CONTROL) -> list[str]:
+def metadata_mode(value, preparation, profile):
+    if type(value) is not bool or (value and (
+            profile != task.COMPILE_LINK_PROFILE or preparation is not None)) \
+            or (not value and preparation is None):
+        raise ValueError("invalid fixed metadata-only mode/preparation/profile")
+
+
+def create_arguments(path: Path, attempt: Path, name: str, profile: str = task.CONTROL, *,
+                     metadata_only=False) -> list[str]:
+    metadata_mode(metadata_only, path, profile)
     fsize = task.process_fsize(profile)
     args = [
         "container", "create", "--pull=never", "--platform=linux/arm64", "--name", name,
-        "--runtime", "runc", "--user", "1000:1000", "--workdir", "/output",
+        "--runtime", "runc", "--user", "1000:1000", "--workdir", "/" if metadata_only else "/output",
         "--read-only", "--network", "none", "--ipc", "none", "--cgroupns", "private",
         "--cap-drop", "ALL", "--security-opt", "no-new-privileges=true",
         "--restart", "no", "--no-healthcheck", "--log-driver", "none",
@@ -972,12 +995,13 @@ def create_arguments(path: Path, attempt: Path, name: str, profile: str = task.C
     ]
     for key, value in labels(name).items():
         args.extend(("--label", f"{key}={value}"))
-    for destination, options in TMPFS.items():
+    for destination, options in ({} if metadata_only else TMPFS).items():
         args.extend(("--tmpfs", f"{destination}:{options}"))
-    for destination, (source, readonly) in mount_table(path, attempt).items():
+    for destination, (source, readonly) in ({} if metadata_only else mount_table(path, attempt)).items():
         args.extend(("--mount", f"type=bind,src={source},dst={destination},bind-propagation=rprivate"
                      + (",readonly" if readonly else "")))
-    command = planned_command() if profile == task.CONTROL else planned_command(profile)
+    command = ["/usr/bin/env", "-i", "/usr/bin/true"] if metadata_only else (
+        planned_command() if profile == task.CONTROL else planned_command(profile))
     return [*args, "--entrypoint", "/usr/bin/env", IMAGE_ID, *command[1:]]
 
 
@@ -1044,16 +1068,18 @@ def require_owned_container(value: dict, identifier: str, name: str) -> None:
 
 
 def validate_container(value: dict, identifier: str, name: str, path: Path, attempt: Path,
-                       profile: str = task.CONTROL) -> None:
+                       profile: str = task.CONTROL, *, metadata_only=False) -> None:
+    metadata_mode(metadata_only, path, profile)
     fsize = task.process_fsize(profile)
-    command = planned_command() if profile == task.CONTROL else planned_command(profile)
+    command = ["/usr/bin/env", "-i", "/usr/bin/true"] if metadata_only else (
+        planned_command() if profile == task.CONTROL else planned_command(profile))
     require_owned_container(value, identifier, name)
     config, host, state = (value.get(key) for key in ("Config", "HostConfig", "State"))
     if not isinstance(host, dict) or not isinstance(state, dict):
         raise ValueError("effective container configuration is unavailable")
     safe_loader_environment(config)
     expected_config = {
-        "User": "1000:1000", "WorkingDir": "/output", "Entrypoint": ["/usr/bin/env"],
+        "User": "1000:1000", "WorkingDir": "/" if metadata_only else "/output", "Entrypoint": ["/usr/bin/env"],
         "Cmd": command[1:],
     }
     for key, wanted in expected_config.items():
@@ -1071,9 +1097,11 @@ def validate_container(value: dict, identifier: str, name: str, path: Path, atte
         "NanoCpus": 2_000_000_000, "PublishAllPorts": False,
         "RestartPolicy": {"Name": "no", "MaximumRetryCount": 0},
         "LogConfig": {"Type": "none", "Config": {}},
-        "Tmpfs": TMPFS,
+        "Tmpfs": {} if metadata_only else TMPFS,
     }
     for key, wanted in expected_host.items():
+        if metadata_only and key == "Tmpfs" and host.get(key) in (None, {}):
+            continue
         if host.get(key) != wanted or type(host.get(key)) is not type(wanted):
             raise ValueError(f"effective isolation differs: {key}")
     if host.get("CapAdd") or host.get("CapDrop") != ["ALL"] \
@@ -1097,9 +1125,11 @@ def validate_container(value: dict, identifier: str, name: str, path: Path, atte
         raise ValueError("effective build ulimits differ; no UID-wide nproc allowed")
     if any(type(item.get(key)) is not int for item in limits for key in ("Soft", "Hard")):
         raise ValueError("effective build ulimits must be integer values")
-    expected_mounts = mount_table(path, attempt)
+    expected_mounts = {} if metadata_only else mount_table(path, attempt)
     mounts = value.get("Mounts")
     declarations = host.get("Mounts")
+    if metadata_only and declarations is None:
+        declarations = []
     if not isinstance(mounts, list) or not isinstance(declarations, list):
         raise ValueError("effective mounts unavailable")
     binds = [mount for mount in mounts if mount.get("Type") == "bind"]
@@ -1107,6 +1137,8 @@ def validate_container(value: dict, identifier: str, name: str, path: Path, atte
     if len(binds) != len(expected_mounts) or len(binds) + len(tmpfs) != len(mounts) \
             or len(declarations) != len(expected_mounts):
         raise ValueError("unexpected effective mount count/type")
+    if metadata_only and mounts:
+        raise ValueError("metadata-only container must have no mounts")
     if tmpfs and (len(tmpfs) != len(TMPFS)
                   or {item.get("Destination") for item in tmpfs} != set(TMPFS)
                   or any(item.get("RW") is not True for item in tmpfs)):
@@ -1139,7 +1171,11 @@ def validate_container(value: dict, identifier: str, name: str, path: Path, atte
 class BuiltinCopyStream:
     """Drain both Docker pipes while exposing only bounded tar reads."""
 
-    def __init__(self, process, stderr, *, deadline, watcher, state, budget=None):
+    def __init__(self, process, stderr, *, deadline, watcher, state, budget=None, raw_stdout=None):
+        if raw_stdout is not None and (isinstance(raw_stdout, io.TextIOBase)
+                                       or not callable(getattr(raw_stdout, "write", None))
+                                       or not callable(getattr(raw_stdout, "flush", None))):
+            raise ValueError("raw image copy sink is not writable/flushable")
         self.process, self.stderr = process, stderr
         self.deadline, self.watcher, self.state = deadline, watcher, state
         self.budget = budget if budget is not None else {}
@@ -1148,6 +1184,10 @@ class BuiltinCopyStream:
         self.selector.register(process.stdout, selectors.EVENT_READ, 0)
         self.selector.register(process.stderr, selectors.EVENT_READ, 1)
         self.stdout_open = True
+        self.raw_stdout = raw_stdout
+        if raw_stdout is not None:
+            self.state.update(raw_stdout_observed_bytes=0, raw_stdout_retained_bytes=0,
+                              raw_stdout_complete=False)
 
     def pump(self):
         if time.monotonic() >= self.deadline:
@@ -1156,6 +1196,9 @@ class BuiltinCopyStream:
         for key, _ in self.selector.select(0.25):
             remaining = BUILTIN_MAX_STREAM - self.budget.get("transport_bytes", 0) if key.data == 0 \
                 else task.MAX_JSON - self.state["stderr_bytes"]
+            if self.raw_stdout is not None and key.data == 1:
+                remaining = min(remaining, BUILTIN_MAX_STREAM - self.budget.get("transport_bytes", 0),
+                                BUILTIN_MAX_METADATA - self.budget.get("metadata_bytes", 0))
             block = os.read(key.fileobj.fileno(), min(65536, remaining + 1))
             if not block:
                 self.selector.unregister(key.fileobj)
@@ -1164,9 +1207,19 @@ class BuiltinCopyStream:
                 continue
             if key.data == 0:
                 self.state["stream_bytes"] += len(block)
+                if self.raw_stdout is not None:
+                    self.state["raw_stdout_observed_bytes"] += len(block)
                 self.budget["transport_bytes"] = self.budget.get("transport_bytes", 0) + len(block)
                 if self.budget["transport_bytes"] > BUILTIN_MAX_STREAM:
                     raise ValueError("image builtin copy stream byte bound exceeded")
+                if self.raw_stdout is not None:
+                    written = self.raw_stdout.write(block)
+                    if type(written) is not int or not 0 <= written <= len(block):
+                        raise ValueError("invalid raw image copy sink write result")
+                    self.state["raw_stdout_retained_bytes"] += written
+                    if written != len(block):
+                        raise ValueError("short raw image copy sink write")
+                    self.raw_stdout.flush()
                 self.buffer.extend(block)
             else:
                 self.state["stderr_bytes"] += len(block)
@@ -1190,6 +1243,8 @@ class BuiltinCopyStream:
             if self.buffer:
                 raise ValueError("image builtin parser left unread tar bytes")
         self.process.wait(timeout=max(0.001, self.deadline - time.monotonic()))
+        if self.raw_stdout is not None:
+            self.state["raw_stdout_complete"] = True
 
 
 class DockerCLI:
@@ -1208,22 +1263,55 @@ class DockerCLI:
             binary, "--host", DOCKER_ENDPOINT, "--config", f"/proc/self/fd/{config_fd}",
         ]
 
-    def call(self, args: list[str], timeout: int = 30, sinks=None, check: bool = True, watcher=None):
+    def call(self, args: list[str], timeout: int = 30, sinks=None, check: bool = True, watcher=None,
+             state=None):
+        if state is not None:
+            if type(state) is not dict or state.get("raw_returncode") is not None \
+                    or any(key in state for key in ("stdout_bytes", "stderr_bytes")) \
+                    or state.get("argv", args) != args \
+                    or any(key in state and (type(state[key]) is not str
+                                             or task.relative_path(state[key]) != state[key])
+                           for key in ("stdout", "stderr")):
+                raise ValueError("invalid Docker transport state")
+            if sinks is None or type(sinks) not in (tuple, list) or len(sinks) != 2 \
+                    or any(not callable(getattr(sink, "write", None))
+                           or not callable(getattr(sink, "flush", None))
+                           or isinstance(sink, io.TextIOBase) for sink in sinks):
+                raise ValueError("Docker transport state requires bounded writable sinks")
+            state.update(raw_returncode=None, stdout_bytes=0, stderr_bytes=0, capture_complete=False)
         if tuple(args[:2]) not in {
             ("image", "inspect"), ("container", "create"), ("container", "inspect"),
             ("container", "start"), ("container", "stop"), ("container", "kill"), ("container", "rm"),
         }:
             raise ValueError("Docker operation outside fixed launcher scope")
         if watcher is not None and (tuple(args[:3]) != ("container", "start", "--attach") or not sinks):
-            raise ValueError("host disk monitor is only valid for attached start")
+            name, identifier = getattr(self, "name", ""), getattr(self, "identifier", None)
+            metadata_call = getattr(self, "metadata_only", False) is True and state is not None and (
+                args == ["image", "inspect", IMAGE_ID] or (
+                    type(name) is str and re.fullmatch(
+                        r"carla-private-ubt-metadata-[0-9]{8}T[0-9]{6}Z-[0-9a-f]{32}", name)
+                    and args == create_arguments(None, Path("/"), name, task.COMPILE_LINK_PROFILE,
+                                                  metadata_only=True)) or (
+                    type(identifier) is str and re.fullmatch(r"[0-9a-f]{64}", identifier)
+                    and args in (["container", "inspect", identifier], ["container", "rm", identifier])))
+            if not metadata_call or not sinks:
+                raise ValueError("host disk monitor requires attached start or fixed metadata transport")
         deadline = time.monotonic() + timeout
+        if state is not None and getattr(self, "metadata_only", False) is True:
+            fixed_deadline = getattr(self, "deadline", None)
+            if type(fixed_deadline) not in (int, float) or not math.isfinite(fixed_deadline):
+                raise ValueError("metadata transport requires its original fixed deadline")
+            deadline = min(deadline, fixed_deadline)
+            if time.monotonic() >= deadline:
+                raise subprocess.TimeoutExpired(args, timeout)
         captures, sizes = [bytearray(), bytearray()], [0, 0]
-        limit = task.MAX_LOG if sinks else task.MAX_JSON
+        limit = task.MAX_JSON if state is not None else task.MAX_LOG if sinks else task.MAX_JSON
         with subprocess.Popen(
             [*self.prefix, *args], env={"PATH": DOCKER_PATH, "LANG": "C", "LC_ALL": "C"},
             stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
             pass_fds=getattr(self, "client_fds", ()),
         ) as process:
+            primary_error = None
             try:
                 with selectors.DefaultSelector() as selector:
                     selector.register(process.stdout, selectors.EVENT_READ, 0)
@@ -1234,26 +1322,54 @@ class DockerCLI:
                         if watcher is not None:
                             watcher.sample()
                         for key, _ in selector.select(0.25):
-                            block = os.read(key.fileobj.fileno(), 65536)
+                            read_size = 65536
+                            if state is not None:
+                                remaining = limit - sizes[key.data]
+                                budget = getattr(self, "budget", None)
+                                if getattr(self, "metadata_only", False) is True and type(budget) is dict:
+                                    remaining = min(remaining, BUILTIN_MAX_STREAM - budget.get("transport_bytes", 0),
+                                                    BUILTIN_MAX_METADATA - budget.get("metadata_bytes", 0))
+                                read_size = min(read_size, max(0, remaining) + 1)
+                            block = os.read(key.fileobj.fileno(), read_size)
                             if not block:
                                 selector.unregister(key.fileobj)
                                 continue
                             index = key.data
                             sizes[index] += len(block)
+                            if state is not None:
+                                state[("stdout_bytes", "stderr_bytes")[index]] = sizes[index]
                             if sizes[index] > limit:
                                 raise ValueError("Docker stream exceeds byte bound")
                             if sinks:
-                                sinks[index].write(block)
+                                written = sinks[index].write(block)
+                                if state is not None and (type(written) is not int or written != len(block)):
+                                    raise ValueError("short Docker transport sink write")
                                 sinks[index].flush()
                             else:
                                 captures[index].extend(block)
                 process.wait(timeout=max(0.1, deadline - time.monotonic()))
+                if state is not None:
+                    state["capture_complete"] = True
                 if check and process.returncode:
                     raise ValueError(f"Docker {' '.join(args[:2])} exited {process.returncode}")
+            except BaseException as error:
+                primary_error = error
+                if state is not None:
+                    state["error"] = str(error)[:4096]
+                raise
             finally:
-                if process.poll() is None:
-                    process.kill()
-                process.wait(timeout=10)
+                try:
+                    if process.poll() is None:
+                        process.kill()
+                    process.wait(timeout=10)
+                except (OSError, subprocess.SubprocessError) as error:
+                    if state is not None:
+                        state["cleanup_error"] = str(error)[:4096]
+                    if state is None or primary_error is None:
+                        raise
+                finally:
+                    if state is not None:
+                        state["raw_returncode"] = process.poll()
         return subprocess.CompletedProcess(args, process.returncode, *map(bytes, captures))
 
     def image_inspect(self):
@@ -1278,12 +1394,15 @@ class DockerCLI:
         return self._copy_image_file(identifier, Path(task.IMAGE_LINK_INPUTS[index]), consume,
                                      deadline=deadline, watcher=watcher, stderr=stderr, state=state, budget=budget)
 
-    def copy_package_metadata(self, identifier, index, consume, *, deadline, watcher, stderr, state, budget):
+    def copy_package_metadata(self, identifier, index, consume, *, deadline, watcher, stderr, state, budget,
+                              raw_stdout=None):
         module, _ = task.load_fixed_module(HERE / task.PRIVATE_HELPER, "ue_private_link_ubt")
         if type(index) is not int or not 0 <= index < len(module.metadata_paths()):
             raise ValueError("unknown fixed package metadata index")
+        options = {"raw_stdout": raw_stdout} if raw_stdout is not None else {}
         return self._copy_image_file(identifier, Path(module.metadata_paths()[index]), consume,
-                                     deadline=deadline, watcher=watcher, stderr=stderr, state=state, budget=budget)
+                                     deadline=deadline, watcher=watcher, stderr=stderr, state=state,
+                                     budget=budget, **options)
 
     def inspect_package_parents(self, identifier, *, deadline, watcher, state, budget):
         module, _ = task.load_fixed_module(HERE / task.PRIVATE_HELPER, "ue_private_link_ubt")
@@ -1350,7 +1469,15 @@ class DockerCLI:
         finally:
             state["response"] = module.base64.b64encode(received).decode("ascii")
 
-    def _copy_image_file(self, identifier, source, consume, *, deadline, watcher, stderr, state, budget):
+    def _copy_image_file(self, identifier, source, consume, *, deadline, watcher, stderr, state, budget,
+                         raw_stdout=None):
+        if raw_stdout is not None and (isinstance(raw_stdout, io.TextIOBase)
+                                       or not callable(getattr(raw_stdout, "write", None))
+                                       or not callable(getattr(raw_stdout, "flush", None))):
+            raise ValueError("raw image copy sink is not writable/flushable")
+        if raw_stdout is not None and (type(deadline) not in (int, float) or not math.isfinite(deadline)
+                                       or time.monotonic() >= deadline):
+            raise ValueError("raw image copy requires the original unexpired deadline")
         if not re.fullmatch(r"[0-9a-f]{64}", identifier):
             raise ValueError("image builtin copy requires the full controlled container ID")
         allowed = (task.IMAGE_BUILTIN_ROOT, *(Path(path) for path in task.IMAGE_LINK_INPUTS))
@@ -1369,7 +1496,7 @@ class DockerCLI:
         ) as process:
             try:
                 reader = BuiltinCopyStream(process, stderr, deadline=deadline, watcher=watcher,
-                                           state=state, budget=budget)
+                                           state=state, budget=budget, raw_stdout=raw_stdout)
                 value = consume(reader)
                 reader.finish()
                 if process.returncode != 0:
