@@ -79,3 +79,10 @@ payload128MiB、16384项、PAX64KiB，control流各最多4MiB。
 固定文件在该镜像中可取得并完成独立复验，不是source/SDK/package完整闭包、
 私有DLL、UE链接或CARLA功能成功。
 不支持daemon/文件系统或清理未确认时记录具体差异，不即时放宽策略或重跑。
+
+## 本次已执行后的结果入口
+
+本记录在 `6643368` 提交并推送后执行了一次，实际CLI exit1/INCOMPLETE。
+首个HEAD遇到未审查的Docker29.2.1/API1.53响应声明；复制0文件，容器从未启动且已移除。
+没有重试或改策略，详见[完整实际结果](carla-metadata-capture-result-20261205.md)。
+以上执行前边界保留，不回写为已成功通过。

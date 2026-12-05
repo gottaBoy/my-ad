@@ -6,8 +6,9 @@
 
 最新：A最终metadata实现/复审以 `6c3c2ed` / `9734c3e` 合入；
 C最终W/provider实现/复审以 `98a2e31` / `bd0abd4` 合入；
-B PARTIAL Ready实现/独审以 `6fbd240` / `fd0c6da` 合入，callgraph后续继续。
-D PARTIAL `f0bf47d` 独审报告 `eff4853` 发现三个P2，交作者修正。
+B PARTIAL Ready实现/独审以 `6fbd240` / `fd0c6da` 合入；新callgraph `aea079d` 待独审。
+D PARTIAL三个P2在 `ctx_acbf7816e207` 修正，候选未合入。
+首次metadata采集exit1：未审Docker29.2.1/API1.53语义阻断；方案 `ctx_2615dbf644e0` 只读取证。
 这些是任务状态，不是通过证据；21项仍关闭5项、开放16项。
 B已提出实际callee和getter阶段缺口，获准定点读取及新overlay的Ready检查。
 C已在host共享库复现backend marker分离和六guard绕过，唯一provider/W窄修正获准实施；
@@ -31,9 +32,10 @@ T7 执行/证明代码和复审已合入，准备至链接的八模块组合
 新metadata/design纳入后，构建链实际460项通过、无skip、130.733秒。
 本清单随实际结果更新，不用任务启动回执代替通过证据。
 当前metadata各项P2/P3对最终 `8876d30` 均有复审闭环，已审代码合入。
-首次实际14文件采集将按已提交执行前记录推进，尚未取得真实可用性结果。
+首次实际固定采集已按提交的执行前记录执行一次，exit1/INCOMPLETE、复制0文件；
+fresh容器从未启动且已移除，详见[实际结果](carla-metadata-capture-result-20261205.md)。
 完整T7.5/source/SDK/package/privateDLL/link仍开放，GPU继续PAUSED。
-入口代码已合入，真实采集未执行；下方保留各候选交付时的历史复审记录。
+入口代码已合入，真实可用性仍未通过；下方保留各候选交付时的历史复审记录。
 用户已要求全部实现；具体文件归属、固定链接接口和运行前提见
 [剩余实现契约](carla-remaining-implementation-contract-20261205.md)。
 
@@ -398,3 +400,5 @@ OOMKilled=false、RestartCount=0、Pid=0、Running=false。
 - [metadata final叶最终复审](carla-private-ubt-metadata-final-leaf-rereview-20261206.md)
 - [compute entry部分保护独审](carla-compute-entry-independent-review-20261205.md)
 - [首次固定metadata采集执行前记录](carla-metadata-capture-preflight-20261205.md)
+- [首次固定metadata采集实际INCOMPLETE结果](carla-metadata-capture-result-20261205.md)
+- [T9默认关闭准备独审与三个P2](carla-runtime-acceptance-independent-review-20261206.md)

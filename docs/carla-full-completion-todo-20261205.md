@@ -32,7 +32,7 @@ Waymax 数据实验不代替这份 CARLA 验收。
 | T5 | 用新输入确认FTCHARToANSI等实际阻塞已消除，处理后续真实错误 | StringCast等窄修正/独审/CPU已通过 | 对应真实编译通过；新发现必须修复、回归和独审 |
 | T7.2 | 取得真实最终链接rsp、工具、输入、ELF、map/cref、线程符号解析和原始退出 | helper/协议测试已实现 | 实际链接与宿主证据复核通过，不忽略未解析符号 |
 | T7.4 | 冻结最终源码/补丁/宏/ABI/工具版本，准备全新独立输入并链接 | 旧catalog不代表当前版本 | 所有canonical及传递依赖一致，新准备/链接/独审通过 |
-| T7.5 | 完成metadata入口，实际小样本采集，封存source/SDK/package闭包与私有UBT DLL | metadata代码及最终复审已合入；首次固定采集待执行 | 真实可用性、离线工具构建、DLL来源和私有调用路径通过 |
+| T7.5 | 完成metadata入口，实际小样本采集，封存source/SDK/package闭包与私有UBT DLL | 首次采集exit1；未审Docker29.2.1/API1.53语义阻断，复制0文件 | 真实可用性、离线工具构建、DLL来源和私有调用路径通过 |
 | T8.1 | 将真实pthread启动/join错误处理带入最终引擎构建 | 代码、CPU、独审已通过 | 同版UE编译链接及真实关闭路径成立 |
 | T8.2 | 枚举目标producer/module/plugin入口，保护首次全局/对象读取，补初始化期间授权链 | 选定普通入口已覆盖；bootstrap/外部入口未闭合 | 固定范围调用图、必要真实源码修改、故障/重入测试和独审 |
 | T8.3 | 补公共getter、返回引用、外部资源最后引用与extended-lifetime释放条件 | 选定compute lease/cache/drain已实现 | 返回后直到析构/延迟删除入队尾部均有合法寿命，正常场景不靠泄漏绕过 |
@@ -47,9 +47,10 @@ Waymax 数据实验不代替这份 CARLA 验收。
 ## 可执行顺序
 
 1. 先完成metadata验收；`1f2ee31` 的原发布触发和JSON限额P3已复审关闭，
-   最终final叶身份修正 `8876d30` 已复审关闭并合入，按执行前记录做一次固定采集。
+   最终final叶身份修正 `8876d30` 已复审关闭并合入，首次固定采集已经执行并失败归档。
    原raw绑定和source期限等结论保留，不能因新增问题回写原结论。
-2. 精确复审、主线集成和相关组合验证已完成，按执行前记录做一次固定14文件的小型真实采集。
+2. 首次固定采集exit1，首个HEAD因未审Docker29.2.1/API1.53拒绝；先做只读语义兼容方案，
+   不直接放宽白名单或重跑，详见[实际结果](carla-metadata-capture-result-20261205.md)。
    固定14/41/82以及120秒预算不变；未知Docker/文件系统语义保留INCOMPLETE。
 3. 用实际结果确定下一份精确source/SDK/package输入；246 seeds等仍是提案。
    新复制白名单、SDK输入和任何第39次evaluation调用均需具体边界审查，不能自动扩展。
@@ -99,10 +100,10 @@ flowchart TD
 
 | 角色 | 当前实际任务与状态 | 文件边界 |
 | --- | --- | --- |
-| A：元数据修正/复审 | 最终实现 `6c3c2ed`、复审 `9734c3e` 已合入 | root按固定执行前记录推进首次小采集，不关闭整体T7.5 |
-| B：入口/初始化 | PARTIAL实现 `6fbd240`、独审 `fd0c6da` 已合入；后续 `ctx_2108f06ff27f` active | 只读既有/新增获准callgraph，不改冻结checkpoint；bootstrap/raw getter仍开放 |
+| A：元数据修正/复审 | 首次采集INCOMPLETE；语义方案 `ctx_2615dbf644e0` / `task_74826ae22993` | 只读取证与官方版本语义比较，不修改白名单、不重试 |
+| B：入口/初始化 | PARTIAL实现/独审已合入；新调用图 `aea079d` 独审 `ctx_790a692e6690` | 冻结六输出不变；局部postpublication顺序待独审，bootstrap/raw getter仍开放 |
 | C：跨模块与回调前提 | 最终实现 `98a2e31`、复审 `bd0abd4` 已合入 | W/唯一CPP新pin接线已完成；UE统一宏/安装/ABI仍开放 |
-| D：默认关闭验收入口 | PARTIAL `f0bf47d` 独审报告 `eff4853`：三个P2待修 | 清理中断/settings类型/退出组长后的owned group；实际server/地图/cohort未绑定 |
+| D：默认关闭验收入口 | 三个P2修正 `ctx_acbf7816e207` / `task_05d5c34c22a1` | 清理中断/settings类型/退出组长后的owned group；实际server/地图/cohort未绑定 |
 | 协调者 | 总清单、接口决定、独审派发、合并、Makefile、学习记录、最终输入冻结 | 不覆盖作者分支或既有使用输入；继续安排传递callback与后续依赖任务 |
 
 每路交付代码、确切身份、实际命令/结果、失败历史和仍未知范围，再由另一位agent独审。
@@ -142,7 +143,9 @@ C最新私有stringify/static_assert只接受展开后单个0/1，作者9方法�
 无skip、9.055秒；完整入口已加入B模块，但未把旧492+新6说成一次498组合。
 实际验证分别是：C/meta集成完整兼容492项/197.021秒、构建链460项/130.733秒，
 均无skip；两个新checker均实际PASS，metadata默认入口实际PLAN_ONLY。
-首次真实小采集另见[执行前记录](carla-metadata-capture-preflight-20261205.md)。
+首次真实小采集已在已提交执行前边界内执行，结果INCOMPLETE；
+首个HEAD拒绝未审daemon语义，0文件复制、fresh容器从未启动且已移除，
+详见[实际结果](carla-metadata-capture-result-20261205.md)。
 
 ## 保全与记录
 

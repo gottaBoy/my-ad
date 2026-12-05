@@ -879,6 +879,18 @@ settings-map值类型缺少复验；leader退出而group仍活时未发清理信
 候选仍不合入；原作者继续窄修正及回归，再由独审者复核。
 公开PLAN_ONLY/无条件PAUSED未发现绕过，完整T9.1/T9.2保持开放。
 
+root在已推送6643368且工作区干净后按原执行前记录做了一次capture：
+attempt `carla-private-ubt-metadata-20261205T165927Z-7cc0320efe824ea0aa9fc5a898d25e7b`，
+CLI exit1/INCOMPLETE；首个/root HEAD响应声明Docker29.2.1/API1.53，
+与现有27.5.1/API1.44..1.47已审语义不符，因此复制0文件。
+6control原始退出均0，fresh full-ID容器从未启动、ordinary rm成功，cleaned=true。
+结果文件24702B/SHA e66e5880229a3693d26a3d52653c18ccf81ec95125845f7fbba2855d868e076a；
+其余证据、资源和判定详见[真实结果](carla-metadata-capture-result-20261205.md)。
+不重试/扩大/改软件；`ctx_2615dbf644e0`只做保留证据及官方语义比较方案。
+T9原作者修正续任务为 `ctx_acbf7816e207` / `task_05d5c34c22a1`；
+B只新增调用图 `aea079d`，冻结六输出未改，交 `ctx_790a692e6690` 独审。
+三个活动worker加root共四路，均复用现有工作区，不启动UE/GPU。
+
 各作者提交窄实现、测试、实际不足和关联源码身份，协调者安排独立审查。
 T5 完成必须是本轮实际阻塞已修复并验证；单纯记录失败只完成一次实验记录，
 不能勾选“问题已解决”或“全部能力完成”。
