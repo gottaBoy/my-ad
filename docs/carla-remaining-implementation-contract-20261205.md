@@ -299,14 +299,53 @@ E3 自己会在错误捕获中 unlink success seal 并调用 `_bound_partial`；
 作者仅可在隔离分支修改 E3 helper/聚焦测试及 T7 接线，须独审新 revision；
 当前 main 的旧 E5 hash、旧副本与静态 catalog 不改写。
 
-上述修正现以 `949dd6f` 交付，独立复审 `ctx_f31e81b5ef33` 已启动。
+上述修正以 `949dd6f` 交付，独立复审 `ctx_f31e81b5ef33` 已完成，
+报告 `64c538b` 以 `145a9fb` 合入，原两个 P2/两个 P3 对该精确版本关闭。
 新候选 E3 为 84711 B /
 `de52c6880393f411b5890f519d3ac37b0d2509904222ed2958b1154aedd977d2`，
 task/runner 等精确身份见检查点审查。作者四组完成运行覆盖 122 个不同方法，
 不是一次完整组合；exit 137 的较大运行明确未完成，不据此归因 OOM。
-E5 已最终退出/清理，但仍需复审后才合入新执行 revision、登记精确
-runner/task 诊断 pair 和 helper pin，再做主目录实际组合；当前尚未执行这些集成。
+E5 最终退出/清理后，已审代码以末提交 `881e7cf` 合入，
+诊断器登记该精确 runner/task pair 并保留历史项。
+主目录八模块 `make test-carla-build-pipeline` 实际 409 方法通过、
+无 skip，96.748 秒；新 E3 helper hash 如上，不回写旧 E5 证据。
 真实 SDK/package/source 闭包、私有 DLL 与最终新 cohort 链接均未因此通过。
+
+### 下一阶段 metadata-only 入口
+
+任务 `ctx_88445f905afc` 复用原 T7 工作区实现固定元数据入口，
+不先复制新的大 UE 输入，default PLAN_ONLY；新入口提交/审查后才能首次实际采集。
+固定 image、14 metadata、41 ancestors/82 HEAD 与原共享限额不变；
+这不是实际 .NET/UE/driver/GPU 执行许可或 SDK 闭包通过。
+
+决定 `msg_3314ce518341` 允许 T7 自有 create/validate/collect/check helper
+增加精确 bool 的 `metadata_only=False`。仅 link profile + preparation=None 的 true
+选择 `/usr/bin/env -i /usr/bin/true`、cwd `/`、无 bind/tmpfs/其他 mounts，
+保留原 uid/runc/readonly/限额/隔离。常规 false 分支不变。
+新入口只允许固定 image inspect、fresh create、owned inspect、
+精确索引的 14 cp、82 read-only HEAD 和 fresh-only rm；
+不允许 start/run/exec/stop/kill/pull、任意路径或扩大 SDK/root/cache。
+清理前仍须证明同一完整身份、created/未启动/零 pid/零 restart；
+不确定时保留并记 INCOMPLETE，不用通用 stop/kill 强行清理。
+
+决定 `msg_9b34c78a2dd1` 允许 existing transport 的可选 state/observer 和
+raw_stdout sink 保存原始 bytes/退出：默认 None 不改旧行为，
+非 copy 流各最多 4 MiB，仍共用原 120s/raw/metadata/payload/hash/disk 预算。
+raw tar 只写固定 exclusive/no-follow 文件，先限额再写/解析，
+保留 actual raw exit、observed/retained bytes 和完整/前缀区别；
+parser/timeout/超限后不能把部分流称为完整或刷新预算。
+代码、来源/清理/失败负测与具体实际采集计划仍待独审，不含本次 409 项通过结论。
+
+后续研究提出246个 package member seeds（其中232个超出当前14文件范围），
+其排序 LF 清单为21016 B /
+`7a5d2aeefd946dd79afcdd0537305460c8821ccb5ff89bc53fd3e72cfd5d127a`。
+这只是下一阶段候选，不是实际可用或完整闭包，不扩大当前14/41/82权限；
+未来须先交精确 ancestor/member/总字节限额及缺失/溢出诊断。
+SDK 8.0.425 的三个拟议 seed 尚未授权读取/复制。
+不因 assets 提及 `/root/.nuget/NuGet/NuGet.Config` 就采集其内容；
+必要性未证明，先只保留未解析声明，不能带入可能含凭据的配置。
+新增第39次 evaluation-only dotnet 调用未获准；当前仍为36 E3、1 link、
+1 bootstrap共38个顶层调用及共享4h，不扩执行预算。
 
 ## T8 运行前提分项
 
@@ -491,6 +530,20 @@ member 后由无参数 Init/InitInstance 隐式取回。启用分支应将真实
 再显式传至 InitInstance/Device stage；默认关闭签名/正文保持原始。
 新虚入口先验证 cap.access()==this，旧未保护的启用入口在执行前拒绝。
 这避免 member 暂存/重入授权，也不省略原 Init 尾部或伪造 bootstrap producer。
+
+决定 `msg_10fadbfc4e52` 另允许新 Construction 修订的 G include 已有 W，
+复用同一 `carla_compute::detail::in_backend()`，不增加另一份 TLS/registry。
+adopt/access/borrow/publish 在真实 worker 和同线程 fallback 中均须拒绝，
+失败/遗弃仍 fail-retain、不授权删除；记录 G→W→owner 的真实依赖。
+原生多 TU 只证明该构建的共享 marker，不认证 UE DSO/visibility/TLS 链接；
+最终同版本 UE 编译/链接仍是门槛，W/owner 源码不因此改动。
+
+作者已交付九文件候选 `1190c022`，报告六源码 checker 及11项 native 方法通过。
+协调者复现 patch 第159行默认 blank-at-EOF 失败，格式修正由
+`ctx_ed5d5335081f` 承担；`ctx_d90c746caab9` 独审该修订及实际构造/清理链。
+修正须保留默认 git apply 可接受的 binary separator、六份处理后源码字节，
+同步 pin/负测/报告，默认空白策略不得豁免；最终以修正后精确版本复审。
+候选未合入、bootstrap producer 未找到，原生多 TU 与局部失败清理不关闭整个T8.4。
 
 ## T9 验收入口
 

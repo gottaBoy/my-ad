@@ -192,3 +192,25 @@ default-off、UNAPPLIED/UNBUILT 和 runtime false，不能只看 PASS 单词。
 [资源独审](carla-compute-resource-independent-review-20261205.md)和
 [转换修正独审](carla-callback-string-conversion-independent-review-20261205.md)
 分别记录这三种范围，不能把次数相加当成更多 CARLA 场景。
+
+## 链接流程测试怎么看
+
+受控 link profile、私有 UBT 来源/失败保留代码已以 `881e7cf` 合入，
+原独审发现经 `145a9fb` 复审关闭。可以运行：
+
+```sh
+make test-carla-final-link
+make test-carla-build-pipeline
+```
+
+第一个入口运行 link/private/修正三个测试模块；
+第二个加入准备、旧构建、诊断与 E3，主目录实际 409 方法通过、
+无 skip、96.748 秒。它使用合成协议子进程，不启动真正 .NET、clang/UE、
+Docker 或 GPU。不要把这个数字与前面的 471 项相加。
+
+schema 3 是准备记录的结构版本，区分“对源做何处理”和“执行哪种固定流程”。
+response file 是 `.rsp` 参数文件；link map/交叉引用说明链接输入和符号来源。
+现在代码会验证这些证据并拒绝伪造，但实际 SDK/package 闭包、私有 DLL、
+最终同版本输入和真正 UE 链接仍要取得真实结果。
+后续 metadata-only 工具先核对固定镜像中的少量元数据，
+不把“声明需要某包”当成“该包实际存在且可安全构建”。

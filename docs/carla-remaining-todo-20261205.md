@@ -10,6 +10,8 @@ actual run 为 `baseline-20261205T084812Z-d4702f2c765e4af3bfa6652e1752a46e`。
 最终宿主报告已交付并以 `a837596` 合入：CLI exit 1，
 ORIGINAL/seal 保全通过，owned container 已停止并移除。
 当前主线资源与转换修正集成完整兼容 471 项通过、无 skip，112.501 秒。
+T7 执行/证明代码和复审已合入，准备至链接的八模块组合
+409 项通过、无 skip，96.748 秒；两个结果各自记录，不相加。
 本清单随实际结果更新，不用任务启动回执代替通过证据。
 用户已要求全部实现；具体文件归属、固定链接接口和运行前提见
 [剩余实现契约](carla-remaining-implementation-contract-20261205.md)。
@@ -44,7 +46,7 @@ ORIGINAL/seal 保全通过，owned container 已停止并移除。
 - [ ] T5 本轮实际阻塞已修复、复审及验证通过；无实际阻塞时标记不适用。
 - [x] T6 本次失败执行报告已合入并推送；不代表构建通过。
 
-以上及后续共 21 个验收项，本次关闭 T1/T2/T6 三项，仍有 18 项开放。
+以上及后续共 21 个验收项，关闭 T1/T2/T6/T7.1/T7.3 五项，仍有 16 项开放。
 这个计数包含实验归档，不能换算为 CARLA 能力完成百分比。
 
 T3/T4 的最高验收状态为 `COMPILE_ONLY_PASS_PARTIAL`：
@@ -63,13 +65,13 @@ T3/T4 的最高验收状态为 `COMPILE_ONLY_PASS_PARTIAL`：
 
 | 编号 | 后续待办 | 当前边界 |
 | --- | --- | --- |
-| T7 | 实现固定最终链接 profile、证据和回归，核对 `std::thread`、pthread、libc++/ABI 实际解析 | 修正 `949dd6f` 已交付，复审 `ctx_f31e81b5ef33` 已启动；原 2 P2/2 P3 待逐项复核；真实闭包/工具/链接待完成 |
-| T8 | 分项实现真实运行前提，先修复无异常线程启动失败 | 已审资源实现以 `d6797bc` 合入；最新完整兼容471项通过；InitGPU 实现任务 `ctx_e4d0c4591890` 已派发；其他前提仍开放 |
+| T7 | 实现固定最终链接 profile、证据和回归，核对 `std::thread`、pthread、libc++/ABI 实际解析 | 最终实现 `881e7cf`、复审 `145a9fb` 已合入，原发现逐项关闭，409 项组合通过；真实闭包/工具/链接待完成 |
+| T8 | 分项实现真实运行前提，先修复无异常线程启动失败 | 已审资源实现以 `d6797bc` 合入；最新完整兼容471项通过；InitGPU `1190c022` 已交付，格式修正及独审进行中，尚未合入 |
 | T9 | 实现 GPU A/B/A、CARLA RPC/tick、传感器和退出验收入口 | 入口代码可准备；真实 GPU/生成目标执行仍为 `PAUSED` |
 
-- [ ] T7.1 固定 link 枚举及 schema 3：明确 treatment/execution 映射，准备时排除旧最终 ELF/receipt，拒绝已有 attempt。
+- [x] T7.1 固定 link 枚举及 schema 3：treatment/execution 映射、旧最终产物排除和 attempt 拒绝的代码/独审/组合回归通过。
 - [ ] T7.2 实际 final-link response/工具/输入输出/未解析符号与 map/cref 证据，严格 host 复核；36 个 E3、1 个链接重放及 1 个 bootstrap 顶层调用共享 16 GiB。
-- [ ] T7.3 旧 profile 回归、新 profile 的真实 helper/失败/伪造输出负测。
+- [x] T7.3 旧 profile、新 profile 实际 helper 加载与失败/伪造输出负测通过；属于协议测试，不是实际 UE 链接。
 - [ ] T7.4 最终源码 cohort 冻结、新独立输入、实际链接通过及独审结论。
 - [ ] T7.5 私有 UBT 工具源补丁、离线构建与来源封存：严格解析未定义符号、直接 clang++ 链接、不执行自定义 poststeps。
 - [ ] T8.1 真实线程启动 API 失败策略，无异常构建和 join/关闭回归；代码/CPU 测试/独审通过，仍待最终 cohort 编译链接。
@@ -164,8 +166,29 @@ T7 最终作者组合为 208 方法、无 skip、45.670 秒：
 若干较大 harness 运行 exit 137、原因未定，保留 INCOMPLETE，不记通过或产品 OOM。
 协调者已核对七份候选源码/artifact/catalog 的大小与 SHA256、作者干净状态，
 没有合入未复审的执行文件或更新诊断 pin。
-复审 `ctx_f31e81b5ef33` / `task_e8f786c1f1a4` 已复用既有审查工作区派发，
-逐项重建原触发并检查新增来源/gate/限制；T7 验收勾选保持不变。
+复审 `ctx_f31e81b5ef33` 已返回，作者 `64c538b` 以 `145a9fb` 合入：
+两个 P2、两个 P3 对精确 `949dd6f` 均关闭，无新具体发现；
+31 项聚焦方法通过、无 skip，9.266 秒。
+实现五提交以 `2d846f5`、`a5ef9aa`、`78121e6`、`8c371ac`、`881e7cf` 合入。
+诊断器只新增 `881e7cf` 的精确 runner/task hash pair，历史 pair 保留。
+主目录 `make test-carla-build-pipeline` 实际 409 方法通过、无 skip，96.748 秒，
+覆盖准备、旧构建、诊断、E3、新 link/private 与修正八模块。
+据此关闭 T7.1/T7.3；T7.2/T7.4/T7.5 的真实输入、工具与链接门槛不变。
+
+下一项 `ctx_88445f905afc` / `task_fc90a89b6fa5` 已复用原 T7 工作区启动：
+实现不需要新 UE 大副本的固定 metadata-only 入口，随后取得真实 image package
+可用性及 source/SDK/package freeze/relocation 依据。
+当前只授权入口实现/fixture；新入口须提交审查后才做第一次实际停止容器采集，
+不运行 .NET/UE/GPU，不放开任意 root/SDK/cache 复制或未知 SDK。
+
+T8.4 九文件候选 `1190c022` 由作者报告六源码 checker 和11项 native 方法通过，
+无 skip，14.851 秒。协调者实际默认 `git show --format= --check 1190c022`
+退出2，新 patch 第159行有 EOF 空行；不排除该规则或豁免文件。
+格式修正已交 `ctx_ed5d5335081f` / `task_7674d845a044`，
+独立审查已交 `ctx_d90c746caab9` / `task_7a6c901e6274`，
+复用已有作者/审查工作区。首批实现尚未合入主线，不新增已关闭项。
+两路须核对修正后精确字节、默认应用和空白策略，且 bootstrap producer、
+完整 rollback/replacement、UE DSO/TLS 和新 cohort 实际编译链接仍开放。
 
 ## 最新主线检查点
 
@@ -238,3 +261,5 @@ OOMKilled=false、RestartCount=0、Pid=0、Running=false。
 - [本次真实执行报告](carla-ue-compile-execution-20261205.md)
 - [资源实现独立审查](carla-compute-resource-independent-review-20261205.md)
 - [转换修正独立审查](carla-callback-string-conversion-independent-review-20261205.md)
+- [T7 实现与边界](carla-final-link-implementation-20261205.md)
+- [T7 修正独立复审](carla-final-link-independent-rereview-20261205.md)

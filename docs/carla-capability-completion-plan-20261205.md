@@ -11,7 +11,8 @@ callback修复已经独立审查，无正确性阻塞，已以 `c61a918`、`0da4
 E5 已结束：新准备通过，真实 NoLink 因 `FTCHARToANSI` 未定义失败，
 UBT/task/container 退出均为 6，未 OOM；宿主 CLI exit 1，来源/封存保全与清理通过。
 [完整执行报告](carla-ue-compile-execution-20261205.md) 已以 `a837596` 合入。
-本次 T1/T2 通过，T6 归档完成；T3/T4/T5 不能因保留了一份失败报告而关闭。
+本次 T1/T2 通过，T6 归档完成，T7.1/T7.3 代码与组合门槛现也关闭；
+21 项中仍有 16 项开放。T3/T4/T5 不能因保留了一份失败报告而关闭。
 旧 `866f4c4` 的已使用副本不再重封、修复或重建，也不认证当前新源码。
 
 资源 lease/wake、引用尾部与 cache/flush drain 以 `d6797bc` 合入，
@@ -26,9 +27,9 @@ UBT/task/container 退出均为 6，未 OOM；宿主 CLI exit 1，来源/封存�
 
 | 工作 | 当前任务 | 状态 |
 | --- | --- | --- |
-| T7 工具/链接与独审修正 | 作者 `949dd6f`，复审 `ctx_f31e81b5ef33` | 修正已交付，逐项复审原 P2/P3 和新 E3/origin 门槛；真实工具/链接仍待完成 |
+| T7 工具/链接与独审修正 | 实现 `881e7cf`，复审 `145a9fb`；下一项 `ctx_88445f905afc` | 已合入并通过构建链409项组合；metadata-only/实际闭包入口继续实现，真实工具/链接仍待完成 |
 | T5 实际 callback 转换错误 | 实现 `1b0f429`，独审 `1c46440` | StringCast 修正及 setup 回归已合入；最终新 cohort 实际编译仍待完成 |
-| T8.4 InitGPU/bootstrap/分阶段清理 | `ctx_e4d0c4591890` | 已派发实际源码实现，跨组件 bootstrap 授权先明确 API |
+| T8.4 InitGPU/bootstrap/分阶段清理 | 作者 `1190c022`；修正 `ctx_ed5d5335081f`，独审 `ctx_d90c746caab9` | 首批九文件已交付，尚未合入；默认空白检查问题待修正，构造授权和真实阶段清理正在独审 |
 
 完整初始化、真实 callback/extended-scope、未知 producer/getter/graphics、
 最终工具与源码 cohort、实际链接仍开放。文件归属及验收见
@@ -44,7 +45,8 @@ GPU/CARLA T9 的真实运行保持暂停。
 | W专用线程服务 | 已审查版本及 Linux pthread 启动/join 修正已合入；新 cohort 尚待引擎编译链接 | INTEGRATED_CPU_VERIFIED |
 | V真实类型适配 | 独立审查及最终14项依赖复验通过，以`7bab766`、`8ae3a7c`合入 | INTEGRATED_CPU_VERIFIED |
 | H真实UE协议接合 | 两路审查通过，以`1cf41a5`、`866f4c4`合入接线提案与验证整理；完整UE未构建/应用 | INTEGRATED_PROPOSED |
-| I集成与审查 | G/W/V/H、资源及转换修正已合入，主工作区完整兼容471项通过、无skip；入口及学习记录已补齐 | CHECKPOINT_COMPLETE |
+| T7受控链接流程 | schema3/private/link/失败保留代码与修正复审已合入，相关409项通过；实际工具及链接未通过 | INTEGRATED_PROTOCOL_VERIFIED |
+| I集成与审查 | C++兼容471项、构建流程409项分别通过、无skip；入口及学习记录已补齐，不累加方法数 | CHECKPOINT_COMPLETE |
 | E完整引擎接入 | 实际编译因 VulkanDebug.cpp 的未知 FTCHARToANSI 类型 exit6；报告已合入，原始来源/封存/清理通过，修正后的新 cohort 待实际验证 | REAL_COMPILE_FAILED_PRESERVED |
 | F运行验收 | GPU A/B/A和CARLA RPC/tick/传感器/退出 | PAUSED |
 
@@ -816,6 +818,30 @@ Makefile 新增资源集中测试与只读 checker 入口，并将资源两模�
 两个数字是先后版本各自结果，不相加。
 
 CPU 通过没有把 E5 的真实 BUILD_FAILED/6 改为成功。
-当前 21 个验收项关闭 T1/T2/T6 三项、18 项开放；
-T7 独审修正与新 E3 清理门槛、T8.4 实际初始化/构造授权继续在隔离分支实现。
+该检查点关闭 T1/T2/T6；后续 T7 修正与 E3 清理门槛已经复审合入，
+关闭 T7.1/T7.3，当前 16 项开放。T8.4 实际初始化/构造授权仍在隔离分支实现。
 最终 SDK/package/源码/宏/ABI cohort 和真实新输入编译链接、GPU/CARLA 仍须各自验收。
+
+## T7 复审合入与构建流程组合
+
+实现末提交 `881e7cf` 与复审 `145a9fb` 对应作者精确 `949dd6f` /
+复审 `64c538b`，两个 P2、两个 P3 均关闭，原容量 P2 保持关闭。
+新 E3 helper 只增加获准失败清理 gate，旧 hash 的执行证据不回写；
+诊断器登记新精确 pair，并保留历史版本。
+
+主目录实际 `make test-carla-build-pipeline`：
+**409 方法通过、无 skip，96.748 秒**，八个模块同进程运行，
+覆盖准备、隔离旧 profile、诊断、新 E3、link/private 和修正。
+该结果与 C++/源码完整兼容 471 项分开记录，不重复累加。
+没有因此执行真实 Docker/SDK/package 提取、私有 .NET 构建或 UE 最终链接。
+
+后续 `ctx_88445f905afc` 实现停止容器 metadata-only 固定入口，
+复用已审 14 文件/41 ancestors/82 HEAD 和共享限额；
+先交付可审代码/计划再实际采集，不为取得元数据复制新的 226 GB UE 输入。
+未知 SDK、真实 source/package 闭包、私有 DLL、最终 T8 输入和实际链接仍开放。
+
+T8.4 作者 `1190c022` 报告六份选中源码 checker 通过、11 项 native 方法通过、
+无 skip；这不是主线组合结果。协调者复现新 patch 第159行默认空白检查失败，
+已交作者修正，并派发独审检查 Construction、真实初始化/清理与旧接口兼容。
+bootstrap compute producer 仍未找到，完整 rollback/replacement、UE DSO/TLS
+及最终同版本编译链接未证明，T8.4 保持开放。

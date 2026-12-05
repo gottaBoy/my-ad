@@ -161,6 +161,24 @@ test-carla-isolated:
 		python3 -B -m unittest -v tests.test_carla_isolated_preparation \
 			tests.test_carla_isolated_build
 
+.PHONY: test-carla-final-link test-carla-build-pipeline
+
+test-carla-final-link:
+	env -u LD_LIBRARY_PATH -u LD_DEBUG -u LD_DEBUG_OUTPUT \
+		-u LD_AUDIT -u LD_PRELOAD -u UE_SDKS_ROOT PYTHONDONTWRITEBYTECODE=1 \
+		python3 -B -m unittest -v tests.test_carla_final_link \
+			tests.test_carla_private_link_ubt tests.test_carla_t7_review_fixes
+
+test-carla-build-pipeline:
+	env -u LD_LIBRARY_PATH -u LD_DEBUG -u LD_DEBUG_OUTPUT \
+		-u LD_AUDIT -u LD_PRELOAD -u CARLA_COMPUTE_WORKER_INCLUDE \
+		-u UE_SDKS_ROOT PYTHONDONTWRITEBYTECODE=1 \
+		python3 -B -m unittest -q tests.test_carla_isolated_preparation \
+			tests.test_carla_ue_compile_preparation tests.test_carla_isolated_build \
+			tests.test_carla_dotnet_startup_diagnostic tests.test_carla_ue_compile_evidence \
+			tests.test_carla_final_link tests.test_carla_private_link_ubt \
+			tests.test_carla_t7_review_fixes
+
 carla-dotnet-startup:
 	env -u LD_LIBRARY_PATH -u LD_DEBUG -u LD_DEBUG_OUTPUT \
 		-u LD_AUDIT -u LD_PRELOAD PYTHONDONTWRITEBYTECODE=1 \

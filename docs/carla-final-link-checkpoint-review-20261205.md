@@ -1,8 +1,8 @@
 # T7 检查点协调审查
 
-日期：2026-12-05。本记录只审查作者检查点 `e667666` 的私有 bootstrap、
-final-link helper 以及 task/runner 的相关接合段。T7 尚在作者分支继续实现，
-没有合入或改变当前 E5 的执行文件。本记录不是完整独立审查结论。
+日期：2026-12-05。本记录保留 `e667666` 原复现及后续修正/复审/集成历史；
+正式独审与复审见对应报告。T7 最终实现现以 `881e7cf` 合入，
+旧 E5 的执行字节及已使用输入不回写。代码通过不等于实际 UE 链接通过。
 
 ## P2：失败保留遗漏私有工具占用
 
@@ -166,6 +166,25 @@ E5 已完成保全和清理，旧执行结果仍保持失败且旧输入不重�
 main 当前执行文件和诊断 `HELPER_REVISIONS` 未变；
 集成时只登记复审通过的精确新 pair，保留历史 pair，不能开放任意 helper hash。
 新 SDK/package/私有 DLL/真实最终链接和最终 T8 cohort 仍未验收。
+
+## 最终复审与主目录集成
+
+复审作者 `64c538b` 以 `145a9fb` 合入
+[逐项复审](carla-final-link-independent-rereview-20261205.md)：
+P2-A/P2-B/P3-C/P3-D 对精确 `949dd6f` 全部关闭，无新具体问题。
+31 方法通过、无 skip，9.266 秒，28 个直接 Python 协议 child 全部 reap；
+额外的被 group kill 后代单独确认退出，不冒充 parent 的直接 wait/reap。
+原 991 B/private 800 B/raw 31 B 共享保留回归保持通过。
+
+协调者将五个作者提交依次以 `2d846f5`、`a5ef9aa`、`78121e6`、
+`8c371ac`、`881e7cf` 合入，目标源码逐字节与最终作者版相同。
+诊断器只登记该精确 runner/task pair，未删除历史版本或允许任意 hash。
+新 Makefile 入口的八模块组合实际 **409 方法通过、无 skip，96.748 秒**；
+包括 67 项诊断回归，验证新 pair 接线及旧环境/profile 行为。
+这与先前 471 项 native/source 兼容结果分开，不相加。
+
+后续 metadata-only 入口为另一个 revision，当前仅实现/fixture，
+真实 image metadata/package/SDK/source 闭包、私有 DLL 与链接均不提前授予通过。
 
 ## 其他检查及边界
 
