@@ -988,6 +988,24 @@ unique cap53到55（header+新报告）、unique文本4MiB不变。
 旧可信缓存可定点查Vulkan getter，不扫目录或读新来源/自动追include闭包。
 遇下一未知边保留frontier，不改Construction/Parent或假称bootstrap成功，无编译/GPU。
 
+T9两相邻P2作者修正 `aa2ec1d` 已交付，先仅cherry-pick5940809为55a8e8a，
+旧报告及原三个CLOSED触发保持。修复前无进程2方法、5失败子场景、
+0.011秒/exit1保留；最终原三+新二的5方法无skip/0.546秒/exit0，
+唯一最终完整CPU28方法无skip/3.612秒/exit0，分别记账不相加。
+实际16个Popen均回收、13owned组不存在、14次非零信号核对归属；
+四固定后代由live父waitpid，原status15/15/15/0保留，非真实异常孤儿实验。
+新stop按独立阶段记录异常并继续原期限内的合法终止/回收/事实尾部；
+真实waitid/waitpid状态与Popen合成returncode分离，sticky lost wait撤销组信号，
+原始None/7/负退出不因ECHILD fallback0改成成功。上述为作者交付，两个P2未自动关闭。
+最终plan55771B/445158e8939f3a25c9aababba138d0283e00d197dbd49f2ddc384608fdaa4fde，
+supervisor18879B/e9a5313ee8e8388fee28dbbba350d9a8128b7f0f63d237b9677995abc2a6a7c4，
+tests56734B/4fbb39b37446997479d84888d03a035c72faa25449aa22fb71b5e07356fda236，
+learning报告40714B/e97dd90f8f47d504f3fb6ff977dcb3902ddf4efa9afcbad83f4d4222e6a1a704。
+原独审者续任务 `ctx_8a8ffd8b62b4` / `task_773467794aae` 精确复审：
+先禁Popen/不委托killpg的原五与独立负例，再一次固定有界CPU模块/回收观察；
+原期限/资源、公开PAUSED/recorded未开放、14/41/82/38保持，无新third_party或GPU。
+root未合入候选生产代码，完整T9.1/T9.2/T7/T8与16项主验收继续OPEN。
+
 各作者提交窄实现、测试、实际不足和关联源码身份，协调者安排独立审查。
 T5 完成必须是本轮实际阻塞已修复并验证；单纯记录失败只完成一次实验记录，
 不能勾选“问题已解决”或“全部能力完成”。

@@ -39,7 +39,7 @@ InitGPU 首批代码复审合入后，最新 `make test-carla-compat` 实际
 | T8.4 InitGPU/bootstrap/分阶段清理 | 最终实现 `0453bfb`，复审 `e2d0b3d` | 首批生命周期代码已合入，原P2独立复审关闭；整项T8.4及最终引擎验证仍开放 |
 | T8入口/bootstrap | context续报告 `c63f70e`，下一header任务 `ctx_1bc4bbd62fce` | 已到context getter但compute/inline/线程及寿命未闭合，registry等仍开放 |
 | T8跨模块/回调前提 | C实现 `98a2e31`、复审 `bd0abd4` | 模式P2关闭，主线host组合492通过；最终UE安装/宏/ABI仍未通过 |
-| T9.1默认关闭验收入口 | 复审报告 `0ede196`，新修正任务 `ctx_e98a417a2d77` | 原三个触发关闭；新增stop内部故障/ECHILD未知退出两个P2待修，真实版本/地图/服务端/cohort未绑定 |
+| T9.1默认关闭验收入口 | 作者修正 `aa2ec1d`，独审 `ctx_8a8ffd8b62b4` | 原三触发关闭；相邻两P2的28项CPU通过待复审，真实版本/地图/服务端/cohort未绑定 |
 
 完整初始化、真实 callback/extended-scope、未知 producer/getter/graphics、
 最终工具与源码 cohort、实际链接仍开放。文件归属及验收见

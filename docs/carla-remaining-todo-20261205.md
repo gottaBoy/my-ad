@@ -9,7 +9,8 @@ C最终W/provider实现/复审以 `98a2e31` / `bd0abd4` 合入；
 B PARTIAL Ready与首份callgraph/独审已合入；context续报告 `c63f70e` 待独审，
 唯一RHICommandList.h的inline/初态边 `ctx_1bc4bbd62fce` 继续。
 D PARTIAL `b3746a0` 的原三个触发已独审关闭；复审报告以 `0ede196` 合入。
-新增停服内部回收尾部/ECHILD未知退出两个P2，作者 `ctx_e98a417a2d77` 修正，候选未合入。
+新增停服内部回收尾部/ECHILD未知退出两个P2作者修正 `aa2ec1d` 已交付，
+28项CPU通过/3.612秒；独审 `ctx_8a8ffd8b62b4` 继续，候选未合入、两个P2未关闭。
 首次metadata采集exit1：未审Docker29.2.1/API1.53语义阻断；
 只读方案的独审以 `747fc9e` 合入；离线实现 `ctx_7256c49f8bb7` 继续，生产兼容未修改。
 这些是任务状态，不是通过证据；21项仍关闭5项、开放16项。
