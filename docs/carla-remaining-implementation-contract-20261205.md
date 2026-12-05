@@ -1240,11 +1240,47 @@ package、Docker/socket、来源目录创建均禁止；fake接口不产生来�
 纯fake tests用独立2CPU/AS1GiB/CPU10s/core0/file16MiB/wall20s，
 不在shared setUpModule写资源；旧A/metadata/生产helper和14/41/82/38保持。
 
-Native任务收到msg_stop_da8b82b65fb7e9c29e212ac0的10分钟无进展提示，
+Native任务当时收到msg_stop_da8b82b65fb7e9c29e212ac0的10分钟无进展提示，
 该通知明确still running/nothing stopped。root只读worker-show见liveness=live、
 activity=working、input_accepted；worker-read返回历史分页，分页时sourceIdentity变化，
 按原来源绑定停止翻页，未据此认定最新编译结果/进程退出或自动恢复。
-没有stop/abandon/retry native任务，它继续active；迟缓/无新交付不是产品编译失败证据。
+没有stop/abandon/retry native任务；迟缓/无新交付不是产品编译失败证据。
+随后作者主动状态证实已实现并完成测试，最终交付见下，旧提示不改变实际退出。
+
+收到 `msg_83b987076314`：B作者提交 `3b47a24bc3b787e454ecd0f5770629e07fef4b6d`，
+仅新增三文件；module38836B/
+0db89b49fb9a7316192ad8349caca6b4bd4c1ce152e9d450c4e72e00b7256156，
+tests38037B/9b2f0f7e00a4b8d3e2059d3a085f1f66ef4f774002cb36f8ab8fac7163ce61cd，
+report20785B/ef4c5afa3779e369a0454420b4da7df3f85729a6cfa315a538888910dccac467。
+最终30方法/0skip/0.949330秒/exit0，首轮27方法25通过2失败及必要后续复验保留。
+固定状态机与raw重放全为SYNTHETIC/UNVERIFIED；真实adapter只有PAUSED定义，
+实际Popen/HTTP、streaming/no-follow/held-fd、发布/watchdog/磁盘/来源尚未实现或证明。
+原A/生产helper与计划复审报告未改，不产生新的真实P/F权限。
+root派原独审者续任务 `ctx_671c139e6623` / `task_2f0a763f9562`，
+实施和独审分离，只允许精确候选、直接离线依赖及有界fake测试，候选未合入。
+
+收到 `msg_3d1404d475ef`：native作者提交
+`a29fe15c97fc56a6751b085265c43737d04f8d53`，安全依赖merge为
+`64e985266c0d6062c43f7c944a3bf6707262f628`，仅新增四文件共76638B。
+checker13701B/8ffbcfe477c7ba07a022e713af1726be6f48c8a8cb31598db28413268d23730b，
+fixture25476B/b3d853301bca56b9c58249ea27b87bfb187e972396610d2a6ca4968f1a7c5914，
+tests13485B/22ed72df844b8ac1feb188c33db3218683caadf8a1147025ce76e1052f4a8ee2，
+report23976B/b6117e5acf86a74ac3a2d472cb5f54feb1f330503710d41bbc8da40271ab7f63。
+正式7方法/0failure/0error/0skip/3.382609804秒，9正向exit0、
+Graphics原合约负例raw-6、6CLI拒绝exit2；首轮TOptional shim编译exit1/
+stderr7817B与修正后的compile exit0分别保留。所有owned子进程已回收。
+39定义使用真实控制流与typed fake leaves；两reader都在CmdList析构前，
+析构后context绑定值延续到finalize，但没有post-delete解引用或已确认UAF。
+原源本阶段1937704B、历史4979596B保留，累计6917300B；
+unique66/2945694B，旧未知I/O仍未知。未修改生产API或冻结六输出。
+
+root派另一位独审 `ctx_8bb98587608f` / `task_4fe73e8262da`，
+只新增独审报告，允许一次固定模块测试及缓存package上的必要复现。
+独审新阶段ORIGINAL正文上限1MiB，预计固定七源首末948462B，
+加作者历史后已知累计7865762B，仍在明确8MiB总cap内；
+不回填或重置作者原native阶段2MiB预算。unique只为新报告66到67，
+unique文本4MiB不变；不另跑默认checker或读其他原源。
+两路待审不改变5关闭/16开放；root本轮仅记录交付，不运行真实P/F或新native。
 
 各作者提交窄实现、测试、实际不足和关联源码身份，协调者安排独立审查。
 T5 完成必须是本轮实际阻塞已修复并验证；单纯记录失败只完成一次实验记录，

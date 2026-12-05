@@ -9,8 +9,9 @@ C最终W/provider实现/复审以 `98a2e31` / `bd0abd4` 合入；
 B PARTIAL Ready与各调用图已保存，两续报告独审以 `4c74484` 合入；
 Bypass/Device报告独审以 `6d3c118` 合入，无具体发现；
 公共context收束独审以 `4fc814a` 合入，未修改生产API；
-root已定位固定Git的VulkanCommands.cpp两实际虚拟实现，工作树一致性尚未核验。
-受限native CPU组合实现 `ctx_5d619be0f407` 继续，不执行UE目标或GPU。
+作者已核对固定七源ORIGINAL身份并交付native CPU组合 `a29fe15`，
+最终7方法/0skip/3.382609804秒通过；独审 `ctx_8bb98587608f` 待完成，候选未合入。
+这是SOURCE_NATIVE_PARTIAL，不执行UE目标或GPU，也未确认UAF。
 D准备实现 `a723703`、最终独审 `828409e` 已合入，五个具体触发复审闭环；
 测试隔离 `31db8af` 与固定入口组合独审 `98f33ce` 已闭环，
 主目录最终29项/3.617秒通过；没有执行完整test-local或真实CARLA。
@@ -19,7 +20,9 @@ D准备实现 `a723703`、最终独审 `828409e` 已合入，五个具体触发�
 只解析不授权，生产兼容未修改；夹具计划 `4e059c9` 独审 `ctx_9fe1911979e2`，
 纯离线A实现/独审 `27ae62e` / `06f7961` 已合入，主目录21方法/0.295秒通过；
 计划三发现修订/复审 `24fba3e` / `5283d34` 已合入，文本层关闭；
-固定observer/state-machine准备代码 `ctx_d2427aef72d8` 仅fake验证，真实P/F未执行或获准。
+固定observer/state-machine候选 `3b47a24` 已交付，作者30方法/0skip/0.949330秒通过；
+独审 `ctx_671c139e6623` 待完成，候选未合入。仅fake验证，真实adapter仍有实现缺口，
+真实P/F未执行或获准。
 这些是任务状态，不是通过证据；21项仍关闭5项、开放16项。
 B已提出实际callee和getter阶段缺口，获准定点读取及新overlay的Ready检查。
 C已在host共享库复现backend marker分离和六guard绕过，唯一provider/W窄修正获准实施；

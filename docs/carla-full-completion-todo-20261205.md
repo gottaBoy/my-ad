@@ -100,8 +100,8 @@ flowchart TD
 
 | 角色 | 当前实际任务与状态 | 文件边界 |
 | --- | --- | --- |
-| A：元数据修正/复审 | 纯A已合入；计划修订/复审 `24fba3e` / `5283d34` 已合入；B实现 `ctx_d2427aef72d8` | 三发现仅文本层关闭；固定transport/state-machine与fake测试实施，P/F仍未执行或获准 |
-| B：入口/初始化 | capstone独审 `4fc814a` 已合入；native CPU组合 `ctx_5d619be0f407` / `task_e126f4cdc9d5` | 完整reader pin已补齐，未确认UAF；用限定真实函数/typed fake leaves验证，不改生产API |
+| A：元数据修正/复审 | B候选 `3b47a24` 已交付；独审 `ctx_671c139e6623` / `task_2f0a763f9562` | 作者30项假传输通过，尚未合入；真实adapter/来源/CLI仍未验证，P/F未执行或获准 |
+| B：入口/初始化 | native候选 `a29fe15` 已交付；独审 `ctx_8bb98587608f` / `task_4fe73e8262da` | 作者7方法通过，SOURCE_NATIVE_PARTIAL；未确认UAF，不改生产API，尚未合入 |
 | C：跨模块与回调前提 | 最终实现 `98a2e31`、复审 `bd0abd4` 已合入 | W/唯一CPP新pin接线已完成；UE统一宏/安装/ABI仍开放 |
 | D：默认关闭验收入口 | 产品实现/独审、测试隔离 `31db8af` 与组合独审 `98f33ce` 已合入 | 主线独立入口29方法/3.617秒通过；产品五触发与测试污染触发关闭，真实server/地图/cohort未绑定 |
 | 协调者 | 总清单、接口决定、独审派发、合并、Makefile、学习记录、最终输入冻结 | 不覆盖作者分支或既有使用输入；继续安排传递callback与后续依赖任务 |
@@ -236,8 +236,25 @@ capstone独审385e24e以4fc814a合入，无具体新发现，
 后续B仅新增固定provenance/fixture observer、假传输测试和报告，默认PLAN_ONLY、
 --execute无条件PAUSED且真实review pin为None；P不自动F，F不自动production。
 无效果proof尚未具体证明的create拒绝一律UNKNOWN，不以非零exit取得image清理资格。
-native探针仍工作中；收到10分钟无进展提示后只读检查确认live，尚无可验收的编译交付，
-没有因此停止、重启或把超时提示当作编译失败。
+此前native探针工作中收到10分钟无进展提示，root只读检查，没有停止或重启；
+之后作者已正式交付下述候选，旧提示不作为编译失败证据。
+
+两路实现现已交付、进入独立审查，均未合入：
+
+- `3b47a24` 固定P5/F14/26HEAD假传输状态机，作者最终30方法/0skip/
+  0.949330秒/exit0；首轮27方法中2项失败及后续必要复验保留。
+  默认PLAN_ONLY，`--execute`无条件PAUSED。真实streaming/no-follow/held-fd、
+  进程watchdog/发布/磁盘与来源读取尚未实现或证明，不是已可执行的live adapter。
+  原独审者的新任务 `ctx_671c139e6623` 审查精确代码与失败分支。
+- `a29fe15` 固定七源的真实setter/getter/reader、Execute/Translate/finalize/submit
+  与typed fake leaves组合，作者最终7方法/0skip/3.382609804秒/exit0；
+  9正向场景exit0、Graphics合约负例raw-6、6CLI拒绝exit2分别记录。
+  首次TOptional替代实现编译exit1与7817B诊断保留。
+  两个选定reader均在CmdList析构前；析构后保留绑定值不等于UAF，
+  没有析构后解引用。独审任务为 `ctx_8bb98587608f`。
+
+下一步先审查、修正具体发现，再合入与接线；不从假传输或native片段通过自动进入
+P/F、production capture、UE编译/链接或GPU运行。21项仍关闭5项、开放16项。
 
 ## 保全与记录
 
