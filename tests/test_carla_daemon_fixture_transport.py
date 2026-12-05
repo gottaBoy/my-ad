@@ -177,6 +177,33 @@ def synthetic(events):
     return b.SyntheticIO([b.Event(key, value) for key, value in events.items()])
 
 
+def aggregate_p_script():
+    """Exact per-stream-cap construction from the independent aggregate probe."""
+    events = script("P")
+    source, manifests = source_bundle(12345)
+    for index in range(2):
+        prefix = b"0" * 32 + b"  usr/share/"
+        available = (1 << 20) - len(manifests[index]) - len(prefix) - 1
+        manifests[index] += prefix + b"x" * available + b"\n"
+        item = source["files"][index + 2]
+        item["identity"]["size"] = len(manifests[index])
+        item["sha256"] = b.sha(manifests[index])
+        item["md5"] = hashlib.md5(manifests[index]).hexdigest()
+        source["manifests"][index] = {"bytes": len(manifests[index]),
+                                    "sha256": b.sha(manifests[index])}
+        events["R:manifest" + str(index)] = result(manifests[index], rc=None)
+    events["R:source_begin"] = jresult(source)
+    events["R:source_end"] = jresult(source)
+    for key in ("R:setup", "R:source_begin", "R:source_end", "C:P3"):
+        raw = events[key].stdout
+        events[key] = replace(events[key], stdout=raw + b" " * (65536 - len(raw)))
+    raw = events["C:P2"].stdout
+    events["C:P2"] = replace(events["C:P2"], stdout=raw + b" " * (262144 - len(raw)))
+    for key, value in list(events.items()):
+        events[key] = replace(value, stderr=b"e" * 65536)
+    return events, source, manifests
+
+
 class TransportTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -296,6 +323,177 @@ class TransportTests(unittest.TestCase):
         for invalid in ((True, None), (2, 1), (None, 1), (-1, -1)):
             with self.assertRaises(b.PreparationError):
                 self.p(entry_as=invalid)
+
+    def test_wire_nonrepresentable_samples_refused_without_dispatch(self):
+        original = script("P")["C:P2"]
+        for field, value in (("at_ms", 0.0), ("at_ms", float("nan")),
+                             ("device", b.fixture.MAX_INT + 1),
+                             ("growth_bytes", -b.fixture.MAX_INT - 1)):
+            monitor = list(original.samples)
+            monitor[0] = dict(monitor[0], **{field: value})
+            bad = replace(original, returncode=-9, samples=tuple(monitor))
+            events = script("P")
+            events["C:P2"] = bad
+            with self.subTest(field=field, value=value):
+                with mock.patch.object(b.SyntheticIO, "exchange") as exchange:
+                    with self.assertRaises(b.PreparationError):
+                        synthetic(events)
+                    exchange.assert_not_called()
+                self.assertEqual(bad.returncode, -9)
+                if field == "at_ms" and value == 0.0:
+                    self.assertIs(type(bad.samples[0][field]), float)
+
+    def test_wire_other_structures_refused_without_dispatch(self):
+        nested = None
+        for _ in range(22):
+            nested = [nested]
+        cases = (
+            b.Event("C:P1", result(b"12345\n"), {"argv": [0.0]}),
+            b.Event("C:P1", result(b"12345\n"), {True: "invalid key"}),
+            b.Event("C:P1", result(b"12345\n"), {"nested": nested}),
+            b.Event("C:P1", result(b"12345\n"), {"wide": [None] * 129}),
+            b.Event("C:P1", replace(result(b"12345\n"), exception=object())),
+        )
+        for event in cases:
+            with self.subTest(key=event.key):
+                with mock.patch.object(b.SyntheticIO, "exchange") as exchange:
+                    with self.assertRaises(b.PreparationError):
+                        b.SyntheticIO([event])
+                    exchange.assert_not_called()
+
+    def test_AS_wire_range_refused_before_P_or_F_dispatch(self):
+        oversized = (2 ** 63, 2 ** 63)
+        for phase in ("P", "F"):
+            adapter = synthetic(script(phase, self.packet if phase == "F" else None))
+            with self.subTest(phase=phase), self.assertRaises(b.PreparationError):
+                if phase == "P":
+                    b.simulate_provenance(adapter, P_CONTEXT,
+                                         inherited=ENV, entry_as=oversized)
+                else:
+                    b.simulate_fixture(adapter, F_CONTEXT, self.packet, self.binding,
+                                       inherited=ENV, entry_as=oversized)
+            self.assertEqual(adapter.calls, [])
+        self.assertEqual(oversized, (2 ** 63, 2 ** 63))
+        maximum = (b.fixture.MAX_INT, b.fixture.MAX_INT)
+        evidence, receipt, _ = self.p(entry_as=maximum)
+        self.assertEqual(receipt["status"], "SYNTHETIC_UNREVIEWED")
+        self.assertEqual(b.validate_evidence(evidence, P_CONTEXT,
+                                           inherited=ENV, entry_as=maximum), receipt)
+
+    def test_wire_valid_semantic_error_preserves_exit_and_replays(self):
+        event = script("P")["C:P2"]
+        monitor = list(event.samples)
+        monitor[0] = dict(monitor[0], at_ms=False)
+        evidence, receipt, adapter = self.p({
+            "C:P2": replace(event, returncode=-9, samples=tuple(monitor))})
+        self.assertEqual(receipt["status"], "INCOMPLETE")
+        row = next(row for row in json.loads(evidence.raw)["events"]
+                   if row["key"] == "C:P2")
+        self.assertEqual(row["result"]["returncode"], -9)
+        self.assertIs(row["result"]["samples"][0]["at_ms"], False)
+        self.assertIn("C:P2", adapter.calls)
+        self.assertEqual(self.replay(evidence, "P"), receipt)
+
+    def test_wire_embedding_depth_matches_frozen_reader(self):
+        for levels in (14, 15):
+            nested = None
+            for _ in range(levels):
+                nested = [nested]
+            original = script("P")["C:P2"]
+            monitor = list(original.samples)
+            monitor[0] = dict(monitor[0], extra=nested)
+            event = replace(original, returncode=-9, samples=tuple(monitor))
+            events = script("P")
+            events["C:P2"] = event
+            if levels == 15:  # samples is embedded four levels below the raw root.
+                with mock.patch.object(b.SyntheticIO, "exchange") as exchange:
+                    with self.assertRaises(b.PreparationError):
+                        synthetic(events)
+                    exchange.assert_not_called()
+            else:
+                evidence, receipt, _ = self.p(events=events)
+                self.assertEqual(receipt["status"], "INCOMPLETE")
+                self.assertEqual(self.replay(evidence, "P"), receipt)
+
+    def test_P_aggregate_at_per_stream_caps_refused_without_dispatch(self):
+        events, source, manifests = aggregate_p_script()
+        self.assertEqual([len(raw) for raw in manifests], [1 << 20, 1 << 20])
+        self.assertEqual(len(events), 10)
+        b.parse_sources(b.canonical(source), 12345, manifests)
+        for key, event in events.items():
+            self.assertLessEqual(len(event.stdout), b._cap(key))
+            self.assertEqual(len(event.stderr), 65536)
+        adapter = synthetic(events)
+        with self.assertRaisesRegex(b.PreparationError, "phase capacity before dispatch"):
+            b.simulate_provenance(adapter, P_CONTEXT, inherited=ENV, entry_as=ENTRY_AS)
+        self.assertEqual(adapter.calls, [])
+
+    def test_F_aggregate_capacity_refused_without_dispatch(self):
+        events = script("F", self.packet)
+        for key, event in list(events.items()):
+            cap = b._cap(key)
+            stdout = event.stdout + b" " * (cap - len(event.stdout))
+            events[key] = replace(event, stdout=stdout, stderr=b"e" * 65536)
+            self.assertEqual(len(events[key].stdout), cap)
+        adapter = synthetic(events)
+        with mock.patch.object(b.SyntheticIO, "exchange") as exchange:
+            with self.assertRaisesRegex(b.PreparationError, "phase capacity before dispatch"):
+                b.simulate_fixture(adapter, F_CONTEXT, self.packet, self.binding,
+                                   inherited=ENV, entry_as=ENTRY_AS)
+            exchange.assert_not_called()
+        self.assertEqual(adapter.calls, [])
+
+    def test_receipt_projection_capacity_refused_before_dispatch(self):
+        value = info()
+        value["DriverStatus"] = [["\U0001f600" * 1000, "x"] for _ in range(4)]
+        # Input is below the stdout cap but canonical receipt expansion is large.
+        wire = json.dumps(value, ensure_ascii=False, separators=(",", ":")).encode()
+        self.assertLess(len(wire), 65536)
+        self.assertGreater(len(b.canonical(b._info(wire))), 32768)
+        events = script("P")
+        events["C:P3"] = result(wire)
+        adapter = synthetic(events)
+        with self.assertRaisesRegex(b.PreparationError, "receipt projection capacity"):
+            b.simulate_provenance(adapter, P_CONTEXT, inherited=ENV, entry_as=ENTRY_AS)
+        self.assertEqual(adapter.calls, [])
+
+    def test_environment_precheck_rejects_before_serializer(self):
+        cases = (
+            {"HOME": "x" * 65537}, {"x" * 65537: ""},
+            {"K%d" % i: "x" * 600 for i in range(128)},
+            {"HOME": '"' * 32768}, {"HOME": "\x01" * 11000},
+            {"HOME": "\U0001f600" * 6000},
+        )
+        for value in cases:
+            with self.subTest(entries=len(value)):
+                with mock.patch.object(b, "canonical",
+                                       side_effect=AssertionError("serializer reached")) as encoder:
+                    with self.assertRaises(b.PreparationError):
+                        b.environment(value)
+                    encoder.assert_not_called()
+
+    def test_environment_escaped_and_many_key_inputs_remain_supported(self):
+        for home in ("x" * 40000, "\U0001f600" * 5000,
+                     "quotes\"\\\n\t" * 1000, "\u6c49" * 1000):
+            original = {"HOME": home, "home": "", "CODEX_HOME": "/SYNTHETIC"}
+            preserved = copy.deepcopy(original)
+            env = b.environment(original)
+            for key, value in original.items():
+                self.assertEqual(env[key], value)
+            self.assertEqual(original, preserved)
+            self.assertLessEqual(len(b.canonical(env)), 65536)
+        original = {"K%d" % i: "x" for i in range(128)}
+        env = b.environment(original)
+        self.assertEqual(len(env), 128 + len(b.FIXED_ENV))
+        self.assertTrue(all(env[key] == value for key, value in original.items()))
+
+    def test_reserved_missing_event_failure_tail_is_replayable(self):
+        evidence, receipt, adapter = self.p(events={"R:setup": script("P")["R:setup"]})
+        self.assertEqual(receipt["status"], "INCOMPLETE")
+        self.assertEqual(adapter.calls, ["R:setup", "C:P1"])
+        slot = next(row for row in receipt["slots"] if row["slot"] == "P2")
+        self.assertIsNone(slot["result"])
+        self.assertEqual(self.replay(evidence, "P"), receipt)
 
     def test_P_failure_never_chains_and_F_rejects_failed_P_before_IO(self):
         evidence, receipt, io_adapter = self.p({"C:P2": result(b"", rc=-9,

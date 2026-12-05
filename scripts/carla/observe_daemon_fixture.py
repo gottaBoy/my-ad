@@ -91,21 +91,73 @@ def hex_digest(value, length=64):
     return value
 
 
+def _wire_structure(value, *, embedded_depth=0):
+    """Bound Python structures before JSON; retain the frozen reader's domain."""
+    nodes = chars = 0
+
+    def visit(item, depth):
+        nonlocal nodes, chars
+        nodes += 1
+        need(nodes <= 4096 and depth <= 20, "wire structure bound")
+        if item is None or type(item) is bool:
+            return
+        if type(item) is int:
+            need(-fixture.MAX_INT <= item <= fixture.MAX_INT, "wire integer range")
+        elif type(item) is str:
+            chars += len(item)
+            need(chars <= 65536, "wire string bound")
+        elif type(item) in (list, tuple):
+            need(len(item) <= 128, "wire list bound")
+            for child in item:
+                visit(child, depth + 1)
+        elif type(item) is dict:
+            need(len(item) <= 128, "wire object bound")
+            for key, child in item.items():
+                need(type(key) is str and len(key) <= 128, "wire key")
+                visit(key, depth + 1)
+                visit(child, depth + 1)
+        else:
+            raise PreparationError("wire value type")
+    visit(value, embedded_depth)
+
+
+def _environment_size(mapping, max_entries=128):
+    need(type(mapping) is dict and len(mapping) <= max_entries, "environment mapping")
+    chars = 0
+    encoded = 2 + max(0, len(mapping) - 1)
+    for key, value in mapping.items():
+        need(type(key) is str and type(value) is str, "environment strings")
+        # No concatenation or serialization until both necessary bounds hold.
+        need(len(key) <= 65536 and len(value) <= 65536, "environment string length")
+        chars += len(key) + len(value)
+        need(chars <= 65536, "environment total characters")
+        encoded += 5  # Two quoted strings and one colon.
+        for text in (key, value):
+            for char in text:
+                code = ord(char)
+                need(code != 0, "environment NUL")
+                encoded += (2 if char in '"\\\b\f\n\r\t' else
+                            1 if 32 <= code < 127 else 6 if code <= 65535 else 12)
+                need(encoded <= 65536, "environment encoded bound")
+    return encoded
+
+
 def environment(inherited):
-    need(type(inherited) is dict and len(inherited) <= 128, "environment mapping")
-    need(all(type(k) is str and type(v) is str and "\0" not in k + v
-             for k, v in inherited.items()), "environment strings")
-    need(len(canonical(inherited)) <= 65536, "environment bound")
+    encoded = _environment_size(inherited)
+    need(len(canonical(inherited)) == encoded, "environment encoding")
     result = {k: v for k, v in inherited.items()
               if k not in REMOVED_ENV and not k.startswith("LD_")}
     result.update(FIXED_ENV)
+    encoded = _environment_size(result, 128 + len(FIXED_ENV))
+    need(len(canonical(result)) == encoded, "filtered environment encoding")
     return result
 
 
 def as_entry(value):
     need(type(value) in (tuple, list) and len(value) == 2, "entry AS pair")
     for item in value:
-        need(item is None or type(item) is int and item >= 0, "entry AS value")
+        need(item is None or type(item) is int and 0 <= item <= fixture.MAX_INT,
+             "entry AS wire range")
     need(value[1] is None or value[0] is not None and value[0] <= value[1], "AS order")
     return list(value)
 
@@ -219,7 +271,41 @@ class SyntheticIO:
             need(event.key not in self.events, "duplicate event")
             need(type(event.result) is Result, "Result")
             _result_record(event.result, _cap(event.key))
+            if event.request is not None:
+                _wire_structure(event.request, embedded_depth=3)
             self.events[event.key] = event
+
+    def admit_phase(self, phase, context, entry_as):
+        """Reserve the whole finite script, including base64 and failure tails."""
+        need(not self.calls, "fresh synthetic script")
+        keys = _phase_keys(phase)
+        need(set(self.events).issubset(keys), "script phase")
+        wrapper = {"schema": "carla-daemon-synthetic-raw-v1", "origin": "SYNTHETIC",
+                   "phase": phase, "run": context.run, "events": []}
+        raw_bound = len(canonical(wrapper))
+        for key in sorted(keys):
+            event = self.events.get(key, Event(key, Result(
+                complete=False, exception="MissingEvidence", duration_ms=0)))
+            record = _result_record(event.result, _cap(key))
+            row = {
+                "key": key, "request": _request_bound(context, phase, key),
+                "start_ms": fixture.MAX_INT, "deadline_ms": fixture.MAX_INT,
+                "end_ms": fixture.MAX_INT, "result": record,
+                "environment_policy": POLICY, "entry_as": entry_as,
+            }
+            raw_bound += len(canonical(row)) + 1
+        # Non-Info receipt fields have fixed schemas/widths and fit this reserve.
+        # Large, possibly escaped DriverStatus is the only variable projection.
+        info_event = self.events.get("C:P3")
+        if info_event is not None:
+            try:
+                projection = _info(info_event.result.stdout[:65536])
+            except PreparationError:
+                projection = None
+            if projection is not None:
+                need(len(canonical(projection)) <= 32768, "receipt projection capacity")
+        need(raw_bound + 65536 <= (4 << 20 if phase == "P" else 8 << 20),
+             "phase capacity before dispatch")
 
     def exchange(self, key, request, deadline_ms, env, entry_as):
         need(key in _keys() and key not in self.calls, "duplicate/foreign operation")
@@ -254,6 +340,41 @@ def _keys():
                for i in range(13)})
 
 
+def _readers(phase):
+    shared = ("setup", "source_begin", "source_end", "manifest0", "manifest1")
+    return shared + (("packet_before", "packet_after") if phase == "F" else ())
+
+
+def _phase_keys(phase):
+    return ({"C:" + slot for slot in (P_SLOTS if phase == "P" else F_SLOTS)}
+            | {"R:" + name for name in _readers(phase)}
+            | ({"H:" + part + ":" + str(i) for part in ("before", "after")
+                for i in range(13)} if phase == "F" else set()))
+
+
+def _reader_request(name, phase, context, pid=None):
+    need(name in _readers(phase), "fixed reader name")
+    request = {"reader": name, "phase": phase,
+               "paths": list(FILES) if name.startswith("source") else [], "pid": pid}
+    if name == "setup":
+        request["output"], request["config"] = context.directory(phase), context.config(phase)
+    if name.startswith("packet"):
+        request["archive"] = context.archive
+    if name in ("manifest0", "manifest1"):
+        request["paths"] = [FILES[2 + int(name[-1])]]
+    return request
+
+
+def _request_bound(context, phase, key):
+    if key.startswith("C:"):
+        return {"argv": command(context, phase, key[2:], "f" * 64)}
+    if key.startswith("R:"):
+        return _reader_request(key[2:], phase, context,
+                               (1 << 31) - 1 if key[2:].startswith("source") else None)
+    index = int(key.rsplit(":", 1)[1])
+    return {"request": fixture._record(fixture.request_head("f" * 64, index))}
+
+
 @dataclass(frozen=True)
 class Evidence:
     receipt: bytes
@@ -285,10 +406,12 @@ def _result_record(result, stdout_cap):
          and -255 <= result.returncode <= 255, "return code")
     for flag in (result.complete, result.timed_out, result.truncated):
         need(type(flag) is bool, "result flag")
-    need(result.exception in (None, "KeyboardInterrupt", "OSError", "TimeoutError",
-                             "MissingEvidence", "Cancelled"), "exception kind")
+    need(result.exception is None or type(result.exception) is str and result.exception in (
+        "KeyboardInterrupt", "OSError", "TimeoutError", "MissingEvidence", "Cancelled"),
+        "exception kind")
     integer(result.duration_ms, 600000)
     need(type(result.samples) in (tuple, list) and len(result.samples) <= 121, "samples")
+    _wire_structure(result.samples, embedded_depth=4)
     stdout = _raw_record(result.stdout, stdout_cap, result.observed_stdout)
     stderr = _raw_record(result.stderr, 65536, result.observed_stderr)
     return {"stdout": stdout, "stderr": stderr, "returncode": result.returncode,
@@ -519,6 +642,8 @@ class _Flow:
              "synthetic-only fixed interfaces")
         self.phase, self.io, self.context = phase, io, context
         self.env, self.entry_as = environment(inherited), as_entry(entry_as)
+        _wire_structure(POLICY, embedded_depth=3)
+        io.admit_phase(phase, context, self.entry_as)
         self.now = 0
         self.total = 60000 if phase == "P" else 120000
         self.work = 60000 if phase == "P" else 90000
@@ -557,6 +682,7 @@ class _Flow:
              "disk sampling gap")
 
     def invoke(self, key, request, *, cleanup=False, final=False, effect=None):
+        _wire_structure(request, embedded_depth=3)
         cap = 2000 if key.startswith("H:") else 30000 if key == "C:F5" else 10000
         end = self.total if final else self.total - 5000 if cleanup else self.work
         if cleanup or final:
@@ -604,16 +730,7 @@ class _Flow:
         return self.invoke("C:" + slot, {"argv": argv}, cleanup=cleanup, effect=effect)
 
     def read(self, name, pid=None, *, final=False):
-        request = {"reader": name, "phase": self.phase,
-                   "paths": list(FILES) if name.startswith("source") else [],
-                   "pid": pid}
-        if name == "setup":
-            request["output"] = self.context.directory(self.phase)
-            request["config"] = self.context.config(self.phase)
-        if name.startswith("packet"):
-            request["archive"] = self.context.archive
-        if name in ("manifest0", "manifest1"):
-            request["paths"] = [FILES[2 + int(name[-1])]]
+        request = _reader_request(name, self.phase, self.context, pid)
         result = self.invoke("R:" + name, request, final=final)
         need(result.returncode is None, "reader has no process exit")
         return result.stdout
@@ -730,6 +847,7 @@ def _packet_reader(flow, name, packet):
 def simulate_fixture(io, context, packet, provenance, *,
                      inherited, entry_as):
     """No chaining from P; explicit synthetic receipt and external SHA required."""
+    flow = _Flow("F", io, context, inherited, entry_as)
     _packet(packet)
     need(type(provenance) is ProvenanceInput, "external synthetic provenance binding")
     hex_digest(provenance.pin)
@@ -738,7 +856,6 @@ def simulate_fixture(io, context, packet, provenance, *,
                           inherited=provenance.inherited, entry_as=provenance.entry_as)
     need(p["phase"] == "P" and p["status"] == "SYNTHETIC_UNREVIEWED",
          "P incomplete/unverified input")
-    flow = _Flow("F", io, context, inherited, entry_as)
     data = {"create_state": NOT_ATTEMPTED, "image_owned": False,
             "load_attempted": False, "load_unknown": False, "container_id": None,
             "container_removed": False, "image_removed": False,
