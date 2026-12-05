@@ -2,7 +2,9 @@
 #define CARLA_UE_COMPUTE_CONTEXT_H
 
 #include "carla_vulkan_compute_adapter.h"
+#include "carla_parent_admission.h"
 
+class FDynamicRHI;
 namespace carla_ue {
 
 // Private RHI bridge state. Its containing owner must outlive parents, calls,
@@ -27,6 +29,10 @@ class ComputeContext {
     Call(ComputeContext& context, carla_owner::Token& token)
         : context_(context), caller_(std::this_thread::get_id()),
           permit_(context.service_, token) {}
+    Call(ComputeContext& context, carla_owner::Token& token,
+         carla_parent::Permit<FDynamicRHI>& parent)
+        : context_(context), caller_(std::this_thread::get_id()),
+          permit_(context.service_, token), parent_(&parent) {}
     Call(const Call&) = delete;
     Call& operator=(const Call&) = delete;
     ~Call() { permit_.finish(); }
@@ -35,10 +41,21 @@ class ComputeContext {
                   const VkAllocationCallbacks* allocator, Body body) {
       return context_.invoke(*this, device, cache, info, allocator, body);
     }
+    carla_parent::Permit<FDynamicRHI>& parent() const {
+      carla_owner::detail::require(parent_ && caller_ == std::this_thread::get_id() &&
+                                   !carla_compute::detail::in_backend());
+      return *parent_;
+    }
+    carla_parent::ResourceLease<FDynamicRHI> borrow_resource() const {
+      if (!parent_ || caller_ != std::this_thread::get_id() ||
+          carla_compute::detail::in_backend()) return {};
+      return parent_->borrow_resource();
+    }
    private:
     ComputeContext& context_;
     const std::thread::id caller_;
     Service::Permit permit_;
+    carla_parent::Permit<FDynamicRHI>* parent_ = nullptr;
     bool invoked_ = false;
     friend class ComputeContext;
   };

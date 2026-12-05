@@ -1,4 +1,4 @@
-# 运行前提 T8：实际线程启动修正
+# 运行前提 T8：线程启动与选定 compute 资源寿命
 
 日期：2026-12-05，本机 DGX Spark。工作树沿用
 `/home/my/orca/workspaces/my-ad/carla-ue-compute-context`，没有另建 worker/worktree。
@@ -116,6 +116,9 @@ E5 正在使用旧 source commit `866f4c4` 的固定输入。
 catalog、Makefile、原 receipt 或 build003。
 
 ## T8 证据矩阵
+
+本表和“其余 T8 的具体后续”保留前两次提交时的历史边界；
+本次 resource 实现后的边界以文末新矩阵为准，不把旧缺口文字冒充当前代码。
 
 路径均相对于 ORIGINAL 的 `Engine/Source/Runtime/`，行号指原始字节；
 提案锚点是 canonical checker 的明确函数，不把提案称作已运行 UE。
@@ -311,3 +314,288 @@ Pipeline.cpp 139283 B、
 后续编译读取临时副本。没有 UE translation-unit compiler/preprocessor/UBT/UHT、
 完整 preparation、Docker/Craft、Vulkan loader/driver/GPU、生成 UE/CARLA、
 网络下载/安装、system config、ORIGINAL/prepared/build003/old receipt 写入。
+
+## 本次 T8.3 的实际资源接线
+
+任务 `ctx_8c11b374f91c` 沿用同一分支，没有再 merge main 或创建 worker/worktree。
+保留 `74fb2ff`、`58f20c3`。协调者批准的接口方向见 `msg_cd5bcdd0a4ba`：
+扩展现有 G State、由已经 Executing 的父 Permit 铸造 move-only ResourceLease，
+把同一父授权显式传过 H 的 virtual 边界，并接入实际资源/析构/cache 关闭路径。
+这项批准是隔离实现方向，不是最终安全验收。
+
+新的 canonical 代码仍只有现有 G/H 两个头，没有第二个 controller、请求队列、
+raw-pointer registry 或新安装头。`check_compute_resource_patch.py` 是生成与核对
+实际源码提案的窄 helper；`ue-compute-resource-lifetime-default-off.patch` 是
+10 个 compact Git binary delta，12636 B，无 engine literal payload。
+两个新 C++ fixture 和两个 Python 测试分别执行同一 canonical 协议与实际选定
+UE 类/函数。它们不是另一份 queue/protocol 模型。
+
+组合顺序是：精确当前 ORIGINAL → 已提交 G patch → 已提交 A/H patch →
+新的 resource overlay。G/AH 的 target set 不相交。B Debug patch 只改
+VulkanDebug.cpp，与此 overlay 的全部 target 不相交，可以放在 resource 前；
+本轮重放直接验证 G+A/H+resource，不将“不相交”称为新增完整 B 编译证明。
+G 的首 include 修正先独立提交为 `09cc2d3`，协调者已审并合入为 `f5993ac`，
+独审记录 `98c5984`；不重放或改写运行中的 E5。
+
+### 精确 canonical API
+
+```cpp
+Controller<T>(size_t parent_capacity = 4096, size_t resource_capacity = 65536);
+ResourceLease<T> Permit<T>::borrow_resource();
+T* ResourceLease<T>::access() const;
+T* ResourceLease<T>::access(Key expected) const;
+ResourceWake<T> ResourceLease<T>::wake() const;
+void ResourceWake<T>::notify() const;
+template<class Progress> bool Retirement<T>::drain_resources(Progress&&);
+bool Controller<T>::cleanup_ready(const T* expected_owner) const;
+ComputeContext::Call(ComputeContext&, carla_owner::Token&,
+                     carla_parent::Permit<FDynamicRHI>&);
+carla_parent::Permit<FDynamicRHI>& ComputeContext::Call::parent() const;
+carla_parent::ResourceLease<FDynamicRHI> ComputeContext::Call::borrow_resource() const;
+```
+
+Lease 的 private 字段是同一 `shared_ptr<detail::State<T>>` 和精确 Key。
+G 已独占 adopt 的真实 owner 只有 Retirement 能 delete；resource count 非零时
+`cleanup_complete(true)` / `destroy()` 都拒绝，所以 lease 保留的是 owner 寿命。
+Wake 只有稳定 State 和 Key，不增加 resource count、没有 pointer-fetch API，
+旧代次或 Deleted 后通知无效。它不能成为新请求或新资源的授权。
+
+只能从有效的 Executing 父 Permit 铸造 Lease；Accepted、Consumed、foreign、
+stale、Failed 或资源容量已满均不能铸造。Closing 若发生在父请求接受之后，
+该父请求仍可完成资源创建；关闭后不能 enroll 新请求。resource 另有固定容量，
+epoch 到 UINT64_MAX 时 sticky ResourceEpochOverflow，绝不 wrap。
+已有 Lease 的 cleanup access 在 Closing/Failed 仍有效；失败不撤销最后引用的
+清理权，也不把 owner 标为已安全销毁。这里不承诺无异常 allocation/mutex 恢复。
+
+H 的 parent()/borrow_resource() 只允许原调用线程，backend TLS 中拒绝。
+保留原两参数 Call 给既有 portable/CPU 接口；新实际资源路径必须用三参数版本，
+缺父授权不能走 resource factory。输入 raw shader 仍要求调用者先持有合法 RHI ref；
+本实现不能让已经悬空的 C++ 参数重新有效。
+
+### 实际 UE 接线与顺序
+
+DynamicRHI.h 新 virtual 明确接收同一 Permit：
+`CarlaCreateComputePipelineState(FRHIComputeShader*, Permit<FDynamicRHI>&)`、
+`CarlaCreateComputeShader(TArrayView<const uint8>, const FSHAHash&, Permit<FDynamicRHI>&)`，
+以及 `CarlaDrainComputeResourcesForShutdown(Retirement<FDynamicRHI>&)`。
+不支持它们的 RHI 默认 abort，不猜 RHI ref。global compute shader wrapper
+先 G enroll/access，再读 GDynamicRHI/virtual 调用；原先无父授权的 Vulkan compute
+virtual 和旧 compute module GetOrCreateHandle/CreateHandle 明确 fail-closed。
+pre-publication InitGPU/bootstrap shader creation 因而仍不支持。
+
+Vulkan 的 GetCarlaComputeDevice、Device::GetCarlaComputePipelineCache 和 manager
+入口先核对真实 owner/generation，再读各自的 Device/manager 字段。
+pipeline outer/三个 manager 路径还核对输入 shader 的 ResourceAuthority，
+在 ResourceCast、shader key/metadata 或 FRHI shader AddRef 前拒绝 foreign shader。
+compute GetLayout/GetHandle/Bind 通过自身 Lease 验证 owner；调用者仍须持有该 ref，
+这不能代替对所有 public raw getter/插件调用的覆盖。
+
+```text
+global shader / G-retained pipeline call
+  -> 同一 G accepted Parent.access（含任务 scheduling/consumer 尾部）
+  -> parent ResourceLease 验证 owner + shader 所属代次
+  -> A Token.first_access -> H Call(context, Token, Parent)
+  -> checked manager -> factory / cache hit
+  -> 原 W/V worker 或获授权 caller fallback（commit/returned 唯一仍归 W）
+  -> 精确 VkResult/handle -> map/RHI ref/local guard -> Parent consume/tail
+  -> resource Lease 独立留在返回对象中，跨越 Parent 退出
+
+RHIExit: G close -> scheduling drain -> 原 PSO shutdown/flush -> parent drain
+  -> 检查 game/render affinity 和真实 extended-lifetime count
+  -> Context shutdown/drain/真 join
+  -> swap 掉 owning pipeline/shader cache refs（锁内仅 swap，锁外 release）
+  -> 提取并锁外 release shader 的 owning Module refs
+  -> G drain_resources：
+       锁内先记 epoch -> 锁外原 ImmediateFlush(FlushRHIThreadFlushResources)
+       -> 锁内原子核对 count/epoch，必要时 CV wait；无 polling/新队列
+  -> 外部最后 Release：先复制 Wake，再 atomic decrement/MarkForDelete
+       -> 只用局部 Wake 通知；之后绝不再访问 this/member/virtual
+  -> 实际 DeleteResources/析构/manager notify/deferred enqueue 全结束
+  -> resources == 0 / cleanup_ready -> A retire/三阶段 -> Device clear/delete
+```
+
+实际类序不能简化：`FVulkanComputePipeline` 第一基类为 FVulkanPipeline，
+第二基类为 FRHIComputePipelineState。C++ 逆序析构先释放 FRHI compute shader，
+再进入 FVulkanPipeline；Lease 是第一基类的第一个成员，因此最后才释放。
+shader 的 Lease 是 FRHIResource 的第一个成员，TVulkanBaseShader 的 Vulkan
+shader base、FRHI shader data 和 FRHIResource 析构尾部均仍持有 owner。
+Module 的 Lease 是 FThreadSafeRefCountedObject 之前的 private 第一基类，
+连 refcount base 的析构检查也先于 Lease 释放。
+
+原 ComputePipelineEntries/ShaderFactory::ShaderMap 都是 raw map，不能把 Reset
+当作 Release。提案只把 compute pipeline entries 改为 owning TRefCountPtr；
+shader factory 保留 raw index，另持有必要 compute owning refs。
+shutdown 锁内 swap/raw-index Reset，锁外释放实际 owning refs；不对 raw entries
+额外 delete/Release。shader 的 ShaderModules 本来就是 owning TRefCountPtr map，
+先提取再锁外释放。NotifyDeleted/OnDelete 只移除仍指向自身的 entry，避免旧对象
+误删同 key 的其他 entry。runtime RebuildCache 的原路径没有这套 handoff，
+在本 profile 明确拒绝；没有试图在持 map lock 时等最后析构。
+
+选定 compute Module 用 instance Device 和对应 Lease，不读写静态 Module::Device。
+其他 graphics/ray-tracing module 仍是原路径，静态绑定/replacement 未在此闭合；
+它们不能因 compute instance lease 已实现而被宣称安全。
+
+RHICommandList.cpp:1091 的 Submit 要求 rendering thread；:1186 的实际
+`bIncludeExtendedLifetimeResources = (GRHIResourceLifetimeRefCount == 0)` 表明
+正的 global lifetime hold 会让 delete queue 保留资源，而且不会自动发本 Lease wake。
+因此本提案在 cache release/wait 之前，以及每次 progress 内，显式拒绝非
+game+render 可用线程或非零 global count，记录 sticky cleanup failure，保留 owner
+并 abort；不清零真实 global、不假装 flush 全部成功。尚未实现跨线程调度或绑定/
+释放所有真实 extended-lifetime scope。普通 error/non-null handle 仍进原 deferred
+enqueue，未清空 handle 或加 vkDestroy；loss/success-null containment 保持。
+
+### 测试范围与真实命令
+
+core fixture 执行 canonical G/W/owner 和真实 native worker；选定源 fixture 从
+临时应用后的完整 class declaration/base/member 和函数体生成 include。
+它实际编译 FRHIResource、FRHIShaderData/Shader/ComputeShader/ComputePipelineState、
+FVulkanShader/TVulkanBaseShader、FVulkanPipeline/ComputePipeline、Module 和真实
+FThreadSafeRefCountedObject；使用真实 factory template、析构、cache helper、
+manager 路径、global shader wrapper、RHIExit progress 片段。最后增加了固定
+RHICommandList.cpp 的完整 ImmediateFlush body、原 extended-policy assignment、
+Submit 的 affinity statement 与原 resource deletion while-loop。
+实际 FRHIResource::MarkForDelete/GatherResourcesToDelete/DeleteResources 也被编译。
+
+UE containers/lock wrappers、shader input decoding 与 shader 构造解析、pipeline
+factory 的 layout/create-info 后半段、command-list task/GPU submission 和 typed fake
+Vulkan leaf 均是显式 host shim。不是完整 UE TU、ABI、真实队列调度或 driver。
+完整 wrapper/W/V 路由已有相邻 H source 测试，本 fixture 的注入 full_wrapper
+只验证同一 typed Service、真实 worker/caller identity 和结果账本。
+
+两配置均用 `BUILD_FLAGS`
+`-std=c++17 -O2 -g -DNDEBUG -Wall -Wextra -Werror -pthread`，
+加 `-fno-elide-constructors`；第二配置再加 `-fno-exceptions -fno-rtti`。
+source fixture 另有 `-Wno-sign-compare -Wno-enum-compare -Wno-unused-parameter`。
+guard-only 预期失败编译使用相同 BUILD_FLAGS 加 `-fno-exceptions -fno-rtti -c`。
+均用原 bounded helper：最多 2 affinity CPU、AS 1 GiB、core 0，
+compile wall/CPU/file 45s/35s/64 MiB，run 10s/5s/4 MiB，无 sanitizer 放宽。
+
+```text
+python3 -B -m unittest -v tests.test_carla_compute_resource \
+  tests.test_carla_compute_resource_source tests.test_carla_parent_admission_native \
+  tests.test_carla_compute_worker_start tests.test_carla_compute_worker_native \
+  tests.test_carla_ue_compute_context
+  较早 proposal：36 PASS / 0 skip / 52.816s
+  当时未有最终 foreign-shader 检查及真实 flush-loop 提取，不把它称最终全组合通过
+
+python3 -B /tmp/carla-resource-final-verify.py
+  最终 canonical/overlay，cache replay：16 methods / 18.564s / FAILED
+  core 7 + 既有 G native 5 + source 3 方法通过，1 checker 类型 ERROR，0 skip
+python3 -B /tmp/carla-resource-final-verify.py --source-only
+  checker 类型修正后：4 PASS / 0 skip / 8.735s
+  再增强真实 flush 片段后首次编译：0 methods，setUpClass ERROR（friend scope）
+  将提取的 delete loop 放回 FRHICommandListExecutor friend scope 后：
+  最终 4 PASS / 0 skip / 8.822s
+git diff --check
+  PASS（暂存前/后默认规则，无排除）
+```
+
+后面的命令是明确标注的已固定 selected cache 重放：缓存 index 保存精确
+G+A/H baseline，逆向应用旧 G/AH 得到身份相同的 ORIGINAL bytes，再应用新 G/AH
+与最终 resource artifact。proof files/十一份 Vulkan 头也从已验证缓存按 SHA 复制。
+重放只替换测试的 source reader/snapshot 输入，不替换任何 guard、生成逻辑、
+native execution 或断言，输出标为 PREVIOUSLY_PINNED_SELECTED_CACHE_REPLAY；
+不冒充新增 ORIGINAL drift 取证。可复现的已提交标准入口仍为上面两个新 unittest
+module 和 `python3 -B scripts/carla/check_compute_resource_patch.py`，它们固定读取
+ORIGINAL；最终 checker CLI 的直接 ORIGINAL 重读没有在收尾时再次执行。
+
+最终 source 的每个配置执行 8 个成功场景、8 个预期 SIGABRT 拒绝场景及 4 个
+错误 CLI 输入；两配置合计 40 次有界执行。验证 external ref 跨 create-return/
+close、cache-only 无循环、flush 后 wait 前最后 Release 的确定性交错、shader cache
+同代 alias、同地址新代替换、stale wake、ordinary error/non-null 恰好一次 enqueue、
+pipeline notification 在 native enqueue 之前、真实 base/member 析构顺序、
+checked layout 在 Closing 仍有效、nested backend 无 parent mint/再提交权。
+拒绝 foreign getter/shader、consumed parent、未保护旧入口、未 publish 的 shader、
+extended hold、wrong affinity 和 rebuild。core 另测 bounded resource capacity、
+部分构造 scope release、epoch overflow 和 unsupported progress 的 sticky retention。
+这些子进程不是 runtime、GPU 或 TSAN 结果。
+
+开发时的 fixture 编译失败曾由缺少 shim 声明、提取器把默认 `{}` 当 body 引起，
+已修正为明确的 function-body anchor。第三个 layout getter 属于 graphics，
+一次范围断言发现后把 mutation 限定到真实 compute class 区域。
+收尾的 checker ERROR 来自动态加载的两份 CheckError class identity，规范为
+resource checker 的异常类型；未改 G/W/H 行为。后续真实 flush-loop 编译发现
+私有 Gather/DeleteResources 只能从 friend scope 访问，因此保持其真实 friend
+类作用域，而没有公开方法或改实际 FRHIResource 权限。失败运行均未记为 PASS。
+暂存后默认 whitespace 检查发现新测试的一处行尾空格，已删除；只改变测试文件
+字节，不改变字符串值、生成片段、canonical/patch 或执行语义。
+
+### 本轮来源与冻结输出
+
+本轮只研究选定源码，12 份 patch inputs 共 860290 B；新增选择的三个 patch
+inputs 和三个 proof inputs 如下，其余九份沿用 G/AH 精确身份。
+Public/VulkanShaderResources.h 4170 B /
+`ff6f141176966d1c12a76bd044551a2801d38829dff890a5cc8fffba80a7a374`
+只含 packed shader metadata，实际 class 在 Private/VulkanResources.h。
+没有在该 public metadata 文件伪造 class 接线。
+
+| 来源（Engine/Source/Runtime/ 下） | Bytes | SHA256 |
+| --- | ---: | --- |
+| VulkanRHI/Private/VulkanResources.h | 41105 | `0656ea5a4a74717bd1f20996e540cc04aad56ab443d3ea3e193dbf88823c65d9` |
+| VulkanRHI/Private/VulkanShaders.cpp | 31490 | `0f6b4c9e84775266a6a88768ee88936b37c13b674892465a308ec4d944a3fd01` |
+| RHI/Public/RHIResources.h | 178441 | `93f58630e86d71662ff7b55e7dde2785c83396a6e951a4a329d8695e62cfaf1a` |
+| RHI/Private/RHIResources.cpp（proof only） | 18036 | `24f6705e6a75da141b35da12217d6753fd7da7e08a74959ec6fdc07e15e70079` |
+| RHI/Private/RHICommandList.cpp（proof only） | 79966 | `8573b96b8f4a9c80b20722d0c2c07581717368f5fd72b914cb748c6baf6c2a99` |
+| Core/Public/Templates/RefCounting.h（proof only） | 11503 | `7eb5eec09e0504c92374087e65ae116e0427f6b60310fab392ffb8cfd72c7cd0` |
+
+这 16 份 selected 来源去重共 973965 B；十一份 local Vulkan declarations
+共 1088432 B，编译只读临时快照。收尾复用已固定缓存，不再额外读 ORIGINAL 内容，
+避免为相同测试无限重复读取；没有扩大到全树、PCH、object 或 binary 扫描。
+故意 dirty 的 Pipeline.cpp 139283 B / `63500c0b...` 继续按完整既有 SHA 校验，
+没有用 Git pristine 替换。G/include 修正的另外两个 G 输出字节不变。
+
+最终 G+A/H+resource treated 输出（不是 ORIGINAL 写入）：
+
+| 来源（Runtime/ 下） | Bytes | SHA256 |
+| --- | ---: | --- |
+| RHI/Private/DynamicRHI.cpp | 37228 | `a35b359fb62e84e455f05baa38882d7a2a196e8d84cc4ac2a7db932ea79896cb` |
+| RHI/Private/PipelineStateCache.cpp | 153451 | `aeeb1cc3e0f139cc92ef2b006a7ed1b30ae6d6ac716782b25746e3e908d43e66` |
+| RHI/Public/DynamicRHI.h | 70441 | `dfa769286e48bd778209b1852d4cd4bb5740433d66f3b04f6c9585e21ebfb102` |
+| RHI/Public/RHIResources.h | 179625 | `c1f008ca8de0fd6e9d5b2888f2ccb51f8d5c900c8a47c6e3c1285623ce1b62cb` |
+| VulkanRHI/Private/VulkanDevice.cpp | 65484 | `18ef694d41200594f29e8f60e79cba6055582983597cc77fbc66bc820c0b49f1` |
+| VulkanRHI/Private/VulkanDevice.h | 18407 | `2804ebafb214b449732f36fc398eb143dc0e9fac0dad138f98222a1ebddb2501` |
+| VulkanRHI/Private/VulkanPipeline.cpp | 149189 | `a69fee5be4fbec7535cc213401d57732b00338ec9f8177931e46f3e80a42ef31` |
+| VulkanRHI/Private/VulkanPipeline.h | 25226 | `bfb0ad4c6bde6e8fbeafe2ac9b6b9d9ad42f492b80387277a98d355f0abc350e` |
+| VulkanRHI/Private/VulkanRHI.cpp | 90947 | `580f62f49bc1d42bb5dd631ba334b0f93fc2d4dcc7978f10da639080fbdd6506` |
+| VulkanRHI/Private/VulkanResources.h | 43512 | `026d865819ef16c5a362ec815c72a68193ab2009349bf56c3ff55d7affdbe08d` |
+| VulkanRHI/Private/VulkanShaders.cpp | 37031 | `1d10b01877c98bda48e7892ac95c503ced3461eac000edbf3675bbb41a8c5f14` |
+| VulkanRHI/Public/VulkanDynamicRHI.h | 26470 | `38452d2a54a56709c056a7ed03712a449966b3baa90d37ca3cc08841a82c9537` |
+
+canonical G 为 21222 B /
+`72f84e36f8dae729e40c7d2066d12fba1f4e9d22a953323bac43b8d1029e83b4`；
+H 为 7051 B /
+`86a99e40c201eb67a1a147250a63fc14b4969c14b1a8a6cdd0f12a1c9b4b0023`。
+resource checker 为 36901 B /
+`e79a55027ce7bd54ebf905499ea4a570932a8b0b7d31f18f3438297ee3c43569`；
+overlay 为 12636 B /
+`18395bd6e48a6366fea41c9b18b1858d27090df4792206856dce2ac6593b28e3`。
+core fixture SHA `962ab81aaa39dcb65b90ffd9cf9d15ee3f58e594d2f97aaefcb99ee504419cba`，
+source fixture SHA `14292ddb9a691acac10dc7aa5f46f1d4016996bc3b7697abcc458723e848d8d2`；
+两个测试 module SHA 依次为
+`a8e5e36977b08ac08bb8ea31cc5951e23aa3251955a7ce35ad33302ac0a63d9e`、
+`5ad8e9406e07725d1604e6589692d259293a62e238df82334b896b31d5b808d4`。
+
+相对 `58f20c3`，canonical W、V、原 owner、A/H checker 和 A/H patch 都完整字节
+未变。W 仍 SHA `81b15885508f8d32927697925ea3a004e27bb63714b82a070c3c6e780a6541b8`；
+A/H patch 仍 SHA `34717bac9dcc0849f057c7d925321410e67c67b08daa7e5e389e856757eb1e2e`。
+G 的 source artifact 仅有前述独立 include 修正，本 overlay 不改该 artifact。
+没有修改 E1/E2/E3/T7、root contract/TODO/Makefile、catalog 或 used snapshot。
+
+### 当前 T8 边界
+
+| 项目 | 本次已实现与有界证据 | 仍须实现或实际验证 |
+| --- | --- | --- |
+| T8.1 | 原 pthread start/join 两提交保留，先前独审已通过 | 同一最终 UE cohort 编译/链接；其他平台及无关无异常失败不在范围 |
+| T8.2 | selected shader global 首次访问、pipeline virtual/manager 传同一 parent，foreign shader/getter 提前拒绝 | 未枚举的插件、direct/raw public getter、graphics/raytracing producer；prepublication InitGPU compute shader 当前明确拒绝 |
+| T8.3 | shader/pipeline/module 的真实 Lease 字段/base/析构、returned ref tail、cache owning refs 与 last-ref drain CPU/选定源通过 | 公共 ABI/全目标宏、一切外部 shader/ref 使用条件、其他资源图与完整对象 C++ lifetime 未证明 |
+| T8.4 | 同地址新代替换/旧 wake 与原 partial containment；选定 Module 不再用静态 Device | 全 InitGPU 成功阶段 rollback、未选中 Module 静态 Device、bootstrap 和完整 replacement 仍缺实际接线 |
+| T8.5 | callbacks 无 parent mint/recursive job；progress 锁外，cache owning refs 锁外 release，正 extended hold/错误线程在 wait 前拒绝 | 实际 log/ensure/allocator/LLM/layer 等 sink 的完整等待图、合法 extended hold 的跨线程释放调度仍缺 |
+| T8.6 | error/non-null 精确保留，最后析构 notify→原 deferred enqueue 恰好一次，Device lease 到尾 | 实际 driver handle/delete queue/GPU 结果仍未验收，不将 CPU ledger 当 native handle 销毁证据 |
+| T8.7 | G parent drain→W 真 join→实际 cache ref release→progress-driven resource drain→A retire；失败不获清理权 | 完整 Shutdown TU/callback/direct-route/所有其他资源与 affinity 前提仍待真实组合 |
+| T8.8 | 新 canonical/原始与 treated SHA、默认 git apply、guard/default-disabled 等价、聚焦 native 证据 | 独立审查后 coordinator 冻结新 catalog/cohort；必须实际编译/最终链接同一版，旧 E5 不能认证本次代码 |
+
+`CARLA_COMPUTE_RESOURCE_LIFETIME` 默认 0，enabled 无条件 `#error` 保留，
+需要 parent+compute-service+nonshipping 宏，且有 FRHIResource/virtual class ABI 变化，
+必须全目标统一定义；没有命令行或环境开关启用。ORIGINAL 始终 UNAPPLIED，
+bridge NOT_IMPLEMENTED、UE UNBUILT、profile/runtime/GPU/CARLA/product 全 false，
+TSAN NOT_RUN，运行阶段 PAUSED。不是所有 T8 完成。
