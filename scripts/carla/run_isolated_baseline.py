@@ -192,6 +192,14 @@ def compile_support_paths() -> dict[str, Path]:
     }
 
 
+def private_support_paths():
+    return {
+        task.PRIVATE_HELPER: HERE / task.PRIVATE_HELPER,
+        task.PRIVATE_CATALOG: HERE.parent.parent / "config/carla" / task.PRIVATE_CATALOG,
+        task.PRIVATE_PATCH: HERE / "patches" / task.PRIVATE_PATCH,
+    }
+
+
 def compile_support():
     paths = compile_support_paths()
     helper, profile_identity = task.load_fixed_module(paths[task.COMPILE_HELPERS[0]], "ue_compile_profile")
@@ -223,7 +231,10 @@ def check_compile_support(input_dir: Path, identities: dict, *, builtin_package=
     expected = set(paths) | {"isolated_build_task.py"}
     if profile == task.COMPILE_LINK_PROFILE:
         expected.add(task.LINK_HELPER)
+        expected.update(private_support_paths())
     extra = {task.IMAGE_BUILTIN_COPY, task.IMAGE_BUILTIN_MANIFEST} if builtin_package else set()
+    if builtin_package and profile == task.COMPILE_LINK_PROFILE:
+        extra.update((task.IMAGE_LINK_COPY, task.IMAGE_LINK_MANIFEST))
     if set(identities) != set(paths) \
             or not expected <= names or names - expected - extra:
         raise ValueError("fixed compile task package file set differs")
@@ -238,6 +249,24 @@ def check_link_support(input_dir: Path, expected: dict):
     if identity != expected or task.file_identity(input_dir / task.LINK_HELPER, task.MAX_JSON) != expected:
         raise ValueError("fixed final-link helper source or copy changed")
     return module
+
+
+def check_private_support(input_dir: Path, expected: dict):
+    paths = private_support_paths()
+    if type(expected) is not dict or set(expected) != set(paths):
+        raise ValueError("private UBT helper/catalog/patch identities incomplete")
+    for name, source in paths.items():
+        if task.file_identity(source) != expected[name] or task.file_identity(input_dir / name) != expected[name]:
+            raise ValueError("private UBT helper/catalog/patch source or copy drift")
+    module, _ = task.load_fixed_module(paths[task.PRIVATE_HELPER], "ue_private_link_ubt")
+    catalog = module.catalog_input(paths[task.PRIVATE_CATALOG], task.evidence_api())
+    return module, catalog, task.read_bytes(paths[task.PRIVATE_PATCH])
+
+
+def validate_private_tool(output, roots, descriptor, sources, *, deadline=None):
+    module, catalog, patch = check_private_support(output.parent / "input", sources)
+    return module.validate_private_ubt(output, roots, descriptor, task_api=task.evidence_api(),
+                                       catalog=catalog, patch=patch, deadline=deadline)
 
 
 class BindPins:
@@ -408,23 +437,33 @@ def parse_builtin_pax(data: bytes) -> dict:
     return fields
 
 
-def extract_builtin_tar(stream, artifacts: AttemptDirectory, *, deadline, watcher, state=None) -> dict:
+def extract_builtin_tar(stream, artifacts: AttemptDirectory, *, deadline, watcher, state=None,
+                        image_archive=None, budget=None) -> dict:
     """Read plain tar headers; never let an archive choose filesystem operations."""
-    copy_root = artifacts.pins.mkdir(artifacts.path / "input", task.IMAGE_BUILTIN_COPY)
+    if image_archive is not None:
+        if image_archive not in task.IMAGE_LINK_INPUTS:
+            raise ValueError("unknown fixed image archive")
+        copy_root = artifacts.path / "input" / task.IMAGE_LINK_COPY
+        artifacts.pins.private_fd(copy_root)
+    else:
+        copy_root = artifacts.pins.mkdir(artifacts.path / "input", task.IMAGE_BUILTIN_COPY)
+    root_name = Path(image_archive).name if image_archive is not None else "include"
     seen, directories, files, total, stream_bytes = set(), set(), {}, 0, 0
     metadata_bytes, headers, pax = 0, 0, None
     state = state if state is not None else {}
+    budget = budget if budget is not None else {}
 
     def read(size):
         nonlocal stream_bytes
         if time.monotonic() >= deadline:
             raise ValueError("image builtin extraction timeout")
         watcher.sample()
-        block = stream.read(min(size, BUILTIN_MAX_STREAM - stream_bytes + 1))
+        block = stream.read(min(size, BUILTIN_MAX_STREAM - budget.get("stream_bytes", 0) + 1))
         if not isinstance(block, bytes) or len(block) > size:
             raise ValueError("invalid bounded image builtin stream read")
         stream_bytes += len(block)
-        if stream_bytes > BUILTIN_MAX_STREAM:
+        budget["stream_bytes"] = budget.get("stream_bytes", 0) + len(block)
+        if budget["stream_bytes"] > BUILTIN_MAX_STREAM:
             raise ValueError("image builtin tar stream byte bound exceeded")
         return block
 
@@ -439,9 +478,10 @@ def extract_builtin_tar(stream, artifacts: AttemptDirectory, *, deadline, watche
 
     def metadata(size):
         nonlocal metadata_bytes
-        if size > BUILTIN_MAX_METADATA - metadata_bytes:
+        if size > BUILTIN_MAX_METADATA - budget.get("metadata_bytes", 0):
             raise ValueError("image builtin tar metadata/padding byte bound exceeded")
         metadata_bytes += size
+        budget["metadata_bytes"] = budget.get("metadata_bytes", 0) + size
         state["metadata_bytes"] = metadata_bytes
         return exact(size)
 
@@ -450,17 +490,19 @@ def extract_builtin_tar(stream, artifacts: AttemptDirectory, *, deadline, watche
         if header == bytes(512):
             if pax is not None or metadata(512) != bytes(512):
                 raise ValueError("invalid image builtin tar terminator")
-            while block := read(min(65536, BUILTIN_MAX_METADATA - metadata_bytes + 1)):
-                if len(block) > BUILTIN_MAX_METADATA - metadata_bytes:
+            while block := read(min(65536, BUILTIN_MAX_METADATA - budget.get("metadata_bytes", 0) + 1)):
+                if len(block) > BUILTIN_MAX_METADATA - budget.get("metadata_bytes", 0):
                     raise ValueError("image builtin tar trailing metadata byte bound exceeded")
                 metadata_bytes += len(block)
+                budget["metadata_bytes"] = budget.get("metadata_bytes", 0) + len(block)
                 state["metadata_bytes"] = metadata_bytes
                 if any(block):
                     raise ValueError("unsupported trailing image builtin tar content")
             break
         headers += 1
+        budget["physical_headers"] = budget.get("physical_headers", 0) + 1
         state["physical_headers"] = headers
-        if headers > task.BUILTIN_MAX_ENTRIES:
+        if budget["physical_headers"] > task.BUILTIN_MAX_ENTRIES:
             raise ValueError("image builtin physical tar header bound exceeded")
         if header[257:265] != b"ustar\x0000":
             raise ValueError("INCOMPLETE: image builtin tar requires plain POSIX ustar/PAX headers")
@@ -491,15 +533,19 @@ def extract_builtin_tar(stream, artifacts: AttemptDirectory, *, deadline, watche
         if member.isdir() and name.endswith("/"):
             name = name[:-1]
         name = task.relative_path(name)
-        if "\\" in name or "\n" in name or "\r" in name \
-                or name != "include" and not name.startswith("include/") \
-                or name in seen or len(seen) >= task.BUILTIN_MAX_ENTRIES:
+        valid_path = name == root_name if image_archive is not None \
+            else name == "include" or name.startswith("include/")
+        if "\\" in name or "\n" in name or "\r" in name or not valid_path \
+                or name in seen or budget.get("logical_entries", 0) >= task.BUILTIN_MAX_ENTRIES:
             raise ValueError("image builtin tar path/duplicate/count differs")
-        if not seen and (name != "include" or not member.isdir()):
+        if not seen and image_archive is None and (name != "include" or not member.isdir()):
             raise ValueError("image builtin tar must start with its single include directory")
         seen.add(name)
+        budget["logical_entries"] = budget.get("logical_entries", 0) + 1
         state["logical_entries"] = len(seen)
         if member.isdir():
+            if image_archive is not None:
+                raise ValueError("image archive tar must contain only its regular basename member")
             if member.size != 0:
                 raise ValueError("image builtin tar directory has content")
             if name != "include":
@@ -510,14 +556,16 @@ def extract_builtin_tar(stream, artifacts: AttemptDirectory, *, deadline, watche
                     os.mkdir(path.name, mode=0o700, dir_fd=parent)
             directories.add(name)
             continue
-        if name == "include" or Path(name).parent.as_posix() not in directories \
-                or type(member.size) is not int or not 0 <= member.size <= task.BUILTIN_MAX_FILE:
+        if image_archive is None and (name == "include" or Path(name).parent.as_posix() not in directories) \
+                or type(member.size) is not int \
+                or not 0 <= member.size <= (task.MAX_FILE if image_archive is not None else task.BUILTIN_MAX_FILE):
             raise ValueError("image builtin tar file size/parent differs")
         total += member.size
+        budget["payload_bytes"] = budget.get("payload_bytes", 0) + member.size
         state["payload_bytes"] = total
-        if total > task.BUILTIN_MAX_BYTES:
+        if budget["payload_bytes"] > task.BUILTIN_MAX_BYTES:
             raise ValueError("image builtin tar total file bytes exceeded")
-        relative = name[len("include/"):]
+        relative = name if image_archive is not None else name[len("include/"):]
         destination = copy_root / relative
         digest, remaining = hashlib.sha256(), member.size
         with task.directory_fd(destination.parent) as parent:
@@ -539,11 +587,15 @@ def extract_builtin_tar(stream, artifacts: AttemptDirectory, *, deadline, watche
         padding = (-member.size) % 512
         if padding and any(metadata(padding)):
             raise ValueError("nonzero image builtin tar file padding")
-        files[str(task.IMAGE_BUILTIN_ROOT / relative)] = {
+        files[image_archive if image_archive is not None else str(task.IMAGE_BUILTIN_ROOT / relative)] = {
             "bytes": member.size, "sha256": digest.hexdigest(),
         }
     if not files:
         raise ValueError("image builtin tar has no headers")
+    if image_archive is not None:
+        if set(files) != {image_archive}:
+            raise ValueError("image archive tar file set differs")
+        return files
     data = b"".join((json.dumps({"path": path, **identity}, sort_keys=True) + "\n").encode()
                     for path, identity in sorted(files.items()))
     if len(data) > task.BUILTIN_MAX_MANIFEST:
@@ -560,6 +612,15 @@ def check_builtin_seals(input_dir: Path, expected: dict, *, deadline=None) -> di
         owned=True, deadline=deadline)
     if task.image_builtin_identity(observed) != task.image_builtin_identity(expected):
         raise ValueError("independently retained image builtin input seals changed")
+    return observed
+
+
+def check_image_link_seals(input_dir: Path, expected: dict, *, deadline=None) -> dict:
+    observed = task.image_link_seal(input_dir / task.IMAGE_LINK_MANIFEST,
+                                   input_dir / task.IMAGE_LINK_COPY, deadline=deadline)
+    if json.dumps(task.portable_image_links(observed), sort_keys=True) != json.dumps(
+            task.portable_image_links(expected), sort_keys=True):
+        raise ValueError("independent image archive seals changed")
     return observed
 
 
@@ -931,9 +992,10 @@ def validate_container(value: dict, identifier: str, name: str, path: Path, atte
 class BuiltinCopyStream:
     """Drain both Docker pipes while exposing only bounded tar reads."""
 
-    def __init__(self, process, stderr, *, deadline, watcher, state):
+    def __init__(self, process, stderr, *, deadline, watcher, state, budget=None):
         self.process, self.stderr = process, stderr
         self.deadline, self.watcher, self.state = deadline, watcher, state
+        self.budget = budget if budget is not None else {}
         self.buffer = bytearray()
         self.selector = selectors.DefaultSelector()
         self.selector.register(process.stdout, selectors.EVENT_READ, 0)
@@ -945,7 +1007,7 @@ class BuiltinCopyStream:
             raise ValueError("image builtin copy timeout")
         self.watcher.sample()
         for key, _ in self.selector.select(0.25):
-            remaining = BUILTIN_MAX_STREAM - self.state["stream_bytes"] if key.data == 0 \
+            remaining = BUILTIN_MAX_STREAM - self.budget.get("transport_bytes", 0) if key.data == 0 \
                 else task.MAX_JSON - self.state["stderr_bytes"]
             block = os.read(key.fileobj.fileno(), min(65536, remaining + 1))
             if not block:
@@ -955,7 +1017,8 @@ class BuiltinCopyStream:
                 continue
             if key.data == 0:
                 self.state["stream_bytes"] += len(block)
-                if self.state["stream_bytes"] > BUILTIN_MAX_STREAM:
+                self.budget["transport_bytes"] = self.budget.get("transport_bytes", 0) + len(block)
+                if self.budget["transport_bytes"] > BUILTIN_MAX_STREAM:
                     raise ValueError("image builtin copy stream byte bound exceeded")
                 self.buffer.extend(block)
             else:
@@ -1058,10 +1121,22 @@ class DockerCLI:
     def inspect(self, identifier):
         return json_inspect(self.call(["container", "inspect", identifier]).stdout)
 
-    def copy_image_builtins(self, identifier, consume, *, deadline, watcher, stderr, state):
+    def copy_image_builtins(self, identifier, consume, *, deadline, watcher, stderr, state, budget=None):
+        return self._copy_image_file(identifier, task.IMAGE_BUILTIN_ROOT, consume, deadline=deadline,
+                                     watcher=watcher, stderr=stderr, state=state, budget=budget)
+
+    def copy_image_link_input(self, identifier, index, consume, *, deadline, watcher, stderr, state, budget):
+        if type(index) is not int or index not in (0, 1):
+            raise ValueError("unknown fixed image link input index")
+        return self._copy_image_file(identifier, Path(task.IMAGE_LINK_INPUTS[index]), consume,
+                                     deadline=deadline, watcher=watcher, stderr=stderr, state=state, budget=budget)
+
+    def _copy_image_file(self, identifier, source, consume, *, deadline, watcher, stderr, state, budget):
         if not re.fullmatch(r"[0-9a-f]{64}", identifier):
             raise ValueError("image builtin copy requires the full controlled container ID")
-        args = ["container", "cp", f"{identifier}:{task.IMAGE_BUILTIN_ROOT}", "-"]
+        if source not in (task.IMAGE_BUILTIN_ROOT, *(Path(path) for path in task.IMAGE_LINK_INPUTS)):
+            raise ValueError("image copy path outside the exact allowlist")
+        args = ["container", "cp", f"{identifier}:{source}", "-"]
         state.update(command=args, stream_bytes=0, stderr_bytes=0, raw_returncode=None)
         reader = None
         with subprocess.Popen(
@@ -1070,7 +1145,8 @@ class DockerCLI:
             pass_fds=getattr(self, "client_fds", ()),
         ) as process:
             try:
-                reader = BuiltinCopyStream(process, stderr, deadline=deadline, watcher=watcher, state=state)
+                reader = BuiltinCopyStream(process, stderr, deadline=deadline, watcher=watcher,
+                                           state=state, budget=budget)
                 value = consume(reader)
                 reader.finish()
                 if process.returncode != 0:
@@ -1196,15 +1272,19 @@ def prepared_inventory(path: Path, profile: str = task.CONTROL) -> dict:
 
 
 def validate_task_result(output: Path, path: Path, observed_exit: int,
-                         profile: str = task.CONTROL, *, image_builtins=None, deadline=None) -> dict:
+                         profile: str = task.CONTROL, *, image_builtins=None, deadline=None,
+                         image_link_inputs=None) -> dict:
     fsize = task.process_fsize(profile)
     value = task.strict_json(task.read_bytes(output / "task-result.json"))
+    expected_command = task.fixed_command(profile) if profile in task.TREATMENT_PROFILES else task.fixed_command()
+    if profile == task.COMPILE_LINK_PROFILE and value.get("private_ubt") is not None \
+            and value.get("command") == task.fixed_command(profile, private_ubt=True):
+        expected_command = task.fixed_command(profile, private_ubt=True)
     if type(value.get("schema_version")) is not int or value["schema_version"] != 1 \
             or type(value.get("task_exit")) is not int or value.get("scope") != task.SCOPE \
             or any(flag is not False for flag in value["scope"].values()) \
             or value.get("bridge") != "NOT_IMPLEMENTED" \
-            or value.get("command") != (task.fixed_command(profile) if profile in task.TREATMENT_PROFILES
-                                        else task.fixed_command()) \
+            or value.get("command") != expected_command \
             or value.get("cwd") != "/workspace/unreal-engine/Engine/Source" \
             or value.get("environment") != task.build_environment() \
             or value.get("task_exit") != observed_exit:
@@ -1240,6 +1320,14 @@ def validate_task_result(output: Path, path: Path, observed_exit: int,
             raise ValueError("compile-only task support, scope, or no-stage evidence differs")
         if profile == task.COMPILE_LINK_PROFILE:
             final_link = check_link_support(output.parent / "input", value.get("link_helper_source"))
+            check_private_support(output.parent / "input", value.get("private_support_sources"))
+            if image_link_inputs is None:
+                raise ValueError("no independent image archive input seals")
+            image_link_inputs = check_image_link_seals(
+                output.parent / "input", image_link_inputs, deadline=deadline)
+            if json.dumps(value.get("image_link_seals"), sort_keys=True) != json.dumps(
+                    task.portable_image_links(image_link_inputs), sort_keys=True):
+                raise ValueError("task image archive seals differ from host authority")
     task.validate_process_errors(value.get("ubt_exit"), value.get("errors"))
     if value.get("status") in ("MISSING_DEPENDENCY", "BUILD_TASK_FAILED"):
         if observed_exit == 0 or not value.get("errors") \
@@ -1314,9 +1402,18 @@ def validate_task_result(output: Path, path: Path, observed_exit: int,
         if any(("carla", relative) in before for relative in (task.BINARY, task.RECEIPT)):
             raise ValueError("final-link input contained cached final products")
         if value.get("link_evidence") is not None:
+            private_proof = validate_private_tool(
+                output, roots, value.get("private_ubt"), value["private_support_sources"], deadline=deadline)
+            if value.get("command") != task.fixed_command(profile, private_ubt=True):
+                raise ValueError("final link did not use the verified private UBT")
+            if final_link.link_preflight(roots, task_api=task.evidence_api(),
+                                         deadline=deadline or time.monotonic() + 1800,
+                                         private_ubt=private_proof) != value.get("link_preflight"):
+                raise ValueError("final-link preflight audit changed")
             linked = final_link.validate_final_link_evidence(
                 output, roots, value["link_evidence"], before, after,
-                task_api=task.evidence_api(), compile_evidence=proof, tools=tools)
+                task_api=task.evidence_api(), compile_evidence=proof, tools=tools,
+                image_link_inputs=image_link_inputs, deadline=deadline)
     classification = task.classify(before, after, actions, ubt_exit,
                                    profile=profile, compile_evidence=proof, link_evidence=linked) if support is not None \
         else task.classify(before, after, actions, ubt_exit)
@@ -1369,7 +1466,7 @@ def plan(path: Path, profile: str = task.CONTROL) -> dict:
             "image_builtin_policy": builtin_policy()}
            if profile in task.TREATMENT_PROFILES else {}),
         **({"preparation_schema": 3, "treatment_profile": task.COMPILE_ONLY_PROFILE,
-            "derived_commands_max": 37, "derived_bytes": 16 * task.GIB}
+            "derived_commands_max": 38, "derived_bytes": 16 * task.GIB}
            if profile == task.COMPILE_LINK_PROFILE else {}),
         "snapshot_roots": value_roots(path),
         "limits": {"cpus": 2, "jobs": 2, "memory": MEMORY, "memory_swap": MEMORY,
@@ -1397,7 +1494,8 @@ def execute(path: Path, docker_factory=DockerCLI, profile: str = task.CONTROL) -
         "report_persisted": False, "report_retained_via_fd": False,
     }
     docker = identifier = prep = receipt = seals = None
-    artifacts = monitor = support = builtin_monitor = image_builtins = link_identity = None
+    artifacts = monitor = support = builtin_monitor = image_builtins = link_identity = image_links = None
+    private_sources = None
     builtin_attempted = False
 
     def fail(stage, error):
@@ -1442,6 +1540,11 @@ def execute(path: Path, docker_factory=DockerCLI, profile: str = task.CONTROL) -
                     _, link_identity = task.load_fixed_module(HERE / task.LINK_HELPER, "ue_final_link_evidence")
                     artifacts.write_new("input/" + task.LINK_HELPER, task.read_bytes(HERE / task.LINK_HELPER))
                     result["link_helper_source"] = link_identity
+                    private_sources = {}
+                    for filename, source in private_support_paths().items():
+                        private_sources[filename] = task.file_identity(source)
+                        artifacts.write_new("input/" + filename, task.read_bytes(source))
+                    result["private_support_sources"] = private_sources
             data = task.read_bytes(HERE / "isolated_build_task.py", task.MAX_JSON)
             if task.file_identity(HERE / "isolated_build_task.py", task.MAX_JSON) != TASK_SOURCE_IDENTITY:
                 raise ValueError("reviewed task source changed since launcher import")
@@ -1454,6 +1557,7 @@ def execute(path: Path, docker_factory=DockerCLI, profile: str = task.CONTROL) -
                 check_compile_support(attempt / "input", support[3], profile=profile)
                 if link_identity is not None:
                     check_link_support(attempt / "input", link_identity)
+                    check_private_support(attempt / "input", private_sources)
             for source, _ in mount_table(path, attempt).values():
                 pins.add(source)
             pins.check()
@@ -1475,6 +1579,7 @@ def execute(path: Path, docker_factory=DockerCLI, profile: str = task.CONTROL) -
                 check_deadline()
                 copy_deadline = min(host_deadline, time.monotonic() + task.BUILTIN_MAX_SECONDS)
                 result["image_builtin_extraction"] = {}
+                extraction_budget = {} if profile == task.COMPILE_LINK_PROFILE else None
                 builtin_attempted = True
                 builtin_monitor = DiskMonitor(path, pins)
                 try:
@@ -1483,10 +1588,32 @@ def execute(path: Path, docker_factory=DockerCLI, profile: str = task.CONTROL) -
                         image_builtins = docker.copy_image_builtins(
                             identifier, lambda stream: extract_builtin_tar(
                                 stream, artifacts, deadline=copy_deadline, watcher=builtin_monitor,
-                                state=result["image_builtin_extraction"]),
+                                state=result["image_builtin_extraction"], budget=extraction_budget),
                             deadline=copy_deadline, watcher=builtin_monitor, stderr=stderr,
-                            state=result["image_builtin_extraction"])
+                            state=result["image_builtin_extraction"],
+                            **({"budget": extraction_budget} if extraction_budget is not None else {}))
                     result["image_builtin_seals"] = task.image_builtin_identity(image_builtins)
+                    if profile == task.COMPILE_LINK_PROFILE:
+                        artifacts.pins.mkdir(attempt / "input", task.IMAGE_LINK_COPY)
+                        result["image_link_extraction"], extracted = [], {}
+                        for index, source in enumerate(task.IMAGE_LINK_INPUTS):
+                            state = {}
+                            result["image_link_extraction"].append(state)
+                            with artifacts.open_new(f"image-link-{index}.stderr") as stderr:
+                                extracted.update(docker.copy_image_link_input(
+                                    identifier, index, lambda stream, source=source, state=state: extract_builtin_tar(
+                                        stream, artifacts, deadline=copy_deadline, watcher=builtin_monitor,
+                                        state=state, budget=extraction_budget, image_archive=source),
+                                    deadline=copy_deadline, watcher=builtin_monitor, stderr=stderr,
+                                    state=state, budget=extraction_budget))
+                        artifacts.write_new("input/" + task.IMAGE_LINK_MANIFEST, b"".join(
+                            (json.dumps({"path": source, **identity}, sort_keys=True) + "\n").encode()
+                            for source, identity in sorted(extracted.items())))
+                        image_links = task.image_link_seal(
+                            attempt / "input" / task.IMAGE_LINK_MANIFEST, attempt / "input" / task.IMAGE_LINK_COPY,
+                            deadline=copy_deadline)
+                        result["image_link_seals"] = task.portable_image_links(image_links)
+                        result["image_extraction_budget"] = extraction_budget.copy()
                 finally:
                     try:
                         if builtin_monitor.active:
@@ -1508,8 +1635,11 @@ def execute(path: Path, docker_factory=DockerCLI, profile: str = task.CONTROL) -
                 check_compile_support(attempt / "input", support[3], builtin_package=builtin_attempted, profile=profile)
                 if link_identity is not None:
                     check_link_support(attempt / "input", link_identity)
+                    check_private_support(attempt / "input", private_sources)
                 image_builtins = check_builtin_seals(
                     attempt / "input", image_builtins, deadline=host_deadline)
+                if image_links is not None:
+                    image_links = check_image_link_seals(attempt / "input", image_links, deadline=host_deadline)
             pins.check()
             # Full hashing can take time; inspect effective settings again at the start boundary.
             observed = docker.inspect(identifier)
@@ -1519,8 +1649,11 @@ def execute(path: Path, docker_factory=DockerCLI, profile: str = task.CONTROL) -
                 check_compile_support(attempt / "input", support[3], builtin_package=builtin_attempted, profile=profile)
                 if link_identity is not None:
                     check_link_support(attempt / "input", link_identity)
+                    check_private_support(attempt / "input", private_sources)
                 image_builtins = check_builtin_seals(
                     attempt / "input", image_builtins, deadline=host_deadline)
+                if image_links is not None:
+                    image_links = check_image_link_seals(attempt / "input", image_links, deadline=host_deadline)
                 if task.file_identity(attempt / "input/isolated_build_task.py", task.MAX_JSON) != task_hash:
                     raise ValueError("fixed task source changed at start boundary")
             pins.check()
@@ -1573,7 +1706,8 @@ def execute(path: Path, docker_factory=DockerCLI, profile: str = task.CONTROL) -
             check_deadline()
             built = validate_task_result(
                 attempt / "output", path, state["ExitCode"], profile,
-                image_builtins=image_builtins, deadline=host_deadline) if image_builtins is not None \
+                image_builtins=image_builtins, deadline=host_deadline,
+                image_link_inputs=image_links) if image_builtins is not None \
                 else validate_task_result(attempt / "output", path, state["ExitCode"], profile)
             check_deadline()
             pins.check()
@@ -1620,8 +1754,11 @@ def execute(path: Path, docker_factory=DockerCLI, profile: str = task.CONTROL) -
                     check_compile_support(attempt / "input", support[3], builtin_package=builtin_attempted, profile=profile)
                     if link_identity is not None:
                         check_link_support(attempt / "input", link_identity)
+                        check_private_support(attempt / "input", private_sources)
                     if image_builtins is not None:
                         check_builtin_seals(attempt / "input", image_builtins)
+                    if image_links is not None:
+                        check_image_link_seals(attempt / "input", image_links)
                 except (OSError, ValueError) as error:
                     fail("compile-support", error)
             if builtin_monitor is not None:

@@ -81,6 +81,12 @@ class FinalLinkTests(unittest.TestCase):
             build.put(fixture.run / "preparation.json", json.dumps(fixture.receipt).encode())
             build.put(fixture.support / task.LINK_HELPER,
                       (ROOT / "scripts/carla" / task.LINK_HELPER).read_bytes())
+            build.put(fixture.support / task.PRIVATE_HELPER,
+                      (ROOT / "scripts/carla" / task.PRIVATE_HELPER).read_bytes())
+            build.put(fixture.support / "patches" / task.PRIVATE_PATCH,
+                      (ROOT / "scripts/carla/patches" / task.PRIVATE_PATCH).read_bytes())
+            build.put(fixture.support.parent.parent / "config/carla" / task.PRIVATE_CATALOG,
+                      (ROOT / "config/carla" / task.PRIVATE_CATALOG).read_bytes())
             source = (ROOT / "scripts/carla/ue_compile_evidence.py").read_text()
             parser_functions = [
                 ast.get_source_segment(source, node) for node in ast.parse(source).body
@@ -121,7 +127,6 @@ class FinalLinkTests(unittest.TestCase):
             original_support = task.link_support
             def support():
                 helper, identity = original_support()
-                helper.link_preflight = mock.Mock()  # Explicit synthetic cohort, never production approval.
                 if fixture.link_mode == "timeout":
                     collect = helper.collect_final_link_evidence
                     def bounded(*args, **kwargs):
@@ -129,6 +134,20 @@ class FinalLinkTests(unittest.TestCase):
                         return collect(*args, **kwargs)
                     helper.collect_final_link_evidence = bounded
                 return helper, identity
+            original_private = task.private_support
+            private_proof = {"status": "PRIVATE_UBT_BUILT", "source_commit":
+                             "5502950e1644fc3863fbd7274150d36c7ff3523c", "exit": 0,
+                             "synthetic_fixture_only": True}
+            def private_support():
+                helper, catalog, patch, sources = original_private()
+                def synthetic_bootstrap(roots, output, **kwargs):
+                    (output / "private-ubt").mkdir(mode=0o700)
+                    task.write_json(output / "private-ubt/private-ubt.json", private_proof)
+                    return {"path": "private-ubt/private-ubt.json",
+                            **task.file_identity(output / "private-ubt/private-ubt.json")}
+                helper.build_private_ubt = synthetic_bootstrap
+                helper.validate_private_ubt = lambda *args, **kwargs: private_proof
+                return helper, catalog, patch, sources
             original_api = task.evidence_api
             def api():
                 value = original_api()
@@ -161,6 +180,8 @@ class FinalLinkTests(unittest.TestCase):
                 return actual_popen([sys.executable, "-I", "-B", "-S", "-c", program, args[1]], **kwargs)
             with mock.patch.object(fixture, "build", side_effect=ubt), \
                     mock.patch.object(task, "link_support", side_effect=support), \
+                    mock.patch.object(task, "private_support", side_effect=private_support), \
+                    mock.patch.object(runner, "validate_private_tool", return_value=private_proof), \
                     mock.patch.object(task, "evidence_api", side_effect=api), \
                     mock.patch.object(subprocess, "Popen", side_effect=popen):
                 yield fixture
@@ -341,14 +362,20 @@ class FinalLinkTests(unittest.TestCase):
             proof = json.loads((output / "selected/compile-evidence.json").read_bytes())
             value = link.validate_final_link_evidence(
                 output, mapped, built["link_evidence"], before, after,
-                task_api=api, compile_evidence=proof, tools=built["tools"])
+                task_api=api, compile_evidence=proof, tools=built["tools"],
+                image_link_inputs=task.image_link_seal(
+                    output.parent / "input" / task.IMAGE_LINK_MANIFEST,
+                    output.parent / "input" / task.IMAGE_LINK_COPY))
             self.assertEqual(value["status"], "FINAL_LINK_PASS_PARTIAL")
             build.put(mapped["carla"] / fixture.object_path.relative_to(fixture.roots["carla"]),
                       fixture_elf(kind=1, symbols=("wrong",)))
             with self.assertRaisesRegex(ValueError, "after inventory|input binding"):
                 link.validate_final_link_evidence(
                     output, mapped, built["link_evidence"], before, after,
-                    task_api=api, compile_evidence=proof, tools=built["tools"])
+                    task_api=api, compile_evidence=proof, tools=built["tools"],
+                    image_link_inputs=task.image_link_seal(
+                        output.parent / "input" / task.IMAGE_LINK_MANIFEST,
+                        output.parent / "input" / task.IMAGE_LINK_COPY))
 
     def test_cached_final_product_and_helper_mutation_are_rejected(self):
         with self.case() as fixture:

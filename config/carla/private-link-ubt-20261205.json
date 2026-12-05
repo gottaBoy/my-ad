@@ -1,0 +1,50 @@
+{
+  "schema_version": 1,
+  "profile": "ue-gbh-compile-link-20261205",
+  "source_commit": "5502950e1644fc3863fbd7274150d36c7ff3523c",
+  "changes": [
+    {
+      "path": "Engine/Source/Programs/UnrealBuildTool/Platform/Linux/LinuxToolChain.cs",
+      "origin": "FIXED_GIT_BLOB",
+      "blob": "2107a5f9a92a1c1df022790c57cc2fb4ba04296c",
+      "base": {
+        "bytes": 71692,
+        "sha256": "c4f4fa7eb912e23584332c4ddba50d4a41d2ff8cffed020af097f22e7ebe484b"
+      },
+      "treated": {
+        "bytes": 70054,
+        "sha256": "61cda997ab56f98bb08b17c4a11c829970ccd7568036329530bc018c8edc9f9d"
+      }
+    },
+    {
+      "path": "Engine/Source/Programs/UnrealBuildTool/Configuration/UEBuildTarget.cs",
+      "origin": "FIXED_GIT_BLOB",
+      "blob": "8c53a634d0cb8a90d99554fea3100854559067e0",
+      "base": {
+        "bytes": 245762,
+        "sha256": "e79283ceb59a467c1f9b8e9041b97010f77772f660af469b38f443bb2a12aa6c"
+      },
+      "treated": {
+        "bytes": 244906,
+        "sha256": "061ce3221cefaa2550314f5157383b80caab94b3d6c6843647530f5ea8bde83b"
+      }
+    },
+    {
+      "path": "Engine/Source/Programs/Shared/EpicGames.Build/Unreal.cs",
+      "origin": "DEPENDENCY_SNAPSHOT",
+      "blob": null,
+      "base": {
+        "bytes": 20024,
+        "sha256": "4e9d99ec9e8393d4d1fc4a3d2aced86742cdf1eaaffbcf65db945a199e9e7135"
+      },
+      "treated": {
+        "bytes": 17637,
+        "sha256": "8289cab6a0d3a4dc94e95a3822b05f07536d1a7addc94a0a2db7da60ccc2345c"
+      }
+    }
+  ],
+  "patch": {
+    "bytes": 10884,
+    "sha256": "c60f109dcfed1cedaaccf1bd091fd82ad2d13b25410142960d351560409dd990"
+  }
+}

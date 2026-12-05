@@ -215,6 +215,11 @@ class Fixture:
 
     def task_run(self, output, mode, profile=task.CONTROL):
         command = FIXED_COMMAND + (["-NoLink"] if profile == task.COMPILE_ONLY_PROFILE else [])
+        def fixed(*args, private_ubt=False):
+            value = command.copy()
+            if private_ubt:
+                value[1] = "/output/private-ubt/bin/UnrealBuildTool.dll"
+            return value
         def build(out, **kwargs):
             self.build_options = kwargs
             return self.build(out, mode)
@@ -224,8 +229,17 @@ class Fixture:
                 output.parent / "input" / task.IMAGE_BUILTIN_MANIFEST, self.image_root,
                 owned=False, **kwargs),
         ) if profile in task.TREATMENT_PROFILES else nullcontext()
+        original_image_links = task.image_link_seal
+        def image_links(manifest, files_root, *, actual=False, **kwargs):
+            value = original_image_links(
+                manifest, self.image_link_root if actual else files_root, **kwargs)
+            if actual:
+                value["files_root"] = task.IMAGE_LINK_ROOT
+            return value
+        archive_loader = mock.patch.object(task, "image_link_seal", side_effect=image_links) \
+            if profile == task.COMPILE_LINK_PROFILE else nullcontext()
         with mock.patch.object(task, "ROOTS", self.roots), \
-                mock.patch.object(task, "fixed_command", return_value=command), \
+                mock.patch.object(task, "fixed_command", side_effect=fixed), \
                 mock.patch.object(task, "tool_identities", return_value=fake_tools()), \
                 mock.patch.object(task, "image_link_input_identities", return_value={
                     name: {"resolved_path": name, "bytes": 7, "sha256": "a" * 64}
@@ -234,6 +248,7 @@ class Fixture:
                 mock.patch.object(task, "run_build", side_effect=build), \
                 mock.patch.object(task, "HERE", output.parent / "input"), \
                 builtin_loader, \
+                archive_loader, \
                 mock.patch.object(task.resource, "setrlimit"), \
                 mock.patch.object(task.resource, "getrlimit", return_value=(task.process_fsize(profile),) * 2), \
                 mock.patch.object(task.shutil, "disk_usage", return_value=FREE_SPACE):
@@ -317,7 +332,7 @@ class FakeDocker:
             self.mutate(value, self)
         return value
 
-    def copy_image_builtins(self, identifier, consume, *, deadline, watcher, stderr, state):
+    def copy_image_builtins(self, identifier, consume, *, deadline, watcher, stderr, state, budget=None):
         self.calls.append("copy-builtins")
         self.copy_deadline = deadline
         if self.started or self.running:
@@ -326,6 +341,18 @@ class FakeDocker:
         state.update(
             command=["container", "cp", f"{identifier}:{task.IMAGE_BUILTIN_ROOT}", "-"],
             stream_bytes=len(data), stderr_bytes=0, raw_returncode=0)
+        watcher.sample(force=True)
+        value = consume(io.BytesIO(data))
+        watcher.sample(force=True)
+        return value
+
+    def copy_image_link_input(self, identifier, index, consume, *, deadline, watcher, stderr, state, budget):
+        self.calls.append("copy-image-link-" + str(index))
+        source = task.IMAGE_LINK_INPUTS[index]
+        data = builtin_tar([(Path(source).name, tarfile.REGTYPE,
+                             (self.fixture.image_link_root / Path(source).name).read_bytes(), "")])
+        state.update(command=["container", "cp", f"{identifier}:{source}", "-"],
+                     stream_bytes=len(data), stderr_bytes=0, raw_returncode=0)
         watcher.sample(force=True)
         value = consume(io.BytesIO(data))
         watcher.sample(force=True)
@@ -470,6 +497,10 @@ class CompileFixture(Fixture):
         self.image_root = base / "fixture-image-builtins"
         for relative, data in BUILTIN_FIXTURE_FILES.items():
             put(self.image_root / relative, data)
+        self.image_link_root = base / "fixture-image-link-inputs"
+        for source in task.IMAGE_LINK_INPUTS:
+            put(self.image_link_root / Path(source).name, b"!<arch>\n")
+            (self.image_link_root / Path(source).name).chmod(0o600)
         original_rows = [
             json.loads(line) for line in (self.run / "snapshot-manifest.jsonl").read_bytes().splitlines()
         ]

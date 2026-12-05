@@ -27,8 +27,11 @@ existing readonly task package. It requires actual six-TU/PCH proof, real UBT an
 container exit 0, a new ARM64 ELF and matching target receipt. It supports one
 unique inventoried final clang++ response and exact retained UBT invocation.
 One controlled replay changes only final output and adds fixed lld map/cref/trace
-diagnostics; total commands are at most 36 E3 plus one link, with selected/link
-products sharing 16 GiB and the existing deadline/disk limits.
+diagnostics. The approved T7.5 allowance is 38 derived/proof/bootstrap invocations:
+36 E3, one link replay and one offline dotnet build, plus the existing primary
+UBT invocation. All descendants share the original four hours, pids, CPU and
+memory limits. Private sources/tool outputs and selected/link products share
+16 GiB; the count is not a bound on individual MSBuild descendant processes.
 
 The host reconstructs original/derived argv, reparses response inputs, rehashes
 retained files and snapshot objects/archives, checks the real exit, parses ELF
@@ -43,9 +46,61 @@ UNKNOWN, full-action binding false, bridge NOT_IMPLEMENTED and runtime flags fal
 The initial supported link form is intentionally narrow: GNU clang driver
 responses, explicit canonical snapshot input paths, regular AArch64 ELF objects
 or ordinary archives, and the exact safe flag set in the helper. Generic `-l`
-resolution, linker scripts, implicit/unsealed inputs and image archive paths
-have no acceptance fallback. Image inputs require the separately approved exact
-two-archive extraction/seal extension, not host `/usr` reads.
+resolution, linker scripts and implicit/unsealed inputs have no acceptance
+fallback. The two approved image archive paths have independent host input
+copies and task verification against actual immutable image files; the host
+does not substitute its `/usr` for image authority.
+
+## Private Bootstrap Checkpoint
+
+`ue_private_link_ubt.py` is an adjacent no-CLI helper copied/sealed with its fixed
+JSON catalog and default-whitespace patch. Only the link profile may select its
+new `/output/private-ubt/bin/UnrealBuildTool.dll`; old commands remain unchanged.
+The fixed offline invocation uses `dotnet build --no-restore --configuration
+Development --maxcpucount:2 --nologo` on the copied project. The helper records
+original inputs, proposed source bytes, actual process exit/logs, copied source
+identities and generated DLL/deps/runtimeconfig/shared assembly identities.
+Host validation reconstructs the proposal and closure, verifies copied sources
+and original sources, rejects probing/native runtime fallback, and checks both
+new generated and sealed bin layouts. It accepts no preexisting private tree.
+
+The exact source proposal changes only LinuxToolChain strict unresolved policy
+and direct clang action, UEBuildTarget post-build script suppression, and private
+EpicGames.Build root/private-DLL discovery. Root discovery binds the real
+`/workspace/unreal-engine/Engine/Build/Build.version` and rejects root overrides;
+child metadata/dynamic compilation resolves the same private DLL. The third
+source is honestly labelled dependency snapshot, with no fabricated Git blob.
+
+| Source | Base Bytes / SHA256 | Treated Bytes / SHA256 |
+| --- | --- | --- |
+| LinuxToolChain.cs | 71692 / `c4f4fa7eb912e23584332c4ddba50d4a41d2ff8cffed020af097f22e7ebe484b` | 70054 / `61cda997ab56f98bb08b17c4a11c829970ccd7568036329530bc018c8edc9f9d` |
+| UEBuildTarget.cs | 245762 / `e79283ceb59a467c1f9b8e9041b97010f77772f660af469b38f443bb2a12aa6c` | 244906 / `061ce3221cefaa2550314f5157383b80caab94b3d6c6843647530f5ea8bde83b` |
+| Shared/EpicGames.Build/Unreal.cs | 20024 / `4e9d99ec9e8393d4d1fc4a3d2aced86742cdf1eaaffbcf65db945a199e9e7135` | 17637 / `8289cab6a0d3a4dc94e95a3822b05f07536d1a7addc94a0a2db7da60ccc2345c` |
+
+Catalog: 1615 bytes, SHA256
+`2968281bce4dd40c8b151596ba7adf8a0a129f233a799df5eab6004029848422`.
+Patch: 10884 bytes, SHA256
+`c60f109dcfed1cedaaccf1bd091fd82ad2d13b25410142960d351560409dd990`.
+A bounded read of all three actual base sources (337478 bytes) verified every
+base/treated hash and exact generated patch; no source was applied or compiled.
+
+The host adds stopped-container streams only for exact
+`/usr/lib/llvm-18/lib/libc++.a` and `libc++abi.a`. Across the builtin header and
+both archive streams, one shared deadline/budget enforces 120 seconds,
+160 MiB serialized, 16 MiB metadata/padding/trailer, 64 KiB per PAX,
+16384 physical/logical entries and 128 MiB payload. Headers retain 8 MiB per
+file; an archive must be one regular exact basename with no extra directory
+layer, links or special entries. Sorted full-path manifests bind private
+readonly copies. Task validation hashes actual image archives while host
+validation hashes its own retained copies. File, manifest, helper and image
+identity drift fails.
+
+This checkpoint deliberately refuses external package folders, unresolved source
+items/globs, executable MSBuild targets/imports and ambient Directory.Build files
+before starting the bootstrap. It is structural implementation, not a claim
+that the real projects already satisfy this gate. The exact transitive assets
+union and a separately approved/readable package cohort remain required;
+the preliminary single-UBT assets observation is not the complete union.
 
 ## Concrete Current-Cohort Stop
 
@@ -75,15 +130,22 @@ INCOMPLETE; no private DLL has been built.
 ## Verification And Limits
 
 The existing isolated-build module passes 139 methods; the focused T7 module
-passes 14 methods with zero skips. Focused T7 tests exercise
+passes 14 methods and the private bootstrap/archive module passes 15 methods
+with zero skips. Focused T7 tests exercise
 synthetic ELF/link protocol success and host checks, mapping/freshness, missing
 and forged evidence, ignored-unresolved flags, wrong architecture/tool/output,
 tool/input drift, copied isolated imports, raw exits, timeout/log/disk failure and
 the concrete stock-cohort rejection. Protocol subprocesses are Python only,
 bounded to two affinity CPUs, 1 GiB address space, core 0, 3 CPU seconds, wall/file
 limits. Synthetic output is not actual C++/pthread/UE link proof.
+Bootstrap fixtures also cover an independently reconstructed synthetic success,
+cached-output rejection, original/copied source and output mutations, missing or
+forged manifests, external NuGet/unknown MSBuild input refusal, raw failure and
+timeout exits, log/disk bounds, managed layout/probing rejection and isolated
+adjacent imports. Archive fixtures cover aggregate second-stream bounds, exact
+mapping, header/archive size distinction, invalid members and sealed-copy drift.
 
-Actual T7 execution, final T8 cohort freezing, private tool bootstrap/provenance,
+Actual T7 execution, final T8 cohort freezing, real private tool bootstrap/provenance,
 independent review, complete module combination and diagnostic hash registry
 integration remain coordinator gates. No Docker, full preparation, genuine UE
 compiler/linker/preprocessor, target, shader, device, runtime or GPU executed.

@@ -30,6 +30,9 @@ COMPILE_LINK_PROFILE = "ue-gbh-compile-link-20261205"
 PROFILES = (CONTROL, DOTNET_FSIZE_PROFILE, COMPILE_ONLY_PROFILE, COMPILE_LINK_PROFILE)
 TREATMENT_PROFILES = (COMPILE_ONLY_PROFILE, COMPILE_LINK_PROFILE)
 LINK_HELPER = "ue_final_link_evidence.py"
+PRIVATE_HELPER = "ue_private_link_ubt.py"
+PRIVATE_CATALOG = "private-link-ubt-20261205.json"
+PRIVATE_PATCH = "ue-private-link-ubt-20261205.patch"
 COMPILE_HELPERS = ("ue_compile_profile.py", "ue_compile_evidence.py")
 COMPILE_CATALOG = "ue-compile-only-20261205.json"
 IMAGE_ID = "sha256:6dd61c0cc7b860865e1b2ef14a54af1a097d7f6e5fed4a0bb9407a6cec79a064"
@@ -85,6 +88,9 @@ IMAGE_TOOL_LINKS = {
 IMAGE_LINK_INPUTS = (
     "/usr/lib/llvm-18/lib/libc++.a", "/usr/lib/llvm-18/lib/libc++abi.a",
 )
+IMAGE_LINK_ROOT = Path("/usr/lib/llvm-18/lib")
+IMAGE_LINK_MANIFEST = "image-link-input-manifest.jsonl"
+IMAGE_LINK_COPY = "image-link-inputs"
 CACHE_LIBRARIES = (
     "liblibsqlite3.a", "LibCarla/libcarla-server.a",
     "_deps/zlib-build/libz.a", "_deps/libpng-build/libpng16.a",
@@ -130,6 +136,18 @@ def link_support():
             "collect_final_link_evidence", "validate_final_link_evidence", "link_preflight")):
         raise ValueError("fixed final-link helper API differs")
     return module, identity
+
+
+def private_support():
+    module, source = load_fixed_module(HERE / PRIVATE_HELPER, "ue_private_link_ubt")
+    catalog = module.catalog_input(HERE / PRIVATE_CATALOG, evidence_api())
+    patch = read_bytes(HERE / PRIVATE_PATCH)
+    if file_identity(HERE / PRIVATE_PATCH) != catalog["patch"]:
+        raise ValueError("fixed private UBT patch bytes differ")
+    return module, catalog, patch, {
+        PRIVATE_HELPER: source, PRIVATE_CATALOG: file_identity(HERE / PRIVATE_CATALOG),
+        PRIVATE_PATCH: file_identity(HERE / PRIVATE_PATCH),
+    }
 
 
 def task_limits(profile: str = CONTROL) -> dict:
@@ -237,8 +255,10 @@ def write_json(path: Path, value: dict) -> None:
     write_new(path, (json.dumps(value, indent=2, sort_keys=True) + "\n").encode())
 
 
-def fixed_command(profile: str = CONTROL) -> list[str]:
+def fixed_command(profile: str = CONTROL, *, private_ubt=False) -> list[str]:
     process_fsize(profile)
+    if private_ubt and profile != COMPILE_LINK_PROFILE:
+        raise ValueError("private UBT is only available to the fixed final-link execution")
     command = [
         str(DOTNET), str(ROOTS["ue"] / UBT),
         "CarlaUnreal", "LinuxArm64", "Development", "-architecture=arm64",
@@ -247,6 +267,8 @@ def fixed_command(profile: str = CONTROL) -> list[str]:
         "-NoUBA", "-NoUBALocal", "-NoXGE", "-NoFASTBuild", "-NoSNDBS",
         "-Verbose", "-Log=/output/ubt.log",
     ]
+    if private_ubt:
+        command[1] = "/output/private-ubt/bin/UnrealBuildTool.dll"
     return command + (["-NoLink"] if profile == COMPILE_ONLY_PROFILE else [])
 
 
@@ -370,7 +392,7 @@ def read_builtin_manifest(path: Path, *, deadline=None) -> tuple[dict, dict]:
     return files, identity
 
 
-def builtin_files(local_root: Path, *, owned: bool, deadline=None) -> dict:
+def builtin_files(local_root: Path, *, owned: bool, deadline=None, image_link=False) -> dict:
     """Inventory only the approved builtin tree, without following any links."""
     if not local_root.is_absolute() or ".." in local_root.parts:
         raise ValueError("image builtin root must be absolute without traversal")
@@ -437,8 +459,12 @@ def builtin_files(local_root: Path, *, owned: bool, deadline=None) -> dict:
             for entry in sorted(entries, key=lambda value: value.name):
                 path = current / entry.name
                 relative = path.relative_to(local_root).as_posix()
-                image_path = str(IMAGE_BUILTIN_ROOT / relative)
-                builtin_relative(image_path)
+                image_path = str((IMAGE_LINK_ROOT if image_link else IMAGE_BUILTIN_ROOT) / relative)
+                if image_link:
+                    if image_path not in IMAGE_LINK_INPUTS:
+                        raise ValueError("unlisted image link input")
+                else:
+                    builtin_relative(image_path)
                 metadata = entry.stat(follow_symlinks=False)
                 if stat.S_ISDIR(metadata.st_mode):
                     child = pin(os.open(entry.name, flags, dir_fd=parent), parent, entry.name,
@@ -446,11 +472,12 @@ def builtin_files(local_root: Path, *, owned: bool, deadline=None) -> dict:
                     pending.append((path, child, pins[-1]))
                 elif stat.S_ISREG(metadata.st_mode):
                     total += metadata.st_size
-                    if metadata.st_size > BUILTIN_MAX_FILE or total > BUILTIN_MAX_BYTES:
+                    if metadata.st_size > (MAX_FILE if image_link else BUILTIN_MAX_FILE) or total > BUILTIN_MAX_BYTES:
                         raise ValueError("image builtin inventory size bound exceeded")
                     if owned and metadata.st_mode & 0o022:
                         raise ValueError("image builtin copy file is not private")
-                    files[image_path] = file_identity(path, BUILTIN_MAX_FILE, owned, deadline)
+                    files[image_path] = file_identity(
+                        path, MAX_FILE if image_link else BUILTIN_MAX_FILE, owned, deadline)
                 else:
                     raise ValueError("image builtin tree contains a link or unsupported member")
             check(record)
@@ -501,6 +528,44 @@ def image_builtin_inputs(manifest: Path, files_root: Path, *, owned: bool, deadl
 def load_image_builtins(*, deadline=None) -> dict:
     return image_builtin_inputs(HERE / IMAGE_BUILTIN_MANIFEST, IMAGE_BUILTIN_ROOT,
                                 owned=False, deadline=deadline)
+
+
+def image_link_seal(manifest: Path, files_root: Path, *, actual=False, deadline=None) -> dict:
+    data = read_bytes(manifest, MAX_JSON)
+    files, total, previous = {}, 0, None
+    for line in data.splitlines():
+        row = strict_json(line)
+        if set(row) != {"path", "bytes", "sha256"} or row["path"] not in IMAGE_LINK_INPUTS \
+                or previous is not None and row["path"] <= previous \
+                or type(row["bytes"]) is not int or not 0 < row["bytes"] <= MAX_FILE \
+                or not re.fullmatch(r"[0-9a-f]{64}", str(row["sha256"])):
+            raise ValueError("fixed image link manifest differs")
+        previous = row["path"]
+        total += row["bytes"]
+        files[row["path"]] = {key: row[key] for key in ("bytes", "sha256")}
+    if set(files) != set(IMAGE_LINK_INPUTS) or total > BUILTIN_MAX_BYTES:
+        raise ValueError("fixed image link input set/byte bound differs")
+    identity = {"bytes": len(data), "sha256": hashlib.sha256(data).hexdigest()}
+    if file_identity(manifest, MAX_JSON, deadline=deadline) != identity:
+        raise ValueError("image link manifest changed")
+    if actual:
+        if files_root != IMAGE_LINK_ROOT:
+            raise ValueError("actual image link root differs")
+        observed = {path: file_identity(Path(path), owned=False, deadline=deadline) for path in IMAGE_LINK_INPUTS}
+    else:
+        observed = builtin_files(files_root, owned=True, deadline=deadline, image_link=True)
+    if observed != files:
+        raise ValueError("actual or copied image link inputs changed")
+    return {"image_id": IMAGE_ID, "root": str(IMAGE_LINK_ROOT), "manifest": identity,
+            "files": files, "files_root": files_root}
+
+
+def portable_image_links(value):
+    if type(value) is not dict or set(value) != {"image_id", "root", "manifest", "files", "files_root"} \
+            or value["image_id"] != IMAGE_ID or value["root"] != str(IMAGE_LINK_ROOT) \
+            or set(value["files"]) != set(IMAGE_LINK_INPUTS):
+        raise ValueError("fixed image link seal differs")
+    return {key: value[key] for key in ("image_id", "root", "manifest", "files")}
 
 
 def build_environment() -> dict[str, str]:
@@ -741,7 +806,8 @@ class BuildFailure(ValueError):
         self.raw_returncode = raw_returncode
 
 
-def run_build(output: Path, *, profile: str = CONTROL, deadline=None, initial_free=None) -> int:
+def run_build(output: Path, *, profile: str = CONTROL, deadline=None, initial_free=None,
+              private_ubt=False) -> int:
     process_fsize(profile)
     deadline = deadline if deadline is not None else time.monotonic() + MAX_SECONDS
     initial_free = initial_free if initial_free is not None else shutil.disk_usage(output).free
@@ -758,7 +824,8 @@ def run_build(output: Path, *, profile: str = CONTROL, deadline=None, initial_fr
                          0o600)
             logs.append(stack.enter_context(os.fdopen(fd, "wb")))
         process = subprocess.Popen(
-            fixed_command(profile) if profile in TREATMENT_PROFILES else fixed_command(),
+            fixed_command(profile, private_ubt=private_ubt) if private_ubt
+            else fixed_command(profile) if profile in TREATMENT_PROFILES else fixed_command(),
             cwd=ROOTS["ue"] / "Engine/Source",
             env=build_environment(), stdin=subprocess.DEVNULL,
             stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True,
@@ -977,7 +1044,8 @@ def execute_task(output: Path = Path("/output"), profile: str = CONTROL) -> tupl
     if profile in TREATMENT_PROFILES:
         result.update(thread_start_linkage="UNPROVEN", full_action_binding=False)
     code = 1
-    helper = evidence = catalog = image_builtins = final_link = None
+    helper = evidence = catalog = image_builtins = final_link = image_links = private = None
+    private_catalog = private_patch = None
 
     def check_deadline():
         if deadline is not None and time.monotonic() >= deadline:
@@ -1003,7 +1071,10 @@ def execute_task(output: Path = Path("/output"), profile: str = CONTROL) -> tupl
             result["failure_stage"] = "preflight"
             if profile == COMPILE_LINK_PROFILE:
                 final_link, result["link_helper_source"] = link_support()
-                final_link.link_preflight(ROOTS, task_api=evidence_api(), deadline=deadline)
+                image_links = image_link_seal(HERE / IMAGE_LINK_MANIFEST, IMAGE_LINK_ROOT,
+                                              actual=True, deadline=deadline)
+                result["image_link_seals"] = portable_image_links(image_links)
+                private, private_catalog, private_patch, result["private_support_sources"] = private_support()
         if deadline is not None:
             require_dependencies(ROOTS, deadline=deadline)
             result["tools"] = tool_identities(ROOTS, deadline=deadline)
@@ -1029,9 +1100,24 @@ def execute_task(output: Path = Path("/output"), profile: str = CONTROL) -> tupl
             raise ValueError("final-link execution requires fresh inputs without executable or target receipt")
         check_disk_budget(output, initial_free)
         check_deadline()
+        if profile == COMPILE_LINK_PROFILE:
+            result["failure_stage"] = "private-ubt-bootstrap"
+            result["private_ubt"] = private.build_private_ubt(
+                ROOTS, output, task_api=evidence_api(), deadline=deadline, initial_free=initial_free,
+                catalog=private_catalog, patch=private_patch)
+            private_proof = private.validate_private_ubt(
+                output, ROOTS, result["private_ubt"], task_api=evidence_api(),
+                catalog=private_catalog, patch=private_patch, deadline=deadline)
+            result["command"] = fixed_command(profile, private_ubt=True)
+            result["failure_stage"] = "final-link-preflight"
+            result["link_preflight"] = final_link.link_preflight(
+                ROOTS, task_api=evidence_api(), deadline=deadline, private_ubt=private_proof)
+            check_deadline()
         result["failure_stage"] = "ubt"
         result["ubt_exit"] = run_build(output, profile=profile, deadline=deadline,
-                                       initial_free=initial_free) if deadline is not None else run_build(output)
+                                       initial_free=initial_free,
+                                       **({"private_ubt": True} if profile == COMPILE_LINK_PROFILE else {})) \
+            if deadline is not None else run_build(output)
         result["errors"].extend(process_errors(result["ubt_exit"]))
         result["failure_stage"] = "inventory-after"
         after = inventory(ROOTS, output / "artifacts-after.jsonl", profile, deadline=deadline) \
@@ -1050,9 +1136,16 @@ def execute_task(output: Path = Path("/output"), profile: str = CONTROL) -> tupl
             validate_compile_inputs(before, after, helper, catalog)
             if result["ubt_exit"] == 0:
                 result["failure_stage"] = "selected-compile-evidence"
+                compile_api = evidence_api()
+                if private is not None:
+                    check_free = compile_api.check_disk_budget
+                    def check_shared(output, initial_free, additional=0):
+                        check_free(output, initial_free, additional)
+                        private.derived_budget(output, compile_api, deadline)
+                    compile_api.check_disk_budget = check_shared
                 result["compile_evidence"] = evidence.collect_selected_evidence(
                     ROOTS, output, before, after, deadline=deadline,
-                    initial_free=initial_free, task_api=evidence_api(), catalog=catalog,
+                    initial_free=initial_free, task_api=compile_api, catalog=catalog,
                     image_builtins=image_builtins)
                 check_deadline()
                 proof = evidence.validate_selected_evidence(
@@ -1061,15 +1154,19 @@ def execute_task(output: Path = Path("/output"), profile: str = CONTROL) -> tupl
                 if image_builtin_identity(load_image_builtins(deadline=deadline)) != result["image_builtins"]:
                     raise ValueError("actual image builtin seal changed during selected evidence")
                 check_disk_budget(output, initial_free)
+                if private is not None:
+                    private.derived_budget(output, compile_api, deadline)
                 check_deadline()
                 if final_link is not None:
                     result["failure_stage"] = "final-link-evidence"
                     result["link_evidence"] = final_link.collect_final_link_evidence(
                         ROOTS, output, before, after, deadline=deadline, initial_free=initial_free,
-                        task_api=evidence_api(), compile_evidence=proof, tools=result["tools"])
+                        task_api=evidence_api(), compile_evidence=proof, tools=result["tools"],
+                        image_link_inputs=image_links)
                     linked = final_link.validate_final_link_evidence(
                         output, ROOTS, result["link_evidence"], before, after,
-                        task_api=evidence_api(), compile_evidence=proof, tools=result["tools"])
+                        task_api=evidence_api(), compile_evidence=proof, tools=result["tools"],
+                        image_link_inputs=image_links, deadline=deadline)
                     check_deadline()
         classification = classify(before, after, actions, result["ubt_exit"],
                                   profile=profile, compile_evidence=proof, link_evidence=linked) if helper is not None \
