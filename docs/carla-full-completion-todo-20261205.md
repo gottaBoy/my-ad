@@ -31,7 +31,7 @@ Waymax 数据实验不代替这份 CARLA 验收。
 | T5 | 用新输入确认FTCHARToANSI等实际阻塞已消除，处理后续真实错误 | StringCast等窄修正/独审/CPU已通过 | 对应真实编译通过；新发现必须修复、回归和独审 |
 | T7.2 | 取得真实最终链接rsp、工具、输入、ELF、map/cref、线程符号解析和原始退出 | helper/协议测试已实现 | 实际链接与宿主证据复核通过，不忽略未解析符号 |
 | T7.4 | 冻结最终源码/补丁/宏/ABI/工具版本，准备全新独立输入并链接 | 旧catalog不代表当前版本 | 所有canonical及传递依赖一致，新准备/链接/独审通过 |
-| T7.5 | 完成metadata入口，实际小样本采集，封存source/SDK/package闭包与私有UBT DLL | 发布P2/限额P3修正已交付，待最终复审 | 新入口合入；真实可用性、离线工具构建、DLL来源和私有调用路径通过 |
+| T7.5 | 完成metadata入口，实际小样本采集，封存source/SDK/package闭包与私有UBT DLL | 原发布/限额已关闭；正常close后的final身份P2待修 | 新入口合入；真实可用性、离线工具构建、DLL来源和私有调用路径通过 |
 | T8.1 | 将真实pthread启动/join错误处理带入最终引擎构建 | 代码、CPU、独审已通过 | 同版UE编译链接及真实关闭路径成立 |
 | T8.2 | 枚举目标producer/module/plugin入口，保护首次全局/对象读取，补初始化期间授权链 | 选定普通入口已覆盖；bootstrap/外部入口未闭合 | 固定范围调用图、必要真实源码修改、故障/重入测试和独审 |
 | T8.3 | 补公共getter、返回引用、外部资源最后引用与extended-lifetime释放条件 | 选定compute lease/cache/drain已实现 | 返回后直到析构/延迟删除入队尾部均有合法寿命，正常场景不靠泄漏绕过 |
@@ -39,14 +39,14 @@ Waymax 数据实验不代替这份 CARLA 验收。
 | T8.5 | 补实际callback/log/allocator等待图、线程约束和重入协议 | 状态修正已合入；传递sink及有效宏仍有未知 | 源码/配置与实际执行一致，无未解释的同步等待环或越权回调 |
 | T8.6 | 完成真实VkResult/非空错误handle的保存、交接、最后清理与设备丢失策略 | CPU ledger及选定资源路径已覆盖 | 一次执行、原结果保留、正确归属与实际资源尾部验证 |
 | T8.7 | 将入口、资源、callback与同一W服务组合，确认join先于退休/销毁 | 选定CPU/源码组合已通过 | 全部目标入口及关闭路径同版通过，无detach、超时逃逸或接受后重试 |
-| T8.8 | 验证canonical安装、跨模块backend/TLS、可见性、ABI、PCH及完整补丁组合 | 单可执行文件多TU已验证；UE DSO未知 | CPU共享库探针、真实目标参数/符号及同版UE编译链接均通过 |
+| T8.8 | 验证canonical安装、跨模块backend/TLS、可见性、ABI、PCH及完整补丁组合 | host DSO候选已交付，非法模式P2待修；UE模块未知 | CPU共享库探针、真实目标参数/符号及同版UE编译链接均通过 |
 | T9.1 | 完成默认关闭的端到端验收入口、固定场景、指标、限额、失败保留和CPU编排测试 | 后续编码任务 | 未满足T7/T8或暂停状态时可靠拒绝；真实适配和输出校验有测试 |
 | T9.2 | 按固定A/B/A及CARLA功能矩阵执行真实验收，保存退出与重复结果 | PAUSED，未执行 | 用户明确恢复运行后，完整矩阵与资源/保全均通过 |
 
 ## 可执行顺序
 
 1. 先完成metadata验收；`1f2ee31` 的原发布触发和JSON限额P3已复审关闭，
-   正常candidate close尾部修正现以 `7ae79ab` 交付、待精确复审。
+   `7ae79ab` 已关闭marker/期限触发，但同一正常close后的final叶身份P2仍待修。
    原raw绑定和source期限等结论保留，不能因新增问题回写原结论；候选尚未合入。
 2. 精确复审、主线集成和相关组合验证后，才单独决定固定14文件的小型真实采集。
    固定14/41/82以及120秒预算不变；未知Docker/文件系统语义保留INCOMPLETE。
@@ -98,10 +98,10 @@ flowchart TD
 
 | 角色 | 当前实际任务与状态 | 文件边界 |
 | --- | --- | --- |
-| A：元数据修正/复审 | 修正 `7ae79ab` 已交付；复审 `ctx_eee9bb9c5180` / `task_34fc9554d458`，ready | 原审查者独立复审；候选不提前合入 |
-| B：入口/初始化 | `ctx_713c3ea21e22` / `task_d023255f3428`，ready；实际producer/getter/授权链 | 新entry补丁、checker、native fixture及专用报告；G/H API变动先协调 |
-| C：跨模块与回调前提 | 实现 `564cc7b` 已交付；独审 `ctx_bc80114248f8` / `task_023bd4991cb7`，ready | W/唯一provider及自建CPU DSO探针独审；G/H/owner不改，候选不提前合入 |
-| D：默认关闭验收入口 | `task_ef752638ab2a`，pending；依赖B/C返回，尚未启动worker | 新入口/真实适配代码/有界CPU测试/学习报告；PAUSED可靠拒绝实际执行 |
+| A：元数据修正/复审 | 复审 `118fd0a` 已交付；final叶修正 `ctx_62cbcacfd0e7` / `task_31480e5444cf`，ready | 原审查者随后复审；候选不提前合入 |
+| B：入口/初始化 | `505c929` PARTIAL已交付；6方法通过/8.958秒，待独审与依赖协调 | 新entry补丁/checker/native fixture/报告/ledger；真实bootstrap/raw getter仍开放 |
+| C：跨模块与回调前提 | 独审 `6bd554a` 发现非法模式P2；修正 `ctx_fc77207e6fc8` / `task_f50a4c1b37fd`，ready | W模式校验/相关测试/报告窄修正；providerABI和G/H/owner不改 |
+| D：默认关闭验收入口 | `ctx_c7e70942328c` / `task_ef752638ab2a`，ready | 新入口/真实适配代码/有界CPU测试/学习报告；PAUSED可靠拒绝实际执行 |
 | 协调者 | 总清单、接口决定、独审派发、合并、Makefile、学习记录、最终输入冻结 | 不覆盖作者分支或既有使用输入；继续安排传递callback与后续依赖任务 |
 
 每路交付代码、确切身份、实际命令/结果、失败历史和仍未知范围，再由另一位agent独审。
@@ -125,6 +125,10 @@ C交付默认0/共享1的W接线和唯一provider，作者新DSO7项通过、无
 另15项相邻回归通过、无skip、25.150秒，分别记录不相加。
 两路当前都在独审；W新字节会影响lifecycle/entry checker依赖，root统一精确pin和CPP闭包，
 不能直接使用旧checker成功认证新W或将混用0/1模式列为受支持配置。
+最新两份独审各发现P2：metadata在正常close后未重新绑定final完整状态；
+W将ON/TYPO标识符当0静默选旧TLS。两路已交原作者修正，不回写前序已关闭触发。
+D只因B/C已经交付而满足排队依赖，绝不表示这些有问题的候选已获运行许可。
+它复用干净 `carla-ue-compute-context`；有不相关修改的旧E3工作区完整保留。
 
 ## 保全与记录
 

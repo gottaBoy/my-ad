@@ -4,10 +4,10 @@
 [完整实现与验收清单](carla-full-completion-todo-20261205.md)；
 本页继续保留原21项验收计数及逐次证据历史。
 
-本轮实际并行：A尾部修正 `7ae79ab` 已交付，复审 `ctx_eee9bb9c5180`；
-B `ctx_713c3ea21e22` 实施真实入口/bootstrap；C `ctx_d31b7bd35bbe`
-已交付跨DSO修正 `564cc7b`，独审 `ctx_bc80114248f8`；B实施与两路独审并行。
-D验收入口 `task_ef752638ab2a` 已创建pending，依赖B/C，尚未启动worker。
+本轮实际并行：A `ctx_62cbcacfd0e7` 修metadata final叶身份P2；
+C `ctx_fc77207e6fc8` 修W非法模式P2；
+D `ctx_c7e70942328c` 实施默认关闭验收入口，三路ready。
+B `505c929` 已交付PARTIAL getter Ready修正及producer图，待独审/依赖协调。
 这些是任务状态，不是通过证据；21项仍关闭5项、开放16项。
 B已提出实际callee和getter阶段缺口，获准定点读取及新overlay的Ready检查。
 C已在host共享库复现backend marker分离和六guard绕过，唯一provider/W窄修正获准实施；
@@ -30,6 +30,7 @@ T7 执行/证明代码和复审已合入，准备至链接的八模块组合
 当前metadata入口原raw/source期限P2、原发布触发及JSON限额P3已复审关闭，
 新增正常candidate close尾部P2仍在修正；
 其修正 `7ae79ab` 已交付、待精确复审；
+最新复审 `118fd0a` 已关闭原marker/期限触发，final叶完整身份P2仍待新修正。
 入口代码未合入，真实采集未执行，详见下方复审记录。
 用户已要求全部实现；具体文件归属、固定链接接口和运行前提见
 [剩余实现契约](carla-remaining-implementation-contract-20261205.md)。
@@ -253,6 +254,15 @@ C交付 `564cc7b`：W窄改及唯一backend provider、真实共享库探针；
 独审 `ctx_bc80114248f8` / `task_023bd4991cb7` 已ready，尚未合入；
 旧inline和混合模式的实测GUARD_BYPASS保持失败记录，不作UE可运行证明。
 
+两路最新独审报告以 `6bd554a`、`118fd0a` 合入：跨DSO开关ON/TYPO会静默
+退回旧TLS，实际两种加载均六guard bypass；metadata正常close后final普通/符号链接
+替换仍可返回成功。修正分别派 `ctx_fc77207e6fc8` / `task_f50a4c1b37fd`
+与 `ctx_62cbcacfd0e7` / `task_31480e5444cf`，不提前合入候选或采集。
+B当前 `505c929` 六文件、6方法通过/无skip/8.958秒，当前是选定getter阶段保护，
+bootstrap eager caller/raw getter/library具体实现仍开放；三种ENOENT及实际ledger保留。
+D待办依赖已满足交付条件，`ctx_c7e70942328c` 已在干净旧compute-context工作区启动，
+只写默认关闭编排/适配/CPU测试；已明确所有未审候选不提供runtime许可。
+
 T8.4 九文件候选 `1190c022` 由作者报告六源码 checker 和11项 native 方法通过，
 无 skip，14.851 秒。协调者实际默认 `git show --format= --check 1190c022`
 退出2，新 patch 第159行有 EOF 空行；不排除该规则或豁免文件。
@@ -374,3 +384,5 @@ OOMKilled=false、RestartCount=0、Pid=0、Running=false。
 - [元数据入口独立审查及两项P2](carla-private-ubt-metadata-independent-review-20261205.md)
 - [元数据修正复审及发布P2/限额P3](carla-private-ubt-metadata-independent-rereview-20261205.md)
 - [匿名发布最终候选审查及关闭尾部P2](carla-private-ubt-metadata-publication-final-review-20261205.md)
+- [关闭尾部复审及final身份P2](carla-private-ubt-metadata-close-tail-rereview-20261205.md)
+- [backend DSO独审及非法模式P2](carla-backend-dso-independent-review-20261205.md)

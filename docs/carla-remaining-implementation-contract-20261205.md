@@ -783,6 +783,28 @@ Private/ShaderCodeLibrary.cpp最多512KiB，前缀Engine/Source/Runtime/，共�
 应追实际eager caller/SharedCode虚目标及生命周期尾部，普通getter修正与新producer协议
 分开窄提交；不能把没有prepublication证明写成bootstrap覆盖或全部T8完成。
 
+最新进展：B以 `505c9296710c4e81a43cbfd61ceadae2e42555bf` 交付六个新文件，
+选定getter readiness/实际factory尾部6方法通过、无skip、8.958秒；
+root复核默认提交空白检查，仍待独审及最终W依赖协调，未合入。
+
+A复审 `04fe11b2` 已以 `118fd0a` 合入：`7ae79ab` 原marker/期限关闭，
+正常close后final普通/符号链接替换仍接受成功。新窄修正
+`ctx_62cbcacfd0e7` / `task_31480e5444cf` 对同一held parent固定final作nofollow stat，
+与context内已验证的完整published状态比较，类型/完整身份/元数据不同拒绝；
+不只比较inode，不重读正文、不加I/O/时间/报告目标，不触碰foreign叶或目标。
+
+C独审 `0a8f4a0d` 已以 `6bd554a` 合入：ON/TYPO在预处理器按0求值，
+静默选择旧inline TLS，严格host DSO实测六guard绕过。新修正
+`ctx_fc77207e6fc8` / `task_f50a4c1b37fd` 须在分支选择前拒绝未知模式，
+不能依赖可选Wundef、运行时provider缺失fallback或外部约定；
+真实ON/TYPO及相关非法值编译负例、0/1行为和正确共享模式须验证。
+
+D排队依赖因B/C已交付而ready，已以 `ctx_c7e70942328c` 在干净既有
+carla-ue-compute-context启动；补充 `msg_2d6ec7c690a2` 明确候选带问题不等于READY。
+旧E3工作区tests/test_carla_isolated_build.py有不相关未提交修改，未触碰或用它启动D。
+D只实施默认关闭编排/适配/CPU测试，实际执行必须PAUSED拒绝；
+不能将任务succeeded、config/environment/JSON字段当成新运行许可。
+
 各作者提交窄实现、测试、实际不足和关联源码身份，协调者安排独立审查。
 T5 完成必须是本轮实际阻塞已修复并验证；单纯记录失败只完成一次实验记录，
 不能勾选“问题已解决”或“全部能力完成”。
