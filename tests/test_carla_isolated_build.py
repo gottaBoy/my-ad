@@ -223,7 +223,7 @@ class Fixture:
             side_effect=lambda **kwargs: task.image_builtin_inputs(
                 output.parent / "input" / task.IMAGE_BUILTIN_MANIFEST, self.image_root,
                 owned=False, **kwargs),
-        ) if profile == task.COMPILE_ONLY_PROFILE else nullcontext()
+        ) if profile in task.TREATMENT_PROFILES else nullcontext()
         with mock.patch.object(task, "ROOTS", self.roots), \
                 mock.patch.object(task, "fixed_command", return_value=command), \
                 mock.patch.object(task, "tool_identities", return_value=fake_tools()), \

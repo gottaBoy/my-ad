@@ -47,6 +47,11 @@ MAX_DEF_BYTES = 1024**2
 MAX_CACHE_PATHS = 512
 CHUNK_BYTES = 1024**2
 MANIFEST_PATH = "snapshot-manifest.jsonl"
+LINK_PROFILE = "ue-gbh-compile-link-20261205"
+LINK_OMISSIONS = tuple({
+    "root": "carla", "path": "Unreal/CarlaUnreal/Binaries/LinuxArm64/" + name,
+    "reason": "fixed final-link execution requires a newly produced executable and target receipt",
+} for name in ("CarlaUnreal", "CarlaUnreal.target"))
 DEF_NAMES = ("Definitions", "Includes", "Libraries", "Options")
 ARCHIVES = (
     "liblibsqlite3.a", "LibCarla/libcarla-server.a", "_deps/zlib-build/libz.a",
@@ -475,9 +480,11 @@ def walk_selected(root, source, prefixes, budget, apply_omissions=True, profile=
                     child = name if not relative else relative + "/" + name
                     relative_path(child)
                     omitted = child in OMISSIONS[root] or (
-                        profile == compile_profile.PROFILE and any(
+                        profile in (compile_profile.PROFILE, LINK_PROFILE) and any(
                             item["root"] == root and item["path"] == child
-                            for item in compile_profile.OMISSIONS))
+                            for item in compile_profile.OMISSIONS)) or (
+                        profile == LINK_PROFILE and any(
+                            item["root"] == root and item["path"] == child for item in LINK_OMISSIONS))
                     if not apply_omissions or not omitted:
                         yield from visit(child, depth + 1)
                 require(identity(os.fstat(fd)) == record["identity"]
@@ -617,7 +624,8 @@ def copy_record(record, sources, snapshots, budget, checkpoint=None):
 
 
 def base_receipt(sources, run_dir, limits, profile="control"):
-    require(profile in ("control", compile_profile.PROFILE), "unknown preparation profile")
+    require(type(profile) is str and profile in ("control", compile_profile.PROFILE, LINK_PROFILE),
+            "unknown preparation profile")
     snapshots = {key: run_dir / "snapshot" / name for key, name in SNAPSHOT_NAMES.items()}
     report = {
         "schema_version": 1, "status": "PLAN_ONLY", "run_dir": str(run_dir),
@@ -652,9 +660,9 @@ def base_receipt(sources, run_dir, limits, profile="control"):
                          "full_snapshot_hashes": False, "atomic_source_snapshot": False},
         "errors": [],
     }
-    if profile == compile_profile.PROFILE:
+    if profile in (compile_profile.PROFILE, LINK_PROFILE):
         report.update(
-            schema_version=2, profile=profile,
+            schema_version=2, profile=compile_profile.PROFILE,
             compile_input_manifest={"path": compile_profile.EFFECTIVE_MANIFEST_PATH,
                                     "bytes": 0, "sha256": EMPTY_SHA256, "entries": 0},
             compile_overlay={"path": compile_profile.OVERLAY_PATH,
@@ -663,6 +671,9 @@ def base_receipt(sources, run_dir, limits, profile="control"):
             dict(item) for item in compile_profile.OMISSIONS)
         report["cache_policy"]["copied_categories"][0] = (
             "selected local source and build inputs, excluding fixed target LinuxArm64 C++ caches")
+        if profile == LINK_PROFILE:
+            report.update(schema_version=3, execution_profile=LINK_PROFILE)
+            report["cache_policy"]["omitted_categories"].extend(dict(item) for item in LINK_OMISSIONS)
     return report
 
 
@@ -904,7 +915,7 @@ def prepare_baseline(sources, artifact_root, execute=False, limits=None, *, prof
                        + 2 * MAX_RECEIPT_BYTES)
     pin_token = pin_directories([run_dir, *sources.values()])
     try:
-        if profile == compile_profile.PROFILE:
+        if profile in (compile_profile.PROFILE, LINK_PROFILE):
             catalog = load_compile_catalog()
             compile_reserve = compile_cost(catalog, limits)
             metadata_budget += compile_reserve["allocation_bytes"]
@@ -1157,18 +1168,21 @@ def _validate_prepared_snapshot(run_dir, sources, artifact_root, limits, check_s
     receipt_data = read_small(receipt_path, MAX_RECEIPT_BYTES, budget, private=True)
     report = strict_json(receipt_data) if candidate_report is None else candidate_report
     require(type(report) is dict and type(report.get("schema_version")) is int
-            and report["schema_version"] in (1, 2), "unknown preparation schema")
-    profile = "control" if report["schema_version"] == 1 else compile_profile.PROFILE
+            and report["schema_version"] in (1, 2, 3), "unknown preparation schema")
+    profile = {1: "control", 2: compile_profile.PROFILE, 3: LINK_PROFILE}[report["schema_version"]]
     fields = {
         "schema_version", "status", "run_dir", "source_roots", "snapshot_roots", "image_id",
         "scope", "snapshot_manifest", "source_identity", "cache_policy", "limits",
         "selection", "verification", "errors",
     }
-    if report["schema_version"] == 2:
+    if report["schema_version"] in (2, 3):
         fields.update(("profile", "compile_input_manifest", "compile_overlay"))
-        require(report.get("profile") == profile, "preparation profile differs")
+        require(report.get("profile") == compile_profile.PROFILE, "preparation profile differs")
+        if report["schema_version"] == 3:
+            fields.add("execution_profile")
+            require(report.get("execution_profile") == LINK_PROFILE, "preparation execution profile differs")
     require(set(report) == fields, "preparation fields differ")
-    catalog = load_compile_catalog() if profile == compile_profile.PROFILE else None
+    catalog = load_compile_catalog() if profile in (compile_profile.PROFILE, LINK_PROFILE) else None
     same = json_equal if catalog is not None else lambda actual, expected: actual == expected
     changes = ({(row["root"], row["path"]): row for row in catalog["changes"]}
                if catalog is not None else {})
@@ -1395,7 +1409,7 @@ def validate_original_sources(run_dir):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--execute", action="store_true", help="create a fresh independent local snapshot")
-    parser.add_argument("--profile", choices=("control", compile_profile.PROFILE), default="control")
+    parser.add_argument("--profile", choices=("control", compile_profile.PROFILE, LINK_PROFILE), default="control")
     args = parser.parse_args(argv)
     kwargs = {} if args.profile == "control" else {"profile": args.profile}
     report = prepare_baseline(SOURCE_ROOTS, ARTIFACT_ROOT, execute=args.execute, **kwargs)
