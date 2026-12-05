@@ -15,7 +15,7 @@ callback修复已经独立审查，无正确性阻塞，已以 `c61a918`、`0da4
 | V真实类型适配 | 独立审查及最终14项依赖复验通过，以`7bab766`、`8ae3a7c`合入 | INTEGRATED_CPU_VERIFIED |
 | H真实UE协议接合 | 两路审查通过，以`1cf41a5`、`866f4c4`合入接线提案与验证整理；完整UE未构建/应用 | INTEGRATED_PROPOSED |
 | I集成与审查 | G/W/V/H已合入，主工作区完整兼容447项通过、无skip；学习记录与命令已补齐 | CHECKPOINT_COMPLETE |
-| E完整引擎接入 | 五组316项通过、E1/E2/E3独审问题均关闭；真实输入PLAN_ONLY通过，进入全新副本CPU验证 | SOURCE_REVIEW_COMPLETE_EXECUTION_PREFLIGHT |
+| E完整引擎接入 | 五组316项通过、独审问题均关闭；真实输入PLAN_ONLY通过，E5新副本/CPU执行任务已交付 | SOURCE_REVIEW_COMPLETE_EXECUTION_DISPATCHED |
 | F运行验收 | GPU A/B/A和CARLA RPC/tick/传感器/退出 | PAUSED |
 
 本轮交付真实可复用C++组件与调用适配，不用新的独立模拟队列替代实际接合。
@@ -735,3 +735,9 @@ E3 独立复审作者 `3ce1140` 以 `287812f` 合入：
 保留精确字节、命令、时区和结果。计划里的 manifest 仍为空占位，
 生成的候选目录未创建，不能充当 prepared 输入。后续使用真正 `--execute`
 返回的全新目录，保持旧 build003 与 ORIGINAL 不变。
+
+实际执行任务 `ctx_999b3dc6b05b` / `task_b80c7c844551` 已返回 `ready`，
+复用 `carla-ue-compile-plan` 工作区，按主目录 `077f3d3` 的固定执行字节工作。
+先执行新准备器，成功后运行该真实新目录的 runner 计划与一次 CPU NoLink；
+失败保留日志和状态，不自动扩预算或重封重建。当前只确认派发，
+完整副本与编译结果仍待真实报告。GPU/CARLA runtime 继续暂停。

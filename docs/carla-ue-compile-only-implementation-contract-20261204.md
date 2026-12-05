@@ -14,7 +14,7 @@
 | E2 host/task 构建流程 | 目录漂移修正 `a264108` 已合入，P2 独立复审关闭 | `run_isolated_baseline.py`、`isolated_build_task.py`、构建测试 |
 | E3 真实选定编译证据 | 两项 P2 独立复审关闭，`f7ac8b4` 字节核对一致 | 新 `ue_compile_evidence.py`、独立证据测试 |
 | E4 集成与独立审查 | 源码/fixture 门槛完成；五组 316 项通过，E1/E2/E3 P2 均复审关闭 | 核对接口、固定 hash、负测和资源边界 |
-| E5 新副本准备与 CPU 编译 | 真实输入计划通过，待实际新准备/编译 | 固定新 profile；失败也保留真实诊断 |
+| E5 新副本准备与 CPU 编译 | 真实输入计划通过，执行任务 `ctx_999b3dc6b05b` 已交付 | 固定新 profile；失败也保留真实诊断 |
 | E6 学习记录与提交推送 | 持续 | 解释结果、限制和下一步 |
 
 不得改动 ORIGINAL、旧 build003、副本提案或六份 canonical 头。E1 可以在小型临时
@@ -107,6 +107,9 @@ E4 源码/fixture/组合与独审门槛因此完成；真实 E5 不被提前宣�
 [E5 执行前记录](carla-ue-compile-execution-preflight-20261205.md)
 冻结当前执行字节、资源观察和已通过的真实 `PLAN_ONLY` 选集，
 下一步在全新目录执行准备与固定 CPU NoLink。
+
+E5 执行复用既有 plan Agent，任务 `ctx_999b3dc6b05b` 返回 `ready`；
+实际 prepared 与编译结果尚待报告，不重复创建工作区或把任务启动当作编译通过。
 
 ## 共用固定 Profile Helper
 

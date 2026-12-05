@@ -89,3 +89,8 @@ verification 全 false，不能将该候选路径交给 builder。
 不执行生成的 CarlaUnreal、shader/device probe、Vulkan/GPU 或 CARLA runtime。
 CPU 编译的通过状态最多为 `COMPILE_ONLY_PASS_PARTIAL`，
 最终线程链接、完整动作来源与运行能力仍分别 UNKNOWN/UNPROVEN/未验收。
+
+执行任务已派发为 `ctx_999b3dc6b05b` / `task_b80c7c844551`，
+复用 `/home/my/orca/workspaces/my-ad/carla-ue-compile-plan`，
+回执 `ready`。这仅确认任务交付；实际 prepared 目录、复制结果、容器/UBT 启动
+和编译结果须等执行报告，不以回执替代。
