@@ -4,9 +4,9 @@
 [完整实现与验收清单](carla-full-completion-todo-20261205.md)；
 本页继续保留原21项验收计数及逐次证据历史。
 
-本轮实际并行：A复审已交付 `64cc414`，作者 `ctx_16dbabfbcba6` 修正metadata关闭尾部；
+本轮实际并行：A尾部修正 `7ae79ab` 已交付，复审 `ctx_eee9bb9c5180`；
 B `ctx_713c3ea21e22` 实施真实入口/bootstrap；C `ctx_d31b7bd35bbe`
-验证跨DSO backend标记，三路均已ready。
+已交付跨DSO修正 `564cc7b`，独审 `ctx_bc80114248f8`；B实施与两路独审并行。
 D验收入口 `task_ef752638ab2a` 已创建pending，依赖B/C，尚未启动worker。
 这些是任务状态，不是通过证据；21项仍关闭5项、开放16项。
 B已提出实际callee和getter阶段缺口，获准定点读取及新overlay的Ready检查。
@@ -29,6 +29,7 @@ T7 执行/证明代码和复审已合入，准备至链接的八模块组合
 本清单随实际结果更新，不用任务启动回执代替通过证据。
 当前metadata入口原raw/source期限P2、原发布触发及JSON限额P3已复审关闭，
 新增正常candidate close尾部P2仍在修正；
+其修正 `7ae79ab` 已交付、待精确复审；
 入口代码未合入，真实采集未执行，详见下方复审记录。
 用户已要求全部实现；具体文件归属、固定链接接口和运行前提见
 [剩余实现契约](carla-remaining-implementation-contract-20261205.md)。
@@ -243,6 +244,14 @@ metadata修正 `f9b312d7c88176bc8c05eac468bf0d1971b0f698` 已交付四文件，
 两个实际匿名文件/link的完整触发仍返回CAPTURED，故采集gate继续开放。
 窄修正 `ctx_16dbabfbcba6` / `task_b7a9c9708b3e` 已ready，
 只在正常关闭后、成功返回前补同一有限检查，不加预算或报告目标；候选仍未合入。
+作者现交付 `7ae79ab`，6行生产增量、22项聚焦通过、无skip、37.892秒；
+协调者读过精确增量并复核默认提交空白检查exit0，
+复审 `ctx_eee9bb9c5180` / `task_34fc9554d458` 已ready，原P2仍待结论。
+
+C交付 `564cc7b`：W窄改及唯一backend provider、真实共享库探针；
+新7项通过/60.542秒，另15项相邻回归通过/25.150秒，均无skip，不相加。
+独审 `ctx_bc80114248f8` / `task_023bd4991cb7` 已ready，尚未合入；
+旧inline和混合模式的实测GUARD_BYPASS保持失败记录，不作UE可运行证明。
 
 T8.4 九文件候选 `1190c022` 由作者报告六源码 checker 和11项 native 方法通过，
 无 skip，14.851 秒。协调者实际默认 `git show --format= --check 1190c022`

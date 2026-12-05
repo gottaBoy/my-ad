@@ -443,6 +443,13 @@ with内部验证后正常close结束，必须在成功return前再核对同一he
 两条新回归分别在真实正常close后创建固定marker或将时钟推进121/原120，
 都必须拒绝成功并保留实际cleanup/rawexit；精确复审前不合入或实际采集。
 
+尾部修正实际交付 `7ae79ab79c14ab9ff00d024a65d6ae44b6e3af32`，
+entry40000 B /
+`bdc05af9b347ec2732f3ae1ca310706ba5db4a3ad93e722ec8e6a36236612e8a`；
+runner/task/publisher/预算不变，实际6行增量经root默认空白检查通过。
+作者22项通过、无skip、37.892秒；精确窄复审
+`ctx_eee9bb9c5180` / `task_34fc9554d458` 已ready，仍未合入或采集。
+
 ## T8 运行前提分项
 
 | 编号 | 必须解决的具体问题 | 验收 |
@@ -751,6 +758,16 @@ Linux宏1统一委托default-visibility externC `carla_compute_backend_marker_v1
 完整前缀Engine/Source/Runtime/；目前只是待冻结方案，不写真实引擎/catalog/Build.cs。
 B已收到W归属协调：暂依赖已审W，不删除pin、不互改，C交付后统一最终W/CPP/宏闭包。
 host探针不替代UE真实导出/模块依赖/ABI/有效宏证明，也不关闭完整callback等待图。
+
+C实际交付 `564cc7ba7097211e3e0f6fc20cab18f87c6e2d9f`，
+W21097 B /
+`1a75c5981c8100d1548678e1bfa3884dba95460a7f1ba1d802ba77eb803a8abc`，
+新CPP464 B /
+`ef8d2c38646120e1b368bba54632d3e32f1c15c00cd124657163049f8186349e`。
+root读精确W/CPP及报告并复核默认空白检查；独审
+`ctx_bc80114248f8` / `task_023bd4991cb7` 已ready。
+原lifecycle checker仍pin旧W，候选未合入；root经独审后才统一新W/CPP/宏传递闭包，
+不放开任意hash或回写旧E5/catalog。B以 `msg_52ea4ca5853d` 收到最终身份协调。
 
 B问题 `msg_94acb0908778` 报告新body-only readiness overlay及实际getter/factory/
 module/shader析构片段6方法通过、无skip、8.723秒，尚待提交和独审。
