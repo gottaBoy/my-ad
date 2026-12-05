@@ -1400,6 +1400,24 @@ file16MiB，更紧继承保持；新增ORIGINAL0B，无系统来源/native/真�
 新报告不得把旧计数probe ERROR回填为通过；P2独立关闭须原审查者再复核。
 B代码仍不合入，主验收16OPEN与production14/41/82/38/120s/runtime PAUSED不变。
 
+收到`msg_a33df26befa3`，计数修正
+`655d8ea3e2c15f3ebcba555f8c4b71097095b9e8`已交付：
+module44463B/19f510adaf99aad66ed660f52246701651e1805b95b4da3c90899c550e2bc7a0，
+tests56980B/9652210cf5f00acaffd0e4a7582160fc8254365fa5a5b4343bb23666bf2e09cb，
+report12349B/2c1af1fe266925751da5f08767d2042a43b4824e3af268437a155afd88f6b60c。
+module仅六行：完整phase循环中stdout/stderr独立比较MAX_INT-累计再加，
+不生成域外中间和；包含MissingEvidence零值与潜在cleanup/source尾部。
+新回归验证P/F两stream越界零exchange拒绝、MAX/MAX-1/较小合法总量、
+None/KeyboardInterrupt及可重放INCOMPLETE，其他固定派生数字粗界已在新报告列明。
+作者11定点/0skip/0.347478秒/exit0、最终完整新模块仅一次50/
+0skip/1.786787秒/exit0分别保留，不相加；正常P/F四份bytes/SHA不变。
+旧41PASS及计数probe ERROR/exit1、冻结A/报告/生产输入不改，原源新增0B。
+root派原审查者续任务`ctx_6780c8083c11`/`task_8391d0317983`，
+只最终50方法一次及必要独立计数边界，仍wall20s/CPU10s/AS1GiB/
+两CPU/core0/file16MiB，原源额度0B，无真实系统/adapter/native动作。
+P2-1待独立关闭，P2-2/P3既有关闭结论不重写；B候选不合入，
+本轮root仅记录交付、不重复测试，不解除任何P/F、production或runtime前提。
+
 各作者提交窄实现、测试、实际不足和关联源码身份，协调者安排独立审查。
 T5 完成必须是本轮实际阻塞已修复并验证；单纯记录失败只完成一次实验记录，
 不能勾选“问题已解决”或“全部能力完成”。
