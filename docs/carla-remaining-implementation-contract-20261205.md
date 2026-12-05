@@ -942,6 +942,24 @@ SHA52b05ad4f5ed5bca1ace009375b5198c4038c12c1d7a073cc8b534097894d789。
 无新third_party/Docker/socket/语义fixture/生产软件改变或扩大14/41/82/38预算。
 最终是否实施窄离线profile仍待具体审查决定，不能因本报告合入就放行production。
 
+T9精确复审 `5940809` 以 `0ede196` 合入报告，b3746a0生产候选仍未合入。
+原三项具体反例均关闭，不回写旧独审历史；新增P2-R1/R2分别为stop内部
+KeyboardInterrupt/信号错误跳过终止回收尾部，以及ECHILD经真实Popen._internal_poll
+回退把UNKNOWN写成server0/reaped真/stop0。两个新问题均由禁Popen/不委托killpg
+的无进程夹具复现；总体仍失败不代表原始退出与回收事实可以被改造。
+独审无进程9方法/0.519秒/exit0与完整26方法/3.427秒/exit0均无skip，分别记账，
+有重叠不合成35方法。实际16个直接Popen全回收、13owned组不存在、14次非零信号
+核对owned，四个后代由live父waitpid，前三原wait status15、最后自然退出status0，
+不将前三写成后代正常exit0；观察器没有额外补回收。
+
+作者续修任务 `ctx_e98a417a2d77` / `task_3477c6c98c07` 只修改原四文件窄范围：
+先在stop内部逐阶段保全异常并独立尝试原deadline/归属允许的终止与回收，
+建立sticky UNKNOWN，区分最后真实wait状态与Popen内部合成returncode。
+先无进程两新负例及原三回归，实际仅固定有界CPU正常模式，不制造真实外部reap、
+异常死组长或孤儿。原期限/资源、公开PLAN_ONLY/PAUSED/recorded未开放及
+14/41/82/38预算保持，无新third_party/Docker/UE/GPU。
+修正交付后仍须独审，完整T9.1/T9.2/T7/T8与16项主验收均不因原三触发关闭而勾选。
+
 各作者提交窄实现、测试、实际不足和关联源码身份，协调者安排独立审查。
 T5 完成必须是本轮实际阻塞已修复并验证；单纯记录失败只完成一次实验记录，
 不能勾选“问题已解决”或“全部能力完成”。

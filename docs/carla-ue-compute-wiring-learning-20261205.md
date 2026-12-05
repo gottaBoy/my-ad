@@ -314,6 +314,12 @@ W/CPP已在检查器中固定精确身份，未来UE所有consumer/provider仍�
 [独审](carla-compute-bootstrap-callgraph-independent-review-20261206.md)明确列出了这些边界。
 下一条要追的是InitializeImmediateContexts的真实实现，而不是先增加一套授权接口。
 
+停服记录也要分清“已确认退出0”和“没有拿到退出状态”：
+后者应保留未知，不能当作成功。新[T9复审](carla-runtime-acceptance-independent-rereview-20261206.md)
+用不启动进程的夹具发现，Python的ECHILD回退可能生成0；程序还需保存自己真正观察到的状态。
+同样，“外层捕获了停服异常”只说明编排能继续，不证明内部已经终止并回收子进程。
+这两个相邻问题已交作者窄修正，原来三个具体触发的修复结论保留。
+
 ## InitGPU 新入口怎么看
 
 ```sh
