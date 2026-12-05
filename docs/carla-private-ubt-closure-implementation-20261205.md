@@ -608,3 +608,80 @@ edited. Current copy authority remains 14/41/82; the 246-member seed set,
 SDK seeds, NuGet.Config contents and 39th call remain outside authority.
 There is no crash-durability, atomic-time or defense-against-unbounded
 concurrent namespace mutation claim beyond the actual bounded observations.
+
+## Normal Candidate-Close Tail Correction
+
+Independent review `dca4da070d28fa5519391a7ab26d00f7225011c4` confirmed the
+earlier raw-binding, source-deadline, no-replace/candidate-binding and
+inspection-JSON-cap corrections at `1f2ee31`, but found a synchronous
+normal-close tail not covered by the final guards. The candidate context
+could close normally, create a fixed failure marker or advance the clock
+before returning, then the entry returned success without another guard.
+The review's 69-method/55.528-second pass and two defect repros/3.633-second
+result describe that older candidate; they are not correction passes.
+
+This narrow correction adds six production lines after successful exit
+from `_result_candidate` and before success return. It rechecks the same
+held parent FD and directory pins, fixed pending/failure absence, and the
+same original absolute deadline. Refusal uses the existing exclusive
+fixed failure-facts branch with the candidate already closed. There is
+no new hash, proof replay, capture, report target, framework, API, I/O
+allowance or time budget. The approved unnamed FD publisher and
+`_CandidateCloseUncertain` memory-only refusal path are unchanged.
+
+The two new complete-entry regressions use actual Linux anonymous
+candidate creation/link and a wrapper that first calls the actual
+candidate `os.close` successfully. Only afterward does it either
+exclusively create the fixed failure marker or set clock 121 with the
+original deadline 120. Both return INCOMPLETE, preserving cleaned=true,
+all fourteen recorded synthetic copy raw-zero exits and truthful selected
+failure paths. The injected marker's exact bytes/inode remain unchanged
+when both report destinations conflict. The expiry case writes the
+existing exclusive failure marker, whose body matches the returned
+failure outcome. Each leaves only the two fixed report names, no third
+JSON inode. The prior candidate-looking final is not accepted by its
+internal status alone.
+
+No runner/task/private helper, shared parser, catalog, registry, main
+source or previous evidence changed. The earlier no-crash-durability,
+no-atomic-time and bounded namespace-observation limits still apply.
+Existing old exit137 evidence remains INCOMPLETE/cause unknown and was
+not reinterpreted or blindly rerun.
+
+Final exact-revision validation: **22 methods, 0 skips, 0 failures,
+0 errors, 37.892 seconds, exit 0**. The selection includes all fourteen
+publication/accounting methods, the three original raw/source-deadline
+triggers, both default PLAN_ONLY checks, unchanged capture, and the
+never-started/identity/deadline cleanup constraints. The earlier
+three-method run of the two new close-tail cases and the actual positive
+publication also passed in 5.450 seconds; it overlaps the 22 methods and
+is not added to that count. No broad proof suite was repeated.
+
+Actual final command:
+
+```sh
+timeout 90s env -u LD_LIBRARY_PATH -u LD_DEBUG -u LD_DEBUG_OUTPUT -u LD_AUDIT -u LD_PRELOAD \
+  python3 -I -B -S -c 'import json,os,resource,sys,time,unittest;os.sched_setaffinity(0,sorted(os.sched_getaffinity(0))[:2])
+for kind,ceiling in ((resource.RLIMIT_AS,1073741824),(resource.RLIMIT_CPU,60),(resource.RLIMIT_CORE,0),(resource.RLIMIT_FSIZE,16777216)):
+ soft,hard=resource.getrlimit(kind);bound=min([ceiling]+[value for value in(soft,hard) if value!=resource.RLIM_INFINITY]);resource.setrlimit(kind,(bound,bound))
+sys.path.insert(0,"tests");prefix="test_carla_private_ubt_metadata_inventory.";names=[prefix+"MetadataPublicationTests",prefix+"MetadataReviewRegressionTests.test_resealed_different_raw_payload_is_rejected_by_actual_helper",prefix+"MetadataReviewRegressionTests.test_retained_and_parser_split_fails_complete_entry_after_cleanup",prefix+"MetadataReviewRegressionTests.test_original_deadline_expires_during_final_source_seals_after_successful_cleanup",prefix+"MetadataInventoryTests.test_default_plan_has_no_transport_snapshot_or_filesystem_side_effect",prefix+"MetadataInventoryTests.test_no_argument_entrypoint_prints_plan_without_capture",prefix+"MetadataInventoryTests.test_previously_started_running_and_identity_drift_never_remove",prefix+"MetadataInventoryTests.test_single_deadline_cannot_be_renewed_for_copy_or_cleanup",prefix+"MetadataInventoryTests.test_capture_reuses_real_collectors_and_seals_original_streams_without_start"];suite=unittest.defaultTestLoader.loadTestsFromNames(names);print(json.dumps({"planned_methods":suite.countTestCases(),"names":names,"affinity":sorted(os.sched_getaffinity(0)),"limits":{str(k):resource.getrlimit(k)for k in(resource.RLIMIT_AS,resource.RLIMIT_CPU,resource.RLIMIT_CORE,resource.RLIMIT_FSIZE)}}),flush=True);started=time.monotonic();result=unittest.TextTestRunner(verbosity=1).run(suite);print(json.dumps({"actual_methods":result.testsRun,"skips":len(result.skipped),"failures":len(result.failures),"errors":len(result.errors),"elapsed_seconds":round(time.monotonic()-started,3)}),flush=True);sys.exit(not result.wasSuccessful())'
+```
+
+Observed limits were affinity `[0,1]`, AS 1 GiB, CPU 60 seconds, core zero
+and file 16 MiB, preserving tighter inherited limits. These are synthetic
+protocol and bounded temporary-filesystem tests, not metadata capture or
+closure/build proof.
+
+Exact corrected identities:
+
+| File | Bytes | SHA256 |
+| --- | ---: | --- |
+| `inventory_private_ubt_metadata.py` | 40000 | `bdc05af9b347ec2732f3ae1ca310706ba5db4a3ad93e722ec8e6a36236612e8a` |
+| `test_carla_private_ubt_metadata_inventory.py` | 62904 | `7f2c36fb77d13cc11cfad45aa3f2db583c8b1db42421b8f86172eb64305e3d1d` |
+| `run_isolated_baseline.py` (unchanged) | 141477 | `f961901eeed4cfd2066931451cbb64563ecab98ffdc51061898fb18b2d35b883` |
+| `isolated_build_task.py` (unchanged) | 69241 | `c7b6c9cc6f0727a4d592cea5f151caf234f320407c7c76e47559233ee9c96451` |
+
+Whole T7.5/closure/private DLL/link remains INCOMPLETE. Current authority
+is still 14/41/82; no actual capture, Docker/socket, SDK/NuGet/39th call,
+.NET/UE/compiler/link/target/GPU or integration was performed. Exact-byte
+independent rereview remains required before integration or capture.

@@ -586,6 +586,12 @@ def persist_result(artifacts, result, evidence):
                 _absent_publication_leaf(parent, "inventory-result.failure.json")
                 artifacts.pins.check()
                 evidence.check()
+            artifacts.pins.check()
+            if artifacts.directory_fd() != parent:
+                raise ValueError("metadata inventory held publication parent changed")
+            _absent_publication_leaf(parent, "inventory-result.pending")
+            _absent_publication_leaf(parent, "inventory-result.failure.json")
+            evidence.check()
             return
         except _CandidateCloseUncertain as error:
             result["status"] = "METADATA_INVENTORY_INCOMPLETE"

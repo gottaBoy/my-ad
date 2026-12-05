@@ -638,6 +638,65 @@ class MetadataPublicationTests(unittest.TestCase):
     socket = MetadataInventoryTests.socket
     protocol = MetadataInventoryTests.protocol
 
+    def after_candidate_close(self, mode):
+        opening, closing, state = os.open, os.close, {}
+        marker = b"late publication failure facts\n"
+        def open_file(path, flags, *args, **kwargs):
+            fd = opening(path, flags, *args, **kwargs)
+            if flags & os.O_TMPFILE == os.O_TMPFILE:
+                state.update(fd=fd, parent=kwargs["dir_fd"])
+            return fd
+        def close_file(fd):
+            if fd == state.get("fd") and not state.get("injected"):
+                closing(fd)
+                state["injected"] = True
+                if mode == "marker":
+                    output = opening("inventory-result.failure.json",
+                                     os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
+                                     0o600, dir_fd=state["parent"])
+                    try:
+                        self.assertEqual(os.write(output, marker), len(marker))
+                        state["marker_inode"] = os.fstat(output).st_ino
+                    finally:
+                        closing(output)
+                else:
+                    self.clock = 121.0
+                return
+            closing(fd)
+        with self.protocol(), mock.patch.object(entry.time, "monotonic", side_effect=lambda: self.clock), \
+                mock.patch.object(os, "open", new=open_file), mock.patch.object(os, "close", new=close_file):
+            result = entry.execute()
+        self.assertTrue(state.get("injected"))
+        self.assertEqual(result["local_evidence_io"]["deadline"], 120.0)
+        self.assertEqual(result["status"], "METADATA_INVENTORY_INCOMPLETE")
+        self.assertTrue(result["cleaned"])
+        self.assertTrue(all(row["raw_returncode"] == 0 for row in result["extraction"]["copies"]))
+        self.assertEqual(len(self.copies), 14)
+        return result, state, marker
+
+    def test_normal_candidate_close_tail_marker_invalidates_success_without_overwrite(self):
+        result, state, data = self.after_candidate_close("marker")
+        attempt = Path(result["attempt_dir"])
+        marker = attempt / "inventory-result.failure.json"
+        self.assertEqual((marker.read_bytes(), marker.stat().st_ino), (data, state["marker_inode"]))
+        self.assertIsNone(result["publication_failure_path"])
+        self.assertTrue(any("publication conflict" in error for error in result["errors"]))
+        self.assertEqual(json.loads((attempt / "inventory-result.json").read_bytes())["status"],
+                         "METADATA_INVENTORY_CAPTURED_UNEVALUATED")
+        self.assertEqual(len(list(attempt.glob("inventory-result*"))), 2)
+
+    def test_normal_candidate_close_tail_deadline_retains_failed_outcome_and_cleanup(self):
+        result, _, _ = self.after_candidate_close("deadline")
+        attempt = Path(result["attempt_dir"])
+        marker = attempt / "inventory-result.failure.json"
+        self.assertEqual(self.clock, 121.0)
+        self.assertEqual(result["publication_failure_path"], marker.name)
+        self.assertTrue(any("original deadline" in error for error in result["errors"]))
+        self.assertEqual(json.loads(marker.read_bytes()), result)
+        self.assertEqual(json.loads((attempt / "inventory-result.json").read_bytes())["status"],
+                         "METADATA_INVENTORY_CAPTURED_UNEVALUATED")
+        self.assertEqual(len(list(attempt.glob("inventory-result*"))), 2)
+
     def test_final_collision_in_publication_gap_preserves_sentinel(self):
         actual = os.link
         sentinel, observed = b"existing evidence must survive\n", {}
