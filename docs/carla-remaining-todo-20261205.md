@@ -10,8 +10,9 @@ B PARTIAL Ready与各调用图已保存，两续报告独审以 `4c74484` 合入
 Bypass/Device报告独审以 `6d3c118` 合入，无具体发现；
 公共context收束独审以 `4fc814a` 合入，未修改生产API；
 作者已核对固定七源ORIGINAL身份并交付native CPU组合 `a29fe15`，
-最终7方法/0skip/3.382609804秒通过；独审 `ctx_8bb98587608f` 待完成，候选未合入。
-这是SOURCE_NATIVE_PARTIAL，不执行UE目标或GPU，也未确认UAF。
+最终7方法/0skip/3.382609804秒通过；独审报告以`3ccc6b0`保存，一P3父限额门槛待修，
+原作者任务`ctx_f95930943cf5`仅做纯mock回归，候选未合入。
+独审正式7方法也通过；这是SOURCE_NATIVE_PARTIAL，不执行UE目标或GPU，也未确认UAF。
 D准备实现 `a723703`、最终独审 `828409e` 已合入，五个具体触发复审闭环；
 测试隔离 `31db8af` 与固定入口组合独审 `98f33ce` 已闭环，
 主目录最终29项/3.617秒通过；没有执行完整test-local或真实CARLA。
@@ -21,8 +22,9 @@ D准备实现 `a723703`、最终独审 `828409e` 已合入，五个具体触发�
 纯离线A实现/独审 `27ae62e` / `06f7961` 已合入，主目录21方法/0.295秒通过；
 计划三发现修订/复审 `24fba3e` / `5283d34` 已合入，文本层关闭；
 固定observer/state-machine候选 `3b47a24` 已交付，作者30方法/0skip/0.949330秒通过；
-独审 `ctx_671c139e6623` 待完成，候选未合入。仅fake验证，真实adapter仍有实现缺口，
-真实P/F未执行或获准。
+独审报告以`e7dabf5`保存，两P2失败证据/聚合预算与一P3环境检查顺序待修，
+原作者任务`ctx_d532b1307fbd`继续，候选未合入。仅fake验证，真实adapter仍有实现缺口，
+真实P/F未执行或获准；原30方法通过不能关闭独立负例复现的缺陷。
 这些是任务状态，不是通过证据；21项仍关闭5项、开放16项。
 B已提出实际callee和getter阶段缺口，获准定点读取及新overlay的Ready检查。
 C已在host共享库复现backend marker分离和六guard绕过，唯一provider/W窄修正获准实施；
@@ -443,3 +445,5 @@ OOMKilled=false、RestartCount=0、Pid=0、Running=false。
 - [纯离线daemon夹具独立代码审查](carla-daemon-semantics-offline-independent-review-20261206.md)
 - [context capstone独审与完整reader函数pin](carla-context-interface-capstone-independent-review-20261206.md)
 - [daemon fixture三项计划修订独立复审](carla-daemon-semantics-fixture-plan-independent-rereview-20261206.md)
+- [native组合独审与父进程限额P3](carla-context-replay-binding-independent-review-20261205.md)
+- [B假传输独审与失败证据/总预算/输入分配发现](carla-daemon-fixture-transport-independent-review-20261205.md)

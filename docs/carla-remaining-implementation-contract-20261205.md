@@ -1282,6 +1282,39 @@ root派另一位独审 `ctx_8bb98587608f` / `task_4fe73e8262da`，
 unique文本4MiB不变；不另跑默认checker或读其他原源。
 两路待审不改变5关闭/16开放；root本轮仅记录交付，不运行真实P/F或新native。
 
+收到`msg_182af1e94320`，native独审报告
+`bca0868c92e0c7e181a576a002b219cb17511cb3`以`3ccc6b0`保存，
+14364B/9a8f5a5d1a76aeffe3f31552daae054b9a73492fe2997ca6d54d504c50848bbf。
+一P3：setUpClass只查affinity/AS软值/core软值，漏CPU/FSIZE及硬限额；
+两个无进程方法证明不完整父限额仍进入source-loader哨兵。
+正式main有限额，独审唯一正式7方法/0skip/3.390577017秒/exit0，
+compile0、9正向0、Graphics-6及6CLI拒绝2原样保留，17owned调用已回收。
+真实方法组合无具体P1/P2；未确认UAF或完整UE/driver/runtime。
+本次只正式首末七源948462B，监督已知累计7865762B，剩余522846B；
+后续修正任务`ctx_f95930943cf5`/`task_e4021fb82ee9`新增ORIGINAL额度0B。
+只改测试门槛并新增修正报告；全部soft/hard、affinity在目录/读取前检查，
+接受更紧继承、不写共享进程限额；纯mock拒绝/接受回归，不重跑native。
+独审报告与原checker/fixture/作者报告冻结，P3待原独审复核关闭。
+
+收到`msg_a4a86c77931b`，B独审报告
+`53f6c5da629358eecaf65a31ee98cefb65f997ba`以`e7dabf5`保存，
+9904B/9b7d3c7f32699582eab830014fdae5f5d5174f43d65220af745aac2552f11370。
+P2-1：samples内部float或entry_as超过wire整数范围，接受后生成自身validator
+不能重放的失败Evidence；P2-2：单流均合法仍可聚合超过P4MiB/F8MiB，
+10项fake操作执行后finish抛异常，无失败Evidence返回。
+P3：environment在完整序列化之后才检查64KiB，不能限制之前的分配。
+原30方法/0skip/0.955879秒/exit0；三独立负例2ERROR/1FAIL/
+0.015393秒/exit1，另聚合负例1ERROR/0.085484秒/exit1，分别保留，
+不合称34通过。真实adapter缺口本身未被误列为本轮准备代码缺陷。
+原作者修正任务`ctx_d532b1307fbd`/`task_f2439259ccad`只改module/tests
+与新修正报告，明确接受零dispatch预拒绝有限synthetic超容量输入，
+或可独立重放的有界INCOMPLETE，不能放宽A parser/4MiB/8MiB。
+环境先做有界输入成本检查，保留HOME/home/CODEX_HOME存在和值。
+新fake完整模块与定点回归沿用wall20s/CPU10s/AS1GiB/两CPU/core0/file16MiB，
+不联系daemon/系统来源、不修改冻结报告/A/生产helpers/使用输入。
+两路修正均待独立复审，不合入候选，不执行真实P/F或production，
+5关闭/16开放与GPU/runtime PAUSED及14/41/82/38/120s保持。
+
 各作者提交窄实现、测试、实际不足和关联源码身份，协调者安排独立审查。
 T5 完成必须是本轮实际阻塞已修复并验证；单纯记录失败只完成一次实验记录，
 不能勾选“问题已解决”或“全部能力完成”。
