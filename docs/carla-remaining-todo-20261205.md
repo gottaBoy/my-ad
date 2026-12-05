@@ -6,12 +6,13 @@
 
 最新：A最终metadata实现/复审以 `6c3c2ed` / `9734c3e` 合入；
 C最终W/provider实现/复审以 `98a2e31` / `bd0abd4` 合入；
-B PARTIAL Ready与首份callgraph/独审已合入；context/inline报告 `c63f70e` / `aaa06f0`
-由 `ctx_e80f9566f167` 独审，下一inl/Vulkan getter任务 `ctx_3332b7a60e8b` 继续。
+B PARTIAL Ready与各调用图已保存，两续报告独审以 `4c74484` 合入；
+Bypass/default getter报告 `d9a15ad` 待独审，Device/context寿命任务 `ctx_ee00be0ddcfb` 继续。
 D准备实现 `a723703`、最终独审 `828409e` 已合入，五个具体触发复审闭环；
-主目录新入口实际28项CPU通过/3.622秒，整体T9.1/真实绑定仍开放。
+测试共享进程隔离修正 `31db8af` 与固定入口组合待复核，主目录最终29项/3.617秒通过。
 首次metadata采集exit1：未审Docker29.2.1/API1.53语义阻断；
-设计独审已合入；离线实现 `9599b7b` 待 `ctx_8f93a4d65040` 独审，生产兼容未修改。
+离线实现/独审 `b61e53b` / `a0ac91e` 已合入，主目录16项/4.572秒通过；
+只解析不授权，生产兼容未修改；真实daemon夹具计划 `ctx_3401819d7650` 尚未执行。
 这些是任务状态，不是通过证据；21项仍关闭5项、开放16项。
 B已提出实际callee和getter阶段缺口，获准定点读取及新overlay的Ready检查。
 C已在host共享库复现backend marker分离和六guard绕过，唯一provider/W窄修正获准实施；
@@ -34,6 +35,8 @@ T7 执行/证明代码和复审已合入，准备至链接的八模块组合
 409 项通过、无 skip，96.748 秒；两个结果各自记录，不相加。
 新metadata/design纳入后，构建链实际460项通过、无skip、130.733秒。
 T9独立新入口实际28项通过、无skip、3.622秒；不是与旧套件合成的一次运行。
+测试隔离修正后最终T9独立入口29项/3.617秒，metadata独立入口16项/4.572秒，
+均无skip；各次独立记账，不将旧28、29、16或旧大套件相加。
 本清单随实际结果更新，不用任务启动回执代替通过证据。
 当前metadata各项P2/P3对最终 `8876d30` 均有复审闭环，已审代码合入。
 首次实际固定采集已按提交的执行前记录执行一次，exit1/INCOMPLETE、复制0文件；
@@ -415,3 +418,7 @@ OOMKilled=false、RestartCount=0、Pid=0、Running=false。
 - [命令列表inline/录制条件续查](carla-command-list-inline-callgraph-20261205.md)
 - [T9进程尾部最终复审](carla-runtime-acceptance-process-tail-rereview-20261206.md)
 - [T9准备代码、CPU替身与失败历史学习记录](carla-runtime-acceptance-learning-20261205.md)
+- [离线metadata profile实现与学习说明](carla-metadata-offline-profile-implementation-20261205.md)
+- [离线metadata profile独立代码审查](carla-metadata-offline-profile-independent-review-20261206.md)
+- [context两续报告独立局部审查](carla-command-list-callgraphs-independent-review-20261206.md)
+- [Bypass与Vulkan default getter续查](carla-bypass-context-getters-callgraph-20261205.md)

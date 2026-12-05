@@ -1042,6 +1042,46 @@ ORIGINAL4525794B、Git197847B、本轮缓存192000B分别记账；
 本dispatch全部正文<=1MiB，旧可靠缓存<=320KiB，unique cap55到57/unique4MiB不变。
 无其他ORIGINAL或目录扫描/自动include扩展，不改API或执行native/UE/GPU。
 
+metadata代码独审4fcf200无具体发现，最终16方法一次完整无skip/4.506秒通过；
+作者9599b7b与独审分别以b61e53b/a0ac91e合入，三个作者文件逐字节一致。
+root增加固定CPU入口17cef43，新metadata目标实际16方法无skip/4.572秒/exit0，
+unknown-suite实际exit2；旧四生产helper与config相对5b5a948无diff，
+没有新capture、Docker/socket或SDK求值。
+
+root接线检查发现T9测试模块setUpModule永久收紧共享解释器资源会影响test-local，
+这不重开五个已关闭产品P2。作者测试修正21b0de4以31db8af合入测试工作区：
+仅tests与作者learning变更，plan/supervisor与aa2ec1d相同。
+修复前实际共享loader回归1外层方法/1失败/0.012秒/exit1；
+删除模块级写入后1外层+1实际inner纯plan方法、0skip/0.002秒/exit0，
+父资源/affinity快照不变，Popen与资源写入被mock禁止。没有实际耗尽CPU来复现。
+test最终57469B/5653dc54c3967ed2bfd81c10f245c56794034ba6b1b153aea89fa764ac732902，
+learning46184B/062530444bd04b6b454f8f26d82ea7a581d19d0d76bb9a03cd2823de31499b72。
+限制改由固定run_cpu_checks独立进程入口承担，保留更紧继承值与空/失败/skip拒绝，
+两个CLI选项只选固定runtime/metadata模块，没有通用执行权限。
+root实际runtime新入口29方法/0skip/3.617秒/exit0；仅共享loader回归，
+不声称完整test-local通过。ctx_124ca9dc99f5/task_7fa1b2465828独审17cef43入口，
+补充消息msg_44b98dfd0e2f将31db8af测试组合一并交审，不改旧产品协议。
+
+两份context/inline续报告独审91d35dd以4c74484合入，无具体P1/P2/P3。
+五份ORIGINAL一次458394B、旧RenderResource缓存18988B、其他repo/cache551701B，
+与此前独审1072197B分开保留；不把文本断言当C++/宏/线程或引擎执行。
+作者最新64bcf68以d9a15ad保存报告，inl6905B/4ecbdaf1308b5f4b1e4e53a74a688def7876de6ac158790ed001f44359e0a26f
+与固定Gitblob相同，VulkanRHI.cpp找到default getter到Device->GetImmediateContext，
+未定位parallel getter；Shutdown清GIsRHIInitialized之后Device仍在并flush，不能把
+标志false当合法最后清理无效。最新报告仍待独审，不据此扩API。
+作者新累计ORIGINAL4716134B，下一ctx_ee00be0ddcfb/task_ded0a0d58627仅旧Device.h
+17895B/5583d145d9d677d98b3b244f88cc03d019afd81dccb9f1594dd0c9ed5eff7bc1、
+Device.cpp64358B/1e5fd5522e7ba12eeeac6ad5ea7a13bbe25859756701927a0102e2e0a2eaf3b7
+首末两读，VulkanContext.h先stat且regular<=128KiB才首末读及固定Gitblob比对；
+RHIContext.h仅stat不读。最多新增426650B，累计5142784B仍<=5MiB，
+当前dispatch正文<=1MiB/旧cache<=256KiB，unique57到59/unique4MiB保持。
+
+metadata作者新任务ctx_3401819d7650/task_90d3feff7f97只编写具体语义fixture/provenance计划：
+无可执行程序的小封存image/archive、全部固定HEAD路径/预期与错误、来源只读渠道、
+独立命令/资源/清理和offline/live实施次序。尚未制作或装载image，
+不运行Docker/version/dpkg或读取系统来源文件，不授权生产capture重试。
+14/41/82/38和120秒生产预算不变，真实daemon/live前提、全T7/T8/T9仍OPEN。
+
 各作者提交窄实现、测试、实际不足和关联源码身份，协调者安排独立审查。
 T5 完成必须是本轮实际阻塞已修复并验证；单纯记录失败只完成一次实验记录，
 不能勾选“问题已解决”或“全部能力完成”。

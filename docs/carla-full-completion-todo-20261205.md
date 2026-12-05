@@ -41,7 +41,7 @@ Waymax 数据实验不代替这份 CARLA 验收。
 | T8.6 | 完成真实VkResult/非空错误handle的保存、交接、最后清理与设备丢失策略 | CPU ledger及选定资源路径已覆盖 | 一次执行、原结果保留、正确归属与实际资源尾部验证 |
 | T8.7 | 将入口、资源、callback与同一W服务组合，确认join先于退休/销毁 | 选定CPU/源码组合已通过 | 全部目标入口及关闭路径同版通过，无detach、超时逃逸或接受后重试 |
 | T8.8 | 验证canonical安装、跨模块backend/TLS、可见性、ABI、PCH及完整补丁组合 | host DSO/模式修正及独审已合入；UE模块未知 | CPU共享库探针、真实目标参数/符号及同版UE编译链接均通过 |
-| T9.1 | 完成默认关闭的端到端验收入口、固定场景、指标、限额、失败保留和CPU编排测试 | 准备代码/五个触发复审均已合入；主线28项CPU通过，真实场景/cohort/server绑定未完成 | 未满足T7/T8或暂停状态时可靠拒绝；真实适配和输出校验有测试 |
+| T9.1 | 完成默认关闭的端到端验收入口、固定场景、指标、限额、失败保留和CPU编排测试 | 产品五触发闭环；独立入口29项CPU通过，测试隔离组合待复核；真实绑定未完成 | 未满足T7/T8或暂停状态时可靠拒绝；真实适配和输出校验有测试 |
 | T9.2 | 按固定A/B/A及CARLA功能矩阵执行真实验收，保存退出与重复结果 | PAUSED，未执行 | 用户明确恢复运行后，完整矩阵与资源/保全均通过 |
 
 ## 可执行顺序
@@ -100,10 +100,10 @@ flowchart TD
 
 | 角色 | 当前实际任务与状态 | 文件边界 |
 | --- | --- | --- |
-| A：元数据修正/复审 | 候选 `9599b7b` 独审 `ctx_8f93a4d65040` / `task_b2d788722a5b` | 离线module/tests/报告已交付，未合入；旧生产cohort/schema/capture不改 |
-| B：入口/初始化 | inline报告 `aaa06f0`；两续报告独审 `ctx_e80f9566f167`，下一源 `ctx_3332b7a60e8b` | 合法稳定bypass条件下同线程/publication前context获取；实际Bypass/getter实现仍追踪 |
+| A：元数据修正/复审 | 离线实现/独审 `b61e53b` / `a0ac91e` 已合入；夹具计划 `ctx_3401819d7650` | 主线16方法通过/4.572秒，仅PARSED_ONLY；生产cohort/capture不改 |
+| B：入口/初始化 | 两续报告独审 `4c74484`；Bypass/default getter报告 `d9a15ad`，Device续查 `ctx_ee00be0ddcfb` | 已知default getter到Device immediate context；成员/返回寿命和parallel getter仍开放，最新报告待独审 |
 | C：跨模块与回调前提 | 最终实现 `98a2e31`、复审 `bd0abd4` 已合入 | W/唯一CPP新pin接线已完成；UE统一宏/安装/ABI仍开放 |
-| D：默认关闭验收入口 | 最终实现 `a723703`、独审 `828409e` 已合入 | 五触发复审闭环；主线28方法/3.622秒通过；真实server/地图/cohort仍未绑定 |
+| D：默认关闭验收入口 | 产品实现/独审已合入；测试隔离 `31db8af`，组合复核 `ctx_124ca9dc99f5` | 主线独立入口29方法/3.617秒通过；产品五触发仍关闭，真实server/地图/cohort未绑定 |
 | 协调者 | 总清单、接口决定、独审派发、合并、Makefile、学习记录、最终输入冻结 | 不覆盖作者分支或既有使用输入；继续安排传递callback与后续依赖任务 |
 
 每路交付代码、确切身份、实际命令/结果、失败历史和仍未知范围，再由另一位agent独审。
@@ -182,6 +182,17 @@ T9准备代码四份作者提交以 `f77a703` / `0ee3950` / `7ba2e28` / `a723703
 `make carla-runtime-acceptance-plan`：exit0，只输出PLAN_ONLY/PAUSED。
 这两条独立入口不启动CARLA；真实地图/API/cohort/server与预算、完整T7/T8仍缺。
 28项不与旧兼容492/构建链460/B聚焦6或作者/独审测试相加。
+
+离线metadata最终16方法由独审一次完整通过/4.506秒；
+作者/独审分别以 `b61e53b` / `a0ac91e` 合入，三个交付文件与9599b7b相同。
+root新 `make test-carla-metadata-parent-profile` 实际16方法/0skip/4.572秒/exit0，
+旧四helper及config相对5b5a948逐字节未变，原失败attempt仍INCOMPLETE。
+两套CPU入口经 `17cef43` 固定到独立进程，拒绝任意suite、空套件、失败与skip；
+未知suite实际exit2，runtime/metadata各保留20/10秒CPU及45/20秒外层wall。
+T9共享unittest进程的永久资源收紧问题由 `31db8af` 修正，产品代码不变；
+新增真实loader无进程回归，修复前1失败/0.012秒、修复后1通过/0.002秒均保留。
+root最终29方法/0skip/3.617秒/exit0，不与先前28相加，组合独审继续。
+未执行完整test-local，只验证了针对共享loader资源不变的回归。
 
 ## 保全与记录
 

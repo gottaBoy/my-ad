@@ -354,6 +354,26 @@ T9的原三触发与新增两触发均已有[最终精确复审](carla-runtime-a
 这只关闭五个具体问题，真实版本、地图、二进制、服务端预算以及T7/T8仍未齐备，
 完整T9.1/T9.2和GPU功能矩阵继续开放。
 
+离线metadata代码也已合入，可用：
+
+```sh
+make test-carla-metadata-parent-profile
+```
+
+主目录实际16项通过、0skip、4.572秒。`metadata_parent_profile.py`只解释固定raw字节，
+把“请求指定的API版本”和“响应声明的API版本”分开核对，旧记录保持旧解释。
+测试里的真实失败raw仍失败；新版本正例明确是合成数据，成功标签仍是
+PARSED_ONLY/SEMANTICS_UNVERIFIED，三个执行授权都为false。
+[实现记录](carla-metadata-offline-profile-implementation-20261205.md)与
+[独审](carla-metadata-offline-profile-independent-review-20261206.md)说明了每个文件的来源和用途。
+
+两个CPU测试命令现在先进入`run_cpu_checks.py`，在自己的Python进程内设置限额，
+再加载固定套件。T9模块不再永久修改共享unittest进程的资源或CPU亲和性；
+新增实际loader组合回归后，主目录T9为29项/0skip/3.617秒，
+旧28项是前一版本历史，不相加。组合隔离独审继续，完整test-local未运行。
+这也解释了为什么测试限制应放在独立入口：测试保护本次任务时，
+不能意外改变随后其他本地测试可用的资源。
+
 ## InitGPU 新入口怎么看
 
 ```sh
