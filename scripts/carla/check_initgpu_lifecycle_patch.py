@@ -22,6 +22,8 @@ GH = R.G.HEADER
 GC = R.G.DYNAMIC
 MACRO = "CARLA_VULKAN_INIT_LIFECYCLE"
 PATCH = ROOT / "scripts/carla/patches/ue-initgpu-lifecycle-default-off.patch"
+PATCH_IDENTITY = (9147, "af26c39ed7f402fcd6efe5742b31b4de896a2a73c5e6627d2026e5aa0a06fb96")
+PATCH_TRAILER = b"# End of selected CARLA InitGPU lifecycle proposal.\n"
 IDENTITIES = {name: R.IDENTITIES[name] for name in (D, DH, RH, RC, GH, GC)}
 PATCH_INPUTS = (
     (R.G.PATCH, 9388, "2673940f291f5622f31dd0809b7fa315c5cd5721c5228cb71c52acf738c7c737"),
@@ -432,6 +434,8 @@ def apply_base(directory, source):
 
 def validate_patch(data):
     require(len(data) <= 64 * 1024, "lifecycle artifact exceeds fixed bound")
+    require(data.endswith(b"\n\n" + PATCH_TRAILER) and data.count(PATCH_TRAILER) == 1,
+            "lifecycle artifact separator/trailer differs")
     try:
         text = data.decode("ascii")
     except UnicodeDecodeError as error:
@@ -454,11 +458,13 @@ def validate_patch(data):
 def apply_lifecycle(directory):
     data, _ = H.read_source(PATCH)
     validate_patch(data)
+    identity = (len(data), hashlib.sha256(data).hexdigest())
+    require(identity == PATCH_IDENTITY, "lifecycle artifact identity differs")
     snapshot = directory / "lifecycle-overlay.patch"
     snapshot.write_bytes(data)
     H.git(directory, "apply", "--check", str(snapshot))
     H.git(directory, "apply", str(snapshot))
-    return {"bytes": len(data), "sha256": hashlib.sha256(data).hexdigest()}
+    return {"bytes": identity[0], "sha256": identity[1]}
 
 
 def verify():

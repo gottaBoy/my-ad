@@ -7,6 +7,7 @@ import re
 import signal
 import tempfile
 import unittest
+from unittest import mock
 
 from tests.test_carla_bridge_cpu_native import BUILD_FLAGS, GXX, NATIVE, native_command
 
@@ -197,14 +198,26 @@ class InitGpuLifecycleTest(unittest.TestCase):
         C.validate_patch(data)
         header = next(line for line in data.splitlines() if line.startswith(b"diff --git "))
         for changed in (
-            data + b"\n" + header + b"\n",
+            data.replace(C.PATCH_TRAILER, header + b"\n\n" + C.PATCH_TRAILER, 1),
             data.replace(header, b"diff --git a/unselected b/unselected", 1),
             data.replace(b"delta ", b"literal ", 1),
             re.sub(rb"delta [0-9]+", b"delta 131073", data, count=1),
-            data + b"x" * (64 * 1024),
+            b"x" * (64 * 1024) + data,
+            data.removesuffix(C.PATCH_TRAILER),
+            data.replace(b"\n\n" + C.PATCH_TRAILER, b"\n" + C.PATCH_TRAILER, 1),
+            data.replace(C.PATCH_TRAILER, C.PATCH_TRAILER.replace(b"End", b"Changed"), 1),
+            data + b"\n",
         ):
             with self.assertRaises(C.H.CheckError):
                 C.validate_patch(changed)
+        changed = data.replace(b"delta 19\n", b"delta 18\n", 1)
+        self.assertNotEqual(data, changed)
+        C.validate_patch(changed)
+        with mock.patch.object(C.H, "read_source", return_value=(changed, ())):
+            with mock.patch.object(C.H, "git") as git:
+                with self.assertRaisesRegex(C.H.CheckError, "artifact identity differs"):
+                    C.apply_lifecycle(self.directory)
+                git.assert_not_called()
 
     def test_disabled_equivalence_guard_order_and_meaningful_source_negatives(self):
         C.check(self.base, self.treated)

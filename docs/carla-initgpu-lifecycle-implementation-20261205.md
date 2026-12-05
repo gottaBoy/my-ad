@@ -103,10 +103,13 @@ transfer/clear，不能据此虚构一个 InitGPU compute-shader producer。
 | `ue-compute-resource-lifetime-default-off.patch` | 12636 | `18395bd6e48a6366fea41c9b18b1858d27090df4792206856dce2ac6593b28e3` |
 
 未选中的其他 artifact 路径没有在本次独立重应用。
-新 overlay 为 9095 B /
-`a4333db9556acc70e73de495a96129796e3dcac16df2a71ea60fe152013d6627`；
+修正后的 overlay 为 9147 B /
+`af26c39ed7f402fcd6efe5742b31b4de896a2a73c5e6627d2026e5aa0a06fb96`；
 只含六个确切 target 的 binary delta，限制 artifact 64 KiB、每个 delta 128 KiB，
 拒绝 extra/duplicate/literal/文本或增删改名段，然后应用保存的原始字节副本。
+最后一个 binary separator 后使用与 G 相同的固定 trailing comment 表示：
+`# End of selected CARLA InitGPU lifecycle proposal.`。
+checker 同时固定完整 artifact 的 bytes/SHA 和 separator/trailer，注释不属于 treated 源。
 checker 比较完整预期 token/default-disabled 等价和首个 textual include；
 这是一种选中源码形状检查，不是 C++ 预处理器或完整调用覆盖证明。
 
@@ -143,12 +146,12 @@ checker 同时 pin 并在结束重新核对以下 canonical closure。
 
 | 仓库路径 | Bytes | SHA256 |
 | --- | ---: | --- |
-| `scripts/carla/check_initgpu_lifecycle_patch.py` | 26787 | `20617ce35c5753c0ac6325faf3d899c862908a7f2eec1be0cd2104e7614ca9a6` |
+| `scripts/carla/check_initgpu_lifecycle_patch.py` | 27220 | `9deadafcecc836e5d8af7708574ae9748e8e927d895c27478e3fb9cb5982926d` |
 | `tests/carla_initgpu_construction_fixture.cpp` | 6324 | `dcbf94fb804c94cb79db97267d1d29a31da0e48a06c294c4d961a365922edb28` |
 | `tests/carla_initgpu_lifecycle_fixture.cpp` | 40008 | `a46d0604e23da16ee3b308c07bb454b1d97e017ff718f2bca90920c0da12f3e0` |
 | `tests/carla_initgpu_backend_fixture.cpp` | 1122 | `ecef89900de699bbd466e7e088a5d28c5145e450c42cd56121ca2bd28d2d126a` |
 | `tests/test_carla_initgpu_construction.py` | 2358 | `ad972b67feecda680f74a4b9d30696f73f9e934f14587748ce5abb5d9cd82fc8` |
-| `tests/test_carla_initgpu_lifecycle.py` | 12328 | `2cdaceb512df64b1b12fc55bec808361e3ef540cff799cd881857fcc523b519a` |
+| `tests/test_carla_initgpu_lifecycle.py` | 13099 | `e5ea0bcff0257cafb779e4ae82bf2faff4d416694bd0b755bdec693239a8eeb7` |
 
 ## 实际验证
 
@@ -160,7 +163,7 @@ PYTHONDONTWRITEBYTECODE=1 python3 -B -m unittest -v tests.test_carla_initgpu_con
 ```
 
 checker 实际返回 `INITGPU_LIFECYCLE_PATCH_CHECK_PASS`，exit 0。
-最终两组测试实际为 11 methods PASS / 0 skip / 14.851s，exit 0。
+包装修正后两组测试实际为 11 methods PASS / 0 skip / 15.013s，exit 0。
 测试只通过已有 `native_command` 调用 host GCC，使用 C++17/O2/g/NDEBUG、
 Wall/Wextra/Werror/pthread/fno-elide-constructors；第二配置增加
 fno-exceptions/fno-rtti。仅对 UE logging 被 shim 去除产生的 unused/sign 比较
@@ -184,18 +187,30 @@ replacement、构造期间零普通计数的 close/retire、failure/abandon、
 backend 析构保留；15 个 null allocation 点、32 个 opaque leaf 故障点、
 callback 失败、legacy/reentry/constructor/fatal 拒绝及重复清理。
 source negatives 覆盖失去阶段/lease/owner/Init 尾部接线和 guard；
-artifact negatives 覆盖 extra/duplicate/literal/越界 delta。
+artifact negatives 覆盖 extra/duplicate/literal/越界 delta、缺少 separator/trailer、
+错误 trailer 和额外 EOF 空行；格式仍合法但完整身份漂移时，在 git 调用前拒绝。
 
 开发过程中保留的真实失败：旧 H lexer 会去掉字符串中的 `//`，本 checker 改用
 已有 G tokens，未改共享 API；机械生成 patch 缺末尾空行曾遗漏最后 header，
 已修正并核对六份完整输出；初版 typed shim 缺少声明曾编译失败，补足显式 leaves。
 扩展 backend-abandon fixture 曾在仍持有自己 owner token 时调用 shutdown，
 触发 10s 超时；修正 token 的作用域后通过，未改变 W 的等待或资源限制。
-暂存后的默认 `git diff --cached --check` 只报告新 binary patch 第 159 行的
-`new blank line at EOF`；这是最后一段 git binary delta 的空分隔行，保留原字节。
-排除此一个 patch 的默认检查通过；包含它且只排除 blank-at-eof 规则的
-blank-at-eol/space-before-tab 检查通过。patch 本身由上述实际 git apply/check
-与六份完整输出核对验证，没有通过删除分隔行掩盖该提示。
+`1190c02` 的历史失败：默认 `git diff --cached --check` / root 复现的
+`git show --format= --check 1190c02` 报告 binary patch 第 159 行
+`new blank line at EOF`，exit 2；当时使用单文件排除或 blank-at-eof 规则排除
+通过的观察保留为历史，并未满足默认 whitespace policy。
+该旧 artifact 是 9095 B /
+`a4333db9556acc70e73de495a96129796e3dcac16df2a71ea60fe152013d6627`。
+
+2026-12-05 本轮只修正包装：保留所需 binary separator，在其后追加固定结尾注释，
+没有修改 G、生命周期源码生成规则、canonical 依赖或六份 treated 字节。
+修正后默认 `git diff --check`、暂存后的默认 `git diff --cached --check`
+均 exit 0，不使用 exclusion 或 config waiver。
+保存的完整新 artifact 经默认 `git apply --check` 和 `git apply` 均通过；
+逐项对照 `1190c02` 报告的六份 bytes/SHA 完全一致。
+这次 checker/apply/输出对照记录保存在
+`/tmp/carla-initgpu-packaging-20261205-check.json`，exit 0，
+`same_six_treated_bytes_as_1190c02=true`。
 
 ## 读取记录与保全
 
