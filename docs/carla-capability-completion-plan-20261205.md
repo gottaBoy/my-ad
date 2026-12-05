@@ -8,47 +8,44 @@ callback修复已经独立审查，无正确性阻塞，已以 `c61a918`、`0da4
 ## 当前剩余待办
 
 最新可勾选清单见 [剩余 TODO](carla-remaining-todo-20261205.md)。
-当前顺序是：T1 全新副本准备、T2 真实镜像头来源、
-T3 CPU NoLink、T4 六 TU/PCH 证据、T5 必要诊断修正、T6 记录提交。
-E5 执行 Agent `ctx_999b3dc6b05b` 最近状态为 live/working，
-真实新副本准备已通过，同一次实际 UHT/clang 编译因 `FTCHARToANSI`
-未定义失败，UBT/task/container 退出均为 6，未 OOM；宿主保全/清理仍在收尾。
-首 include 顺序修正已以 `f5993ac` 合入并经协调者独立复核，
-旧 E5 不认证该修正或尚未冻结的资源新版本。
-用户要求全部实现，最终链接 T7 与运行前提 T8 的代码开始并行拆分，
-具体归属及验收见 [剩余实现契约](carla-remaining-implementation-contract-20261205.md)。
-T7 编码 `ctx_e9c3fc39a822`、T8 编码 `ctx_706a57d619a2` 均返回 `ready`，
-复用已有工作区，先在独立分支实现，不改变 E5 运行中的固定输入。
-GPU/CARLA 验收 T9 可准备入口代码，实际运行保持暂停。
-T8.1 已交付 Linux 真实线程启动修正，首批实现现已合入主线，
-但没有合入 E5 正在使用的冻结 cohort；
-T7 审计发现旧 UBT 的忽略共享库未解析符号与 shell/poststep 问题，
-已追加私有受控工具 T7.5，实现、工具来源封存与独审均待交付。
-详见清单，不能把这些后续事项写成已完成。
-T7 已交付最终作者提交 `4352836`，三模块合成协议组合 208 项通过，
-独审已关闭旧容量 P2，另发现 2 P2/2 P3，修正 `ctx_2dc1c56ebcb6` 已派发；
-真实离线闭包、私有 DLL 和链接仍未完成；
-T8 两提交 `74fb2ff`、`58f20c3` 已独审无具体发现，审查 `2abda41` 已合入，
-实现分别以 `42f37f7`、`188421a` 合入主线，完整兼容 454 项通过、无 skip，
-未改变 E5 运行中的固定版本。
-资源/最后引用代码已以 `f89e6b3` 交付，独审 `ctx_ca937e20b80b` 已启动；
-完整初始化、实际 callback/extended-scope 等运行前提仍开放。
-E5 在 `2026-12-05T18:09:47+08:00` 实际准备退出 0，4895 秒，
-actual `baseline-20261205T084812Z-d4702f2c765e4af3bfa6652e1752a46e`
-为 `ISOLATED_BASELINE_PREPARED`；来源/独立 inode/完整 hash 通过，
-scope 全 false。T1 已完成，T2-T4 由 Agent 继续固定 runner，结果待回报。
+E5 已结束：新准备通过，真实 NoLink 因 `FTCHARToANSI` 未定义失败，
+UBT/task/container 退出均为 6，未 OOM；宿主 CLI exit 1，来源/封存保全与清理通过。
+[完整执行报告](carla-ue-compile-execution-20261205.md) 已以 `a837596` 合入。
+本次 T1/T2 通过，T6 归档完成；T3/T4/T5 不能因保留了一份失败报告而关闭。
+旧 `866f4c4` 的已使用副本不再重封、修复或重建，也不认证当前新源码。
+
+资源 lease/wake、引用尾部与 cache/flush drain 以 `d6797bc` 合入，
+独审 `5345dba` 无具体发现并完成最终输入直接验证。
+资源集成时完整兼容 466 项通过、无 skip，111.293 秒；
+再合入 callback 转换修正及 setup 回归后，最新完整兼容
+**471 项通过、无 skip，112.501 秒**。不与作者/独审重复运行相加。
+首批线程修正 `42f37f7`、`188421a` 及首 include `f5993ac` 保留。
+全部提案仍 default-off、UNAPPLIED，最终同版本 UE compile/link 尚未通过。
+
+本轮复用既有工作区，当前状态如下：
+
+| 工作 | 当前任务 | 状态 |
+| --- | --- | --- |
+| T7 工具/链接与独审修正 | `ctx_2dc1c56ebcb6` | 原容量 P2 已关闭，进程组/SDK/dotnet/patch 发现及新 E3 清理门槛正在修正 |
+| T5 实际 callback 转换错误 | 实现 `1b0f429`，独审 `1c46440` | StringCast 修正及 setup 回归已合入；最终新 cohort 实际编译仍待完成 |
+| T8.4 InitGPU/bootstrap/分阶段清理 | `ctx_e4d0c4591890` | 已派发实际源码实现，跨组件 bootstrap 授权先明确 API |
+
+完整初始化、真实 callback/extended-scope、未知 producer/getter/graphics、
+最终工具与源码 cohort、实际链接仍开放。文件归属及验收见
+[剩余实现契约](carla-remaining-implementation-contract-20261205.md)。
+GPU/CARLA T9 的真实运行保持暂停。
 
 ## 可交付能力
 
 | 项目 | 实现内容 | 状态 |
 | --- | --- | --- |
-| B收尾 | 已审查修复和格式整理已合入；补丁/收据校验通过，完整兼容396项通过、无skip | COMPLETE |
-| G外部寿命与父任务 | 审查及同字节补丁整理通过，以`2f8c401`、`03eb001`合入；覆盖仍PARTIAL | INTEGRATED_PARTIAL |
-| W专用线程服务 | 已审查版本及 Linux pthread 启动/join 修正已合入，当前完整兼容 454 项通过；新 cohort 尚待引擎编译链接 | INTEGRATED_CPU_VERIFIED |
+| B收尾 | StringCast 修正与 setup 回归经独审合入，CPU通过；新 UE 输入实际编译待验证 | INTEGRATED_CPU_VERIFIED |
+| G外部寿命与父任务 | 已审资源 lease/wake/drain 合入，同一 State/队列；完整兼容471项通过，覆盖仍PARTIAL | INTEGRATED_PARTIAL |
+| W专用线程服务 | 已审查版本及 Linux pthread 启动/join 修正已合入；新 cohort 尚待引擎编译链接 | INTEGRATED_CPU_VERIFIED |
 | V真实类型适配 | 独立审查及最终14项依赖复验通过，以`7bab766`、`8ae3a7c`合入 | INTEGRATED_CPU_VERIFIED |
 | H真实UE协议接合 | 两路审查通过，以`1cf41a5`、`866f4c4`合入接线提案与验证整理；完整UE未构建/应用 | INTEGRATED_PROPOSED |
-| I集成与审查 | G/W/V/H及首批T8已合入，主工作区完整兼容454项通过、无skip；学习记录与命令已补齐 | CHECKPOINT_COMPLETE |
-| E完整引擎接入 | 实际编译因 VulkanDebug.cpp 的未知 FTCHARToANSI 类型 exit6；首 include 修正已合入，新增真正阻塞待修正，宿主保全/清理收尾 | REAL_COMPILE_FAILED_FINALIZATION_PENDING |
+| I集成与审查 | G/W/V/H、资源及转换修正已合入，主工作区完整兼容471项通过、无skip；入口及学习记录已补齐 | CHECKPOINT_COMPLETE |
+| E完整引擎接入 | 实际编译因 VulkanDebug.cpp 的未知 FTCHARToANSI 类型 exit6；报告已合入，原始来源/封存/清理通过，修正后的新 cohort 待实际验证 | REAL_COMPILE_FAILED_PRESERVED |
 | F运行验收 | GPU A/B/A和CARLA RPC/tick/传感器/退出 | PAUSED |
 
 本轮交付真实可复用C++组件与调用适配，不用新的独立模拟队列替代实际接合。
@@ -801,4 +798,24 @@ E5 固定使用 `866f4c4` 中的旧 canonical/patch，不读取这些新主线�
 资源 lease/ref-tail 的真实接线继续由 `ctx_8c11b374f91c` 实现；
 T7 原三目录共享失败保留的 P2 已经独审关闭，新发现的进程组/SDK 等问题已交作者修正，见
 [检查点审查](carla-final-link-checkpoint-review-20261205.md)。
-当前只有 T1 的真实全新输入准备关闭，T2-T9 仍按各自证据验收。
+该检查点当时只关闭 T1；后续 E5 最终报告关闭 T2 和本次 T6 归档，
+当前完整状态以顶部和剩余 TODO 为准。
+
+## 资源、转换修正与 E5 最终集成
+
+主线分别合入资源实现 `d6797bc`、独审 `5345dba`，
+E5 实际失败执行报告 `a837596`，以及 callback 转换修正 `1b0f429`、
+独审 `1c46440`。没有回写旧失败副本或将其结果套用于新 canonical。
+协调者读取最终小 JSON 并复核 runner/task SHA256，来源、封存、报告保留与
+精确 owned-container 停止/移除均通过；254 个镜像 builtin 的 host/task identity 相同。
+
+Makefile 新增资源集中测试与只读 checker 入口，并将资源两模块、callback setup
+新模块接入完整兼容。资源合入后实际 466 项通过、111.293 秒；
+转换修正合入后再运行完整入口，**471 项通过、无 skip，112.501 秒**。
+五项新增为一个 B patch 拒绝测试与四个 setup 方法。
+两个数字是先后版本各自结果，不相加。
+
+CPU 通过没有把 E5 的真实 BUILD_FAILED/6 改为成功。
+当前 21 个验收项关闭 T1/T2/T6 三项、18 项开放；
+T7 独审修正与新 E3 清理门槛、T8.4 实际初始化/构造授权继续在隔离分支实现。
+最终 SDK/package/源码/宏/ABI cohort 和真实新输入编译链接、GPU/CARLA 仍须各自验收。

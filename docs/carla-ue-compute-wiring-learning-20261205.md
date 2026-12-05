@@ -1,7 +1,7 @@
 # H接线：现有组件怎样进入UE提案
 
 H已经把现有组件接到真实UE源码的提案位置，并通过两路独立审查。原始引擎
-没有应用这份补丁，完整UE尚未编译；CPU代码和选定片段通过，不能代表
+没有应用这份补丁，完整UE编译尚未通过；CPU代码和选定片段通过，不能代表
 CARLA或GPU已经跑通。
 
 ## 先解决了哪个冲突
@@ -64,6 +64,9 @@ G停止新的父任务登记
  -> 已接受调度完成登记 -> 原PSO/task排空 -> 父任务scope全部结束
  -> RHI Shutdown
  -> Context关闭W、排空、真实join、等待Permit scope
+ -> 锁内交接cache自持引用，锁外释放pipeline/shader/module引用
+ -> 推进真实flush并等待外部最后引用完成析构、通知和deferred enqueue
+ -> resource lease计数为零
  -> owner Gate退休
  -> 活设备资源清理 -> Device本体 -> RHI/instance尾部
  -> G授权实际删除RHI
@@ -78,7 +81,7 @@ G停止新的父任务登记
 | 文件 | 用途与范围 |
 | --- | --- |
 | [共用接线头](../scripts/carla/carla_ue_compute_context.h) | 手工实现的同一份Context/Call/Execution，提案与CPU测试共同使用，不新增队列 |
-| [W服务头](../scripts/carla/carla_compute_worker.h) | 只增加只读服务线程身份访问器；队列协议未改，但源hash变化须重新验证依赖 |
+| [W服务头](../scripts/carla/carla_compute_worker.h) | 同一队列、Permit和真实Linux pthread启动/join；与CPU测试共用，不新增队列 |
 | [A/H六文件提案](../scripts/carla/patches/ue-vulkan-owner-admission-default-off.patch) | 临时选定副本生成的真实源码差异；默认关闭，启用分支仍有无条件#error |
 | [源码检查器](../scripts/carla/check_owner_adapter_patch.py) | 核对原始身份、默认/owner-only分支、完整wrapper正文及接线形状；只在临时副本应用 |
 | [canonical fixture](../tests/carla_ue_compute_context_fixture.cpp)和[测试](../tests/test_carla_ue_compute_context.py) | 真实CPU线程、同一H/W/V/G代码、假typed wrapper和确定性交错 |
@@ -154,3 +157,38 @@ E5 的新副本已经准备完成，后续真实构建结果仍待交付。
 它使用旧冻结版本，不能证明刚合入的新线程代码已经通过 UE 编译或链接；
 后续需要冻结最终版本并准备新的独立输入。CPU 测试、完整编译、最终链接、
 GPU/CARLA 运行是四种不同证据，阅读报告时分别确认。
+
+## 为什么函数结束后还要保护资源
+
+创建函数返回一份 shader/pipeline 引用后，其他对象仍可能持有它。
+最后一份引用释放时，析构还会通知 cache、访问 Device 并登记延迟删除。
+函数结束不能代表这些访问已经结束；因此 resource lease 留在实际对象中，
+直到最后的基类/成员析构尾部才归还。关闭时先释放 cache 自持引用，
+再推进删除并等外部引用，避免 cache 自己持有资源却又等资源归零的循环。
+
+资源实现 `d6797bc` 已独审，原控制器 G、服务 W 和上下文 H 仍共用同一套协议。
+可从这三个命令观察声明范围：
+
+```sh
+make carla-compute-resource-check
+make test-carla-compute-resource
+make test-carla-compat
+```
+
+资源集中入口包含 11 个方法；主目录资源集成时完整入口实际为
+466 项通过、无 skip、111.293 秒。检查器的 PASS 同时保持
+default-off、UNAPPLIED/UNBUILT 和 runtime false，不能只看 PASS 单词。
+
+另一次真实 UE 编译读取的是旧冻结 `866f4c4`：
+它因 callback setup 的 `FTCHARToANSI` 未定义而 exit 6，最后完整保全并清理。
+此前 CPU 测试没有编译那段 setup，所以 CPU 通过与真实构建失败可以同时成立。
+新修正使用实际支持的具名 `StringCast<ANSICHAR>`，
+增加旧块编译失败、新块/寿命/容量验证，经独审后以 `1b0f429` 合入。
+纳入新的 setup 模块后，最新完整入口实际为 471 项通过、无 skip、112.501 秒；
+前面的 466 项是资源刚合入时的历史版本，不与新结果相加。
+这仍不是新版本完整 UE 编译通过；下一份实际证据必须来自新冻结的同版本输入。
+
+[执行报告](carla-ue-compile-execution-20261205.md)、
+[资源独审](carla-compute-resource-independent-review-20261205.md)和
+[转换修正独审](carla-callback-string-conversion-independent-review-20261205.md)
+分别记录这三种范围，不能把次数相加当成更多 CARLA 场景。

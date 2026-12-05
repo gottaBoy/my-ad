@@ -10,8 +10,10 @@ E5 `ctx_999b3dc6b05b` 已完成真实新副本准备，4895 秒 / 原始退出 0
 actual run 为 `baseline-20261205T084812Z-d4702f2c765e4af3bfa6652e1752a46e`，
 schema 2 / `ISOLATED_BASELINE_PREPARED` / errors 为空。
 来源、独立 inode 和完整 hash 验证为 true，atomic snapshot 仍 false。
-协调者独立核对小 receipt/overlay SHA 和四个封存文件大小；
-Agent 继续固定 runner，T2 至 T4 仍需各自实际执行结果。
+协调者独立核对小 receipt/overlay SHA 和四个封存文件大小。
+E5 现已完成：T2 镜像头来源通过，真实 NoLink BUILD_FAILED /
+UBT-task-container exit 6 / host CLI exit 1，来源/封存保全和容器清理通过。
+报告作者 `c11d4af` 以 `a837596` 合入；T3/T4 未通过，旧已用输入不重封或重试。
 
 E5 继续使用 [执行前记录](carla-ue-compile-execution-preflight-20261205.md)
 中的六份固定执行文件及其 catalog/Git 输入。
@@ -252,7 +254,8 @@ T7 随后以最终 `43528369a459782978d7f38895773f02cf5fdb23` 正式交付，
 修正任务 `ctx_2dc1c56ebcb6` 已批准在 T7 隔离分支继续：
 主 UBT leader 的 wait/一次 kill 信号不等于无写入者证明；不能确认组内后代停止时，
 标记 INCOMPLETE，并将派生文件修改留给既有精确容器 stopped+removed 的宿主分支。
-PID/PGID 需保留正整数、非 0/1、非调用方组/会话的防护，不扩大预算或修改 E3。
+PID/PGID 需保留正整数、非 0/1、非调用方组/会话的防护，不扩大预算；
+E3 新版本仅允许下文明确批准的失败清理门槛。
 SDK 属性、版本、property/child-Sdk/implicit-import 入口须在所有已读项目/
 import/generated XML 上预执行拒绝；已知 SDK 的完整隐式闭包未封存时也为 INCOMPLETE。
 dotnet 字段须检查精确 schema/整数/hash 并绑定已有独立验证的固定镜像工具身份；
@@ -282,6 +285,19 @@ prestart pinned image/full container ID、sealed task 与 attach 调用。
 缺失、重复、截断、漂移或 OOM 未发出记录均为 INCOMPLETE，沿用原预算和失败备份。
 该来源记录不替代 SDK/package/source/output/exit 的其他门槛，实际代码/回归仍待交付。
 补丁 artifact 采用可直接默认 Git apply 的标准格式，未批准额外 base64 包装语言。
+
+E3 自己会在错误捕获中 unlink success seal 并调用 `_bound_partial`；
+只在 T7 wrapper 返回后拒绝清理，不能阻止这段内部修改。
+问题 `msg_864cd1566b33` / 回复 `msg_5be532e49089` 因此批准 T7 分支的新 E3 revision：
+仅增加可选的无参 `task_api.allow_partial_mutation`，返回值必须为精确 bool。
+缺该成员保留 legacy 行为；存在但不是 callable、返回非 bool、异常或 false
+均在任何 unlink/truncate/新清理文件写入前 fail-closed，原 collection 诊断保持，
+明确记录 partial mutation deferred / retention INCOMPLETE。
+固定 link profile 必须带该 gate；E3 尚无 absence receipt 时返回 false，
+保留原文件，交给已确认 stopped+removed 的宿主清理。
+成功路径、命令/PCH/宏/include 证明和原始退出不变，不引入任意 CLI callback。
+作者仅可在隔离分支修改 E3 helper/聚焦测试及 T7 接线，须独审新 revision；
+当前 main 的旧 E5 hash、旧副本与静态 catalog 不改写。
 
 ## T8 运行前提分项
 
@@ -409,11 +425,49 @@ checker 36901 B /
 `e79a55027ce7bd54ebf905499ea4a570932a8b0b7d31f18f3438297ee3c43569`；
 overlay 12636 B /
 `18395bd6e48a6366fea41c9b18b1858d27090df4792206856dce2ac6593b28e3`。
-协调者独立核对大小/SHA、干净状态和五份不变依赖；实现尚未合入 main。
-独审 `ctx_ca937e20b80b` 已复用已有工作区派发，需关闭最终缓存测试与直接入口的
-差别并核对真实 base/member/ref-tail/flush/wake/capacity/失败路径。
+协调者独立核对大小/SHA、干净状态和五份不变依赖；实现以 `d6797bc` 合入。
+独审 `ctx_ca937e20b80b` 已完成，报告 `f3874a1` 以 `5345dba` 合入，
+无具体发现。最终标准入口直接 11 方法通过、无 skip、15.019 秒；
+另三个 G/H 兼容方法通过、无 skip、4.275 秒，关闭此前缓存重放的直接输入缺口。
+主目录资源集成完整兼容 466 方法通过、无 skip，111.293 秒。
 新增 resource 宏仍 default 0、启用无条件 #error；ABI/全目标宏、新 catalog、
 同版本实际编译/链接及其他 T8 开放项不因作者交付而通过。
+
+### 当前初始化与编译修正分工
+
+T5 的真实 `FTCHARToANSI` 失败已由作者 `e0cac72` 修正，
+独审 `a366459` 无具体发现，直接最终 27 方法通过、无 skip、7.032 秒；
+实现/独审分别以 `1b0f429`、`1c46440` 合入。
+仅使用具名 `StringCast<ANSICHAR>`，原 Get/Length、ANSI 策略与 publication 保持，
+新增实际 setup 块回归，旧精确块在两配置均因缺失类型失败。
+这不认证完整 StringConv/UE TU；完整新 cohort 实际编译/链接仍需执行。
+Makefile 纳入新的 setup 模块后，主目录完整兼容 471 方法通过、
+无 skip，112.501 秒；不与先前资源版本的 466 方法结果累加。
+
+T8.4 `ctx_e4d0c4591890` 复用旧执行工作区，已核对真实 InitGPU/CreateDevice/
+Destroy/constructor 链和未初始化 RenderPassManager 等具体路径，正在实现；
+不执行新的准备、UBT 或 GPU。普通 Destroy 不是部分初始化 rollback，
+opaque/fatal/已提交 GPU 或未完成 context 构造不能假称可安全删除。
+
+状态消息 `msg_bc5bbc651933` / 决定 `msg_24891360a68c` 批准同一 G State 的
+Construction/Constructing 新接口方向：完整 C++ RHI 返回后、Init 之前转移所有权，
+仅一个 creating-thread-bound move-only construction obligation；
+adopt 保留 generation，成功 publish 保持同代，public enroll 全程拒绝 Constructing。
+不能伪造普通 Executing parent、增加 TLS/bool/registry 或提前公开半初始化对象。
+close/retire 即使普通 parents/resources 为零，也不得删除活 Construction，
+不得同线程等待自身；中止/遗弃/失败保留 adopted owner，不自动 delete。
+resource access 除寿命还需实际 factory 所需最小初始化阶段，未找到真实 bootstrap
+producer 前不改 H/factory 签名或引入全局 fallback。
+只有 verified legal rollback、construction quiescent、parents/resources 为零才允许删除。
+
+检查点 `msg_9c7d9d9f9c2c` 提出具体 API：
+`adopt_for_construction(unique_ptr<T>&) -> optional<Construction<T>>`、
+Construction 的 access/borrow_resource/publish/fail，原 publish(unique_ptr&) 保持。
+这些实现/接线仍待交付和独审，不提前关闭 T8.4。
+初始选定文字读取上限 32 文件/4 MiB；`msg_5ec3d3bc6632` 只追加五个实际来源：
+VulkanRHI/Private 的 VulkanShaders.cpp、VulkanResources.h、VulkanTexture.cpp、
+VulkanStates.cpp，以及 RenderCore/Private/RenderResource.cpp。
+总量最多 37 个去重文件，仍 4 MiB，不扩目录扫描、运行或系统权限。
 
 ## T9 验收入口
 

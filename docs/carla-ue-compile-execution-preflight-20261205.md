@@ -180,7 +180,7 @@ error: Expected PipelineStateCache.h to be first header included.
 [复核报告](carla-parent-first-include-independent-review-20261205.md)
 记录精确输入与范围；本次源码修正没有重跑 UE 或替代最终同版本验收。
 
-## 同次真实编译失败，宿主收尾尚未完成
+## 同次真实编译失败：阶段记录
 
 E5 阶段消息 `msg_2225e9d5a605` 返回真实 clang 失败：
 
@@ -218,3 +218,26 @@ B 的 setup proposal 与 artifact 使用了后者；已有 B fixture 没有编�
 保持 ANSI 语义，不因编译器建议就改为 UTF8。
 须补实际选定 setup/API 回归、独审、最终新 cohort 冻结和新独立输入实际验证，
 不能在当前已失败副本热修后追认为原构建通过。
+
+## 最终收尾与修正交付
+
+最终报告作者 `c11d4af` 以 `a837596` 合入
+[真实执行记录](carla-ue-compile-execution-20261205.md)：
+runner 5663 秒、CLI exit 1；内部 UBT/task/container 仍为 6。
+ORIGINAL/source seals、filesystem ancestry、report persisted 和 cleaned 均 true，
+同一 owned container 的 attempted/stopped/removed 均 true，宿主 errors 为空。
+
+协调者独立读取最终小记录并重算：
+runner-result 469636 B /
+`57cb061b07512d8a19bc3058f84c0c4c9121993f5f231ae57d469ee0d897c800`；
+task-result 357882 B /
+`05465258cf43c24625d524840852a859b5ae900c62a07de6b5d8d243b5439e4c`，
+均匹配执行报告。未重读大 inventory、PCH/object 或重新验证 used snapshot pristine。
+host/task builtin 的 254 文件 map 相等，固定 root/image 与 41110 B manifest
+identity 一致，提取 exit 0；结合最终封存检查无错误，T2 本次门槛通过。
+host monitor finished/closed=true、active=false、errors=[]；
+采样结果不升级为硬磁盘配额或采样间峰值证明。
+
+两个源码修正分别为首 include `f5993ac` 和 callback `1b0f429`，
+后者独审 `1c46440`、27 方法直接组合通过、无 skip，7.032 秒。
+它们保留本次失败，不回写旧证据；T5 的新 cohort 实际编译/链接仍开放。

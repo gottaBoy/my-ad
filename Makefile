@@ -200,11 +200,28 @@ test-carla-compat:
 			tests.test_carla_owner_adapter_native tests.test_carla_owner_adapter_patch \
 			tests.test_carla_producer_lifetime_evidence \
 			tests.test_carla_callback_state_native tests.test_carla_callback_state_patch \
+			tests.test_carla_callback_setup_source \
 			tests.test_carla_compute_worker_native tests.test_carla_compute_worker_start \
 			tests.test_carla_vulkan_compute_adapter \
 			tests.test_carla_parent_admission_native tests.test_carla_parent_admission_patch \
 			tests.test_carla_ue_compute_context tests.test_carla_ue_compute_context_source \
+			tests.test_carla_compute_resource tests.test_carla_compute_resource_source \
 			tests.test_carla_worker
+
+.PHONY: test-carla-compute-resource carla-compute-resource-check
+
+test-carla-compute-resource:
+	env -u LD_LIBRARY_PATH -u LD_DEBUG -u LD_DEBUG_OUTPUT \
+		-u LD_AUDIT -u LD_PRELOAD -u CARLA_COMPUTE_WORKER_INCLUDE \
+		PYTHONDONTWRITEBYTECODE=1 \
+		python3 -B -m unittest -v tests.test_carla_compute_resource \
+			tests.test_carla_compute_resource_source
+
+carla-compute-resource-check:
+	env -u LD_LIBRARY_PATH -u LD_DEBUG -u LD_DEBUG_OUTPUT \
+		-u LD_AUDIT -u LD_PRELOAD -u CARLA_COMPUTE_WORKER_INCLUDE \
+		PYTHONDONTWRITEBYTECODE=1 \
+		python3 -I -B -S scripts/carla/check_compute_resource_patch.py
 
 test-carla-ue-compute-context:
 	env -u LD_LIBRARY_PATH -u LD_DEBUG -u LD_DEBUG_OUTPUT \
@@ -249,7 +266,7 @@ test-carla-callback-state:
 	env -u LD_LIBRARY_PATH -u LD_DEBUG -u LD_DEBUG_OUTPUT \
 		-u LD_AUDIT -u LD_PRELOAD PYTHONDONTWRITEBYTECODE=1 \
 		python3 -B -m unittest -v tests.test_carla_callback_state_native \
-			tests.test_carla_callback_state_patch
+			tests.test_carla_callback_state_patch tests.test_carla_callback_setup_source
 
 carla-callback-state-check:
 	env -u LD_LIBRARY_PATH -u LD_DEBUG -u LD_DEBUG_OUTPUT \

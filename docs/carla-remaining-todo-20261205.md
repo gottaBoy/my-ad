@@ -1,13 +1,15 @@
 # CARLA 剩余待办
 
-更新日期：2026-12-05。当前执行 Agent 为 `ctx_999b3dc6b05b`，
+更新日期：2026-12-05。本次 E5 执行 Agent 为 `ctx_999b3dc6b05b`，
 复用 `carla-ue-compile-plan` 工作区。真实新副本准备已通过：
 `2026-12-05T18:09:47+08:00` 退出 0，耗时 4895 秒，
 actual run 为 `baseline-20261205T084812Z-d4702f2c765e4af3bfa6652e1752a46e`。
 准备 receipt/overlay 及文件大小已由协调者独立核对，完整 hash/source 校验由准备器完成。
 同一次固定 runner 的真实编译已失败：UBT/task/container 退出均为 6，
 具体 clang 错误为 VulkanDebug.cpp 的未知类型 `FTCHARToANSI`。
-执行 Agent 继续 ORIGINAL/seal 保全与容器清理，宿主最终报告尚未交付。
+最终宿主报告已交付并以 `a837596` 合入：CLI exit 1，
+ORIGINAL/seal 保全通过，owned container 已停止并移除。
+当前主线资源与转换修正集成完整兼容 471 项通过、无 skip，112.501 秒。
 本清单随实际结果更新，不用任务启动回执代替通过证据。
 用户已要求全部实现；具体文件归属、固定链接接口和运行前提见
 [剩余实现契约](carla-remaining-implementation-contract-20261205.md)。
@@ -29,18 +31,21 @@ actual run 为 `baseline-20261205T084812Z-d4702f2c765e4af3bfa6652e1752a46e`。
 | 编号 | 待办 | 状态 | 完成证据 |
 | --- | --- | --- | --- |
 | T1 | 从固定 ORIGINAL 准备全新副本，保留原始与处理后两份清单 | 已通过，4895 秒 / exit 0 | schema 2 / `ISOLATED_BASELINE_PREPARED`，来源、独立 inode、完整哈希及 overlay 通过；不宣称 atomic snapshot |
-| T2 | 核验固定隔离容器及真实镜像 builtin 头来源 | 容器已启动，最终来源验收待报告 | 固定镜像和容器配置匹配；有界 tar 提取、host 副本 seal、task 实际镜像树复核通过 |
+| T2 | 核验固定隔离容器及真实镜像 builtin 头来源 | 本次通过；254 文件的 task/host identity 相同，宿主最终复核无错误 | 固定镜像和容器配置匹配；有界 tar 提取、host 副本 seal、task 实际镜像树复核通过 |
 | T3 | 执行 CarlaUnreal / LinuxArm64 / Development 的 CPU `-NoLink` 构建 | 本次 BUILD_FAILED：UBT/task/container 均 exit 6，未 OOM | 原始 UBT/container 退出码、日志、动作与资源监测记录；不能只凭日志标签判成功 |
 | T4 | 对六个实际 TU 及其 PCH producer 取得编译、宏和 include 证据 | 本次没有 E3 成功证明，六 TU 标签不作通过依据 | 真实 rsp/工具/输入/输出身份、producer 重放、五宏一致和 canonical/Vulkan 头来源齐全，host 独立复核通过 |
-| T5 | 根据真实诊断做必要修正并复审 | 首 include 修正已合入；新增 FTCHARToANSI 真正编译阻塞已定位，待窄修正/复审/新输入验证 | 明确错误、窄修正、对应回归及独审；变更执行字节后重新冻结，不沿用已构建副本冒充新输入 |
-| T6 | 归档结果和学习说明，提交并推送 | 随阶段推进，最终收尾待结果 | 可定位的新 baseline/attempt、命令/退出、资源与原始输入保全结论、通过范围和剩余限制 |
+| T5 | 根据真实诊断做必要修正并复审 | 首 include 与转换修正 `1b0f429` 已合入，独审 `1c46440`；CPU 完整兼容471项通过，最终新输入验证未完成 | 明确错误、窄修正、对应回归及独审；变更执行字节后重新冻结，不沿用已构建副本冒充新输入 |
+| T6 | 归档结果和学习说明，提交并推送 | 本次失败执行报告 `a837596` 已合入，随本次集成记录推送 | 可定位的新 baseline/attempt、命令/退出、资源与原始输入保全结论、通过范围和剩余限制 |
 
 - [x] T1 完整新副本准备通过。
-- [ ] T2 真实镜像 builtin 来源校验通过。
+- [x] T2 本次真实镜像 builtin 来源校验通过。
 - [ ] T3 真实 UBT NoLink 构建通过。
 - [ ] T4 六 TU/PCH 证据及 host 复核通过。
 - [ ] T5 本轮实际阻塞已修复、复审及验证通过；无实际阻塞时标记不适用。
-- [ ] T6 实际执行报告已合入并推送。
+- [x] T6 本次失败执行报告已合入并推送；不代表构建通过。
+
+以上及后续共 21 个验收项，本次关闭 T1/T2/T6 三项，仍有 18 项开放。
+这个计数包含实验归档，不能换算为 CARLA 能力完成百分比。
 
 T3/T4 的最高验收状态为 `COMPILE_ONLY_PASS_PARTIAL`：
 表示本次固定处理输入通过了所声明的编译证据门槛。
@@ -59,7 +64,7 @@ T3/T4 的最高验收状态为 `COMPILE_ONLY_PASS_PARTIAL`：
 | 编号 | 后续待办 | 当前边界 |
 | --- | --- | --- |
 | T7 | 实现固定最终链接 profile、证据和回归，核对 `std::thread`、pthread、libc++/ABI 实际解析 | `4352836` 独审返回：旧容量 P2 关闭，另有 2 P2/2 P3；修正 `ctx_2dc1c56ebcb6` 已派发；真实闭包/工具/链接待完成 |
-| T8 | 分项实现真实运行前提，先修复无异常线程启动失败 | 首批线程修正已合入；资源实现 `f89e6b3` 已交付，独审 `ctx_ca937e20b80b` 已启动；完整初始化/回调等仍开放 |
+| T8 | 分项实现真实运行前提，先修复无异常线程启动失败 | 已审资源实现以 `d6797bc` 合入；最新完整兼容471项通过；InitGPU 实现任务 `ctx_e4d0c4591890` 已派发；其他前提仍开放 |
 | T9 | 实现 GPU A/B/A、CARLA RPC/tick、传感器和退出验收入口 | 入口代码可准备；真实 GPU/生成目标执行仍为 `PAUSED` |
 
 - [ ] T7.1 固定 link 枚举及 schema 3：明确 treatment/execution 映射，准备时排除旧最终 ELF/receipt，拒绝已有 attempt。
@@ -101,12 +106,14 @@ resource lease/wake 与 RHI Release 的接口方向已批准进入隔离实现�
 
 资源作者已以 `f89e6b3` 交付九文件实际实现：同一 G 的 lease/wake、H parent
 传递、pipeline/shader/module 析构尾部保护、owning cache refs 的锁外释放及
-真实 flush progress 接线。源码仍在作者分支，协调者核对四份最终文件 identity、
+真实 flush progress 接线，现以 `d6797bc` 合入。协调者核对四份最终文件 identity、
 干净状态及 W/V/owner/AH 五份依赖对 `58f20c3` 不变。
 最终 source 四方法通过是明确标注的固定缓存重放，不冒充新 ORIGINAL 取证；
 此前最终十六方法组合曾有一项 checker ERROR，已单独修正并复验 source。
-独审 `ctx_ca937e20b80b` / `task_30d5b2d89e64` 复用原审查工作区，
-要求直接标准入口验证最终输入和实际析构/引用/等待路径。
+独审 `ctx_ca937e20b80b` 已返回，报告 `f3874a1` 以 `5345dba` 合入：
+最终直接入口 11 方法通过、15.019 秒，另三个 G/H 兼容方法通过、4.275 秒，
+均无 skip/无 reader 替换，未发现具体正确性问题。
+主线随后把两个新模块纳入完整兼容入口，466 方法通过、无 skip，111.293 秒。
 完整 InitGPU/bootstrap/replacement、真实 callback/log/allocator 等 sink、
 extended-lifetime 调度及未知 producer/getter/graphics 仍未完成。
 
@@ -152,13 +159,26 @@ T7 最终作者组合为 208 方法、无 skip、45.670 秒：
 
 ## 最新主线检查点
 
+资源作者 `f89e6b3` / 主线 `d6797bc`，独审主线 `5345dba`。
+实际 `make test-carla-compat` 为 **466 项通过、无 skip，111.293 秒**，
+相对历史 454 项增加首 include 一方法与资源十一方法。
+新的 `make test-carla-compute-resource` 和 `make carla-compute-resource-check`
+入口已接入；其命令经过 dry run 核对，测试/CLI 本身分别由完整套件和独审直接执行。
+这只关闭声明范围内的 CPU/选定源码证据，最终 UE compile/link/runtime 仍未通过。
+
+其后 callback 修正以 `1b0f429` 合入，独审 `1c46440` 无具体发现，
+最终直接 B 组合 27 方法通过、无 skip、7.032 秒。
+新 setup 模块也接入 Makefile 后，主目录再跑完整入口：
+**471 项通过、无 skip，112.501 秒**。相比 466 增加一个 B patch 负测和四个 setup 方法，
+不是另一次 UE 编译。T5 的真实新输入验证仍未关闭。
+
 首批 T8 实现已由作者 `74fb2ff`、`58f20c3` 分别以 `42f37f7`、`188421a`
 合入。Linux 共用 Queue 使用 `pthread_create` 返回值拒绝启动失败，
 `pthread_join` 成功后才发布 joined；join 失败保持拒绝退休。
 默认关闭的 UE 提案还增加构造与部分 Shutdown 的失败终止检查。
 这些修正经过独审，不能据此宣布完整 InitGPU 回滚、资源最后引用或运行验收完成。
 
-主目录实际执行 `make test-carla-compat`：
+首批线程集成时主目录实际执行 `make test-carla-compat`：
 **454 项通过、无 skip，95.623 秒**。
 Makefile 已将五个真实线程启动/join 回归方法纳入完整入口；
 源码片段套件另增加两个方法，因此相对历史 447 项增加七项。
@@ -190,7 +210,13 @@ OOMKilled=false、RestartCount=0、Pid=0、Running=false。
 均不是完成证明，source-to-binary UNKNOWN、thread linkage UNPROVEN、全部 scope false。
 固定 Core StringConv.h 的实际接口为 `StringCast<ANSICHAR>`；
 已有 B 测试没有编译 setup 的转换代码，后续窄修正必须补该实际 API 边界。
-当前只继续原始输入保全和清理，未覆盖、重签或重建已使用副本。
+最终消息 `msg_0bdec98594e5` 已确认宿主收尾完成。
+协调者独立读取 runner-result、复核 runner/task SHA256，确认保全、路径身份、
+报告持久化、容器 stopped/removed/cleaned 全为 true，宿主 errors 为空。
+254 个 builtin 文件的 host/task map 和 41110 B manifest identity 一致，T2 关闭。
+转换修正 `e0cac72` 已独审并以 `1b0f429` 合入；InitGPU/bootstrap 实际源码任务
+`ctx_e4d0c4591890` 已复用旧执行工作区派发，不执行新 build 或 GPU。
+未覆盖、重签或重建已使用副本。
 
 ## 查阅入口
 
@@ -199,6 +225,6 @@ OOMKilled=false、RestartCount=0、Pid=0、Running=false。
 - [准备与构建接口契约](carla-ue-compile-only-implementation-contract-20261204.md)
 - [真实 TU/PCH 取证说明](carla-ue-compile-evidence-20261204.md)
 - [初学者接线学习说明](carla-ue-compute-wiring-learning-20261205.md)
-
-实际执行报告预计命名为 `carla-ue-compile-execution-20261205.md`；
-文件交付并合入后再添加可点击入口，当前不把它当作已有结果。
+- [本次真实执行报告](carla-ue-compile-execution-20261205.md)
+- [资源实现独立审查](carla-compute-resource-independent-review-20261205.md)
+- [转换修正独立审查](carla-callback-string-conversion-independent-review-20261205.md)
