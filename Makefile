@@ -193,7 +193,8 @@ carla-private-ubt-metadata-plan:
 		-u LD_AUDIT -u LD_PRELOAD -u UE_SDKS_ROOT PYTHONDONTWRITEBYTECODE=1 \
 		python3 -I -B -S scripts/carla/inventory_private_ubt_metadata.py
 
-.PHONY: test-carla-runtime-acceptance carla-runtime-acceptance-plan test-carla-metadata-parent-profile
+.PHONY: test-carla-runtime-acceptance carla-runtime-acceptance-plan test-carla-metadata-parent-profile \
+	test-carla-daemon-semantics-fixture
 
 test-carla-runtime-acceptance:
 	timeout 45s env -u LD_LIBRARY_PATH -u LD_DEBUG -u LD_DEBUG_OUTPUT \
@@ -204,6 +205,11 @@ test-carla-metadata-parent-profile:
 	timeout 20s env -u LD_LIBRARY_PATH -u LD_DEBUG -u LD_DEBUG_OUTPUT \
 		-u LD_AUDIT -u LD_PRELOAD PYTHONDONTWRITEBYTECODE=1 \
 		python3 -I -B -S scripts/carla/run_cpu_checks.py metadata-parent-profile
+
+test-carla-daemon-semantics-fixture:
+	timeout 20s env -u LD_LIBRARY_PATH -u LD_DEBUG -u LD_DEBUG_OUTPUT \
+		-u LD_AUDIT -u LD_PRELOAD PYTHONDONTWRITEBYTECODE=1 \
+		python3 -I -B -S scripts/carla/run_cpu_checks.py daemon-semantics-fixture
 
 carla-runtime-acceptance-plan:
 	env -u LD_LIBRARY_PATH -u LD_DEBUG -u LD_DEBUG_OUTPUT \

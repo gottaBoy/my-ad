@@ -8,16 +8,17 @@
 C最终W/provider实现/复审以 `98a2e31` / `bd0abd4` 合入；
 B PARTIAL Ready与各调用图已保存，两续报告独审以 `4c74484` 合入；
 Bypass/Device报告独审以 `6d3c118` 合入，无具体发现；
-公共context收束报告 `088ccec` 由 `ctx_3b82c467410c` 独审，未修改生产API；
+公共context收束独审以 `4fc814a` 合入，未修改生产API；
 root已定位固定Git的VulkanCommands.cpp两实际虚拟实现，工作树一致性尚未核验。
+受限native CPU组合实现 `ctx_5d619be0f407` 继续，不执行UE目标或GPU。
 D准备实现 `a723703`、最终独审 `828409e` 已合入，五个具体触发复审闭环；
 测试隔离 `31db8af` 与固定入口组合独审 `98f33ce` 已闭环，
 主目录最终29项/3.617秒通过；没有执行完整test-local或真实CARLA。
 首次metadata采集exit1：未审Docker29.2.1/API1.53语义阻断；
 离线实现/独审 `b61e53b` / `a0ac91e` 已合入，主目录16项/4.572秒通过；
 只解析不授权，生产兼容未修改；夹具计划 `4e059c9` 独审 `ctx_9fe1911979e2`，
-纯离线A候选 `bb450e3` 由 `ctx_2c58bf7587d7` 独审，作者21方法通过；
-计划独审 `3d09595` 的两P2/一P3交 `ctx_a9c351cda91f` 修正，真实P/F未执行或获准。
+纯离线A实现/独审 `27ae62e` / `06f7961` 已合入，主目录21方法/0.295秒通过；
+计划三发现修订 `5ff7ba8` 待原独审者 `ctx_29002ef2eeae` 复审，真实P/F未执行或获准。
 这些是任务状态，不是通过证据；21项仍关闭5项、开放16项。
 B已提出实际callee和getter阶段缺口，获准定点读取及新overlay的Ready检查。
 C已在host共享库复现backend marker分离和六guard绕过，唯一provider/W窄修正获准实施；
@@ -42,6 +43,7 @@ T7 执行/证明代码和复审已合入，准备至链接的八模块组合
 T9独立新入口实际28项通过、无skip、3.622秒；不是与旧套件合成的一次运行。
 测试隔离修正后最终T9独立入口29项/3.617秒，metadata独立入口16项/4.572秒，
 均无skip；各次独立记账，不将旧28、29、16或旧大套件相加。
+新纯A独立入口21方法/0skip/0.295秒，仅验证离线packet和合成重放，同样不相加。
 本清单随实际结果更新，不用任务启动回执代替通过证据。
 当前metadata各项P2/P3对最终 `8876d30` 均有复审闭环，已审代码合入。
 首次实际固定采集已按提交的执行前记录执行一次，exit1/INCOMPLETE、复制0文件；
@@ -433,3 +435,6 @@ OOMKilled=false、RestartCount=0、Pid=0、Running=false。
 - [daemon语义fixture与来源取证待审计划](carla-daemon-semantics-fixture-plan-20261205.md)
 - [daemon fixture计划独审与三项发现](carla-daemon-semantics-fixture-plan-independent-review-20261206.md)
 - [公共context接口局部验收与两条具体TODO](carla-context-interface-capstone-20261205.md)
+- [纯离线daemon夹具实现与文件用途](carla-daemon-semantics-offline-implementation-20261205.md)
+- [纯离线daemon夹具独立代码审查](carla-daemon-semantics-offline-independent-review-20261206.md)
+- [context capstone独审与完整reader函数pin](carla-context-interface-capstone-independent-review-20261206.md)

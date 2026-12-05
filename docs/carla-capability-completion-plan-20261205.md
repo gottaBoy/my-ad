@@ -30,6 +30,7 @@ InitGPU 首批代码复审合入后，最新 `make test-carla-compat` 实际
 T9准备代码集成后，新独立入口28项通过、无skip、3.622秒，不与旧组合相加。
 测试隔离修正后最终T9独立29项/3.617秒，metadata独立16项/4.572秒均无skip，
 同样分别记账；旧28保留历史，不与新29相加。
+纯A离线fixture新入口21方法/0skip/0.295秒，独立结果，不代表新增真实场景通过。
 首批线程修正 `42f37f7`、`188421a` 及首 include `f5993ac` 保留。
 全部提案仍 default-off、UNAPPLIED，最终同版本 UE compile/link 尚未通过。
 
@@ -37,10 +38,10 @@ T9准备代码集成后，新独立入口28项通过、无skip、3.622秒，不�
 
 | 工作 | 当前任务 | 状态 |
 | --- | --- | --- |
-| T7 工具/链接与独审修正 | 纯A候选 `bb450e3` 独审 `ctx_2c58bf7587d7`；计划修订 `ctx_a9c351cda91f` | 作者21项CPU通过待审，计划两P2/一P3待修；P/F及production未获准 |
+| T7 工具/链接与独审修正 | 纯A实现/独审 `27ae62e` / `06f7961` 已合入；计划5ff7ba8复审 `ctx_29002ef2eeae` | 主线21项离线通过；P/F及production未获准，真实闭包/工具/链接未完成 |
 | T5 实际 callback 转换错误 | 实现 `1b0f429`，独审 `1c46440` | StringCast 修正及 setup 回归已合入；最终新 cohort 实际编译仍待完成 |
 | T8.4 InitGPU/bootstrap/分阶段清理 | 最终实现 `0453bfb`，复审 `e2d0b3d` | 首批生命周期代码已合入，原P2独立复审关闭；整项T8.4及最终引擎验证仍开放 |
-| T8入口/bootstrap | capstone `088ccec` 独审 `ctx_3b82c467410c` | 两虚拟实现在固定Git已定位，ORIGINAL/消费者链未核验；未确认新UAF，完整寿命/compute/registry仍开放 |
+| T8入口/bootstrap | capstone独审 `4fc814a` 已合入；native CPU组合 `ctx_5d619be0f407` | 用精确函数片段与typed fake leaves组合验证；未确认新UAF，完整寿命/compute/registry仍开放 |
 | T8跨模块/回调前提 | C实现 `98a2e31`、复审 `bd0abd4` | 模式P2关闭，主线host组合492通过；最终UE安装/宏/ABI仍未通过 |
 | T9.1默认关闭验收入口 | 产品实现/独审与测试隔离组合独审 `98f33ce` 已合入 | 产品五触发/测试污染触发关闭，独立入口29项通过；真实版本/地图/服务端/cohort未绑定 |
 

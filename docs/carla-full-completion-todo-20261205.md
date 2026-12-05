@@ -100,8 +100,8 @@ flowchart TD
 
 | 角色 | 当前实际任务与状态 | 文件边界 |
 | --- | --- | --- |
-| A：元数据修正/复审 | 纯A候选 `bb450e3` 独审 `ctx_2c58bf7587d7`；计划三发现修正 `ctx_a9c351cda91f` | 作者21项CPU通过待审；HOME/CLI-AS/create-UNKNOWN须修，P/F未执行或获准 |
-| B：入口/初始化 | capstone `088ccec` 独审 `ctx_3b82c467410c`；Bypass/Device已审 | core尾部无显式reset但未确认post-delete reader；两个虚拟实现已由root定位固定Git文件，工作树尚未核验 |
+| A：元数据修正/复审 | 纯A实现/独审 `27ae62e` / `06f7961` 已合入；计划修订 `5ff7ba8` 待 `ctx_29002ef2eeae` 复审 | 主线21项/0.295秒通过，仅离线；三计划发现未自动关闭，P/F未执行或获准 |
+| B：入口/初始化 | capstone独审 `4fc814a` 已合入；native CPU组合 `ctx_5d619be0f407` / `task_e126f4cdc9d5` | 完整reader pin已补齐，未确认UAF；用限定真实函数/typed fake leaves验证，不改生产API |
 | C：跨模块与回调前提 | 最终实现 `98a2e31`、复审 `bd0abd4` 已合入 | W/唯一CPP新pin接线已完成；UE统一宏/安装/ABI仍开放 |
 | D：默认关闭验收入口 | 产品实现/独审、测试隔离 `31db8af` 与组合独审 `98f33ce` 已合入 | 主线独立入口29方法/3.617秒通过；产品五触发与测试污染触发关闭，真实server/地图/cohort未绑定 |
 | 协调者 | 总清单、接口决定、独审派发、合并、Makefile、学习记录、最终输入冻结 | 不覆盖作者分支或既有使用输入；继续安排传递callback与后续依赖任务 |
@@ -221,6 +221,16 @@ root另外只查固定UE5502950的两候选Git文件，定位VulkanCommands.cpp4
 d38daac1209e78bc287735be538d22906e807a1e09865a04dc3e56e11525af64：
 RHIGetCommandContext:1022、RHIFinalizeContext:1049，未来可据此限定实际源码/CPU组合验证。
 当前仅Git基线，不声明ORIGINAL相等、post-replay安全或实际执行。
+
+纯A最终代码与独审分别以 `27ae62e` / `06f7961` 合入，三作者文件逐字节等于bb450e3。
+独审一次完整21方法/0skip/0.292235秒并独立重建完整归档相同；
+root `make test-carla-daemon-semantics-fixture` 实际21方法/0skip/0.295秒/exit0。
+固定CPU入口仅增加第三个明确suite，前两项映射/资源值保持，旧生产helpers/config不变。
+这21项是离线测试方法，不是21项主验收完成；没有装载image或发HEAD。
+计划修订5ff7ba8已交，三发现需原独审者ctx_29002ef2eeae复核，当前仍不授权P/F。
+capstone独审385e24e以4fc814a合入，无具体新发现，
+真实ShouldEmitBreadcrumbs函数壳137B/行1442-1445已补，未据此确认post-delete reader。
+下一实现仅是受限native CPU片段组合，不能代替完整UE编译/链接或真实GPU。
 
 ## 保全与记录
 

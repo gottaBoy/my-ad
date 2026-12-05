@@ -399,6 +399,21 @@ tar里的FIFO/link只是归档字节，不在宿主创建这些节点，也不�
 context方向的[局部收束报告](carla-context-interface-capstone-20261205.md)给出了四项局部验收
 和两条具体TODO；源码赋值/删除顺序与实际悬空读取仍需分别判断。
 
+纯离线A已通过独审并合入，现在可以运行：
+
+```sh
+make test-carla-daemon-semantics-fixture
+```
+
+主目录实际21项通过、0skip、0.295秒；它与T9的29项、parent profile的16项分别记账。
+`daemon_semantics_fixture.py`产生固定归档并独立读回核对，
+`test_carla_daemon_semantics_fixture.py`验证损坏、链接/特殊节点、26条合成raw和授权伪造。
+归档只有20480B，里面的FIFO/link是描述字节，不在本机创建这些节点；
+测试既不load image，也不发HEAD。data-only packet有效与daemon语义通过仍是两个层次。
+[实现报告](carla-daemon-semantics-offline-implementation-20261205.md)和
+[独审](carla-daemon-semantics-offline-independent-review-20261206.md)保留了文件身份与独立重建结果。
+计划修订仍待原审查者复核，真实P/F继续关闭。
+
 ## InitGPU 新入口怎么看
 
 ```sh

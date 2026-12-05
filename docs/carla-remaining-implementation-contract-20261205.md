@@ -1183,6 +1183,44 @@ d38daac1209e78bc287735be538d22906e807a1e09865a04dc3e56e11525af64；
 这不是ORIGINAL相等或真实执行/生命周期安全证明，dirtyPipeline未读写，
 也不扩大其他worker既有读取权限。后续可依据此确切文件申请源码/组合验证。
 
+纯A最终独审342fce8以06f7961合入，无具体发现；作者bb450e3以27ae62e合入，
+三文件逐字节相同。独审完整21方法/0skip/0.292235秒/exit0，
+另一独立重建不使用候选TarInfo/serializer，完整20480B与A/C/D相同；
+该重建不是新增unittest方法。root新固定suite daemon-semantics-fixture CPU10s/wall20s，
+`make test-carla-daemon-semantics-fixture`实际21方法/0skip/0.295秒/exit0。
+run_cpu_checks只新增一个固定module映射，原两映射/限额不变；旧四helper、
+metadata profile与config相对a5fdb62无diff，无新daemon/来源动作。
+
+计划修订5ff7ba8仅改原计划，42493B/
+05a35798b3948451a84ce571fb4c6225dfa1f5873391f4b2d446f0d7eb9f0e61，
+候选+212/-54，A三文件和旧报告均冻结；原三发现仍须独审确认。
+协调者曾误把复审发回作者ctx_dcea8f92687a，发现后发msg_3dc2634c5288纠正，
+并明确abandon该assignment。该动作未停止物理进程；作者随后确认停止这次复审，
+只有四条只读Git元数据命令，无正文审查/文件修改/独审材料，结果不作为独审通过。
+正确原独审者续任务为ctx_29002ef2eeae/task_ee5d3e582f6f，位于carla-isolated-prepare。
+P/F仍未授权；原始错误派发不隐藏、不作为闭环证据。
+
+capstone独审385e24e以4fc814a合入，无具体P1/P2/P3；
+ShouldEmitBreadcrumbs完整函数位于RHICommandList.h1442-1445，含LF137B/
+e4af36bfd45cd8f9f55965d1f4daaa11968ee67c7f305f67181f284160322c61，
+外WITH_RHI_BREADCRUMBS1437-1446。首次定位assert exit1、friend过宽中间片段保留，
+后只用派生片段修正；ORIGINAL一次34123B、repo/cache963848B未超1MiB。
+未建立post-delete reader，不确认UAF或直接改binding；新固定Git定位可供下一实现。
+
+作者新native任务ctx_5d619be0f407/task_e126f4cdc9d5仅新增checker/fixture/tests/报告，
+允许安全合入root a5fdb62取得当前canonical；冻结六输出/旧图保持。
+用真实setter/getter/137B reader及最窄完整Execute/Translate/finalize/submit，
+typed fake leaves替代task/trace/native-device/command-buffer，不删除关键控制流，
+不解引用已删除对象，不把fake消费者当实际UAF或新生产authority。
+新ORIGINAL仅VulkanCommands.cpp40780B/d38daac1209e78bc287735be538d22906e807a1e09865a04dc3e56e11525af64，
+以及已审RHIContext、RHICommandList.h/.cpp、VulkanRHI.cpp/Device.h/Context.h固定七源。
+本native阶段新增原源正文额度2MiB（含重复检查），旧4979596B保留，
+累计最多7076748B；累计cap明确5MiB到8MiB，仅白名单，unique61到66/unique4MiB不变。
+复用已审native_command限额：2CPU/AS1GiB/core0，
+compile wall45/CPU35/输出64MiB，run wall10/CPU5/输出4MiB且更紧继承保留，
+不detach/遗留所需子进程，不运行完整UE compiler/link、Docker/SDK/CARLA/GPU。
+仅CPU源片段协议证据，整体T7/T8/T9、生产14/41/82/38/120秒与runtime PAUSED不变。
+
 各作者提交窄实现、测试、实际不足和关联源码身份，协调者安排独立审查。
 T5 完成必须是本轮实际阻塞已修复并验证；单纯记录失败只完成一次实验记录，
 不能勾选“问题已解决”或“全部能力完成”。
