@@ -26,7 +26,8 @@ D准备实现 `a723703`、最终独审 `828409e` 已合入，五个具体触发�
 计划三发现修订/复审 `24fba3e` / `5283d34` 已合入，文本层关闭；
 固定observer/state-machine候选 `3b47a24` 已交付，作者30方法/0skip/0.949330秒通过；
 独审报告以`e7dabf5`保存；修正`bcef575`已交付，作者最终41方法/
-0skip/1.467207秒通过，两P2/一P3待原独审复审`ctx_83b033c4b0fc`确认关闭，
+0skip/1.467207秒通过；独立复审`76ec6db`关闭P2-2/P3，
+P2-1仍有派生observed计数越界，原作者任务`ctx_27cab71f0030`修正，
 候选未合入。仅fake验证，真实adapter仍有实现缺口，
 真实P/F未执行或获准；原30方法通过不能关闭独立负例复现的缺陷。
 这些是任务状态，不是通过证据；21项仍关闭5项、开放16项。
@@ -454,3 +455,4 @@ OOMKilled=false、RestartCount=0、Pid=0、Running=false。
 - [context replay源码组合实现与typed leaves边界](carla-context-replay-binding-implementation-20261205.md)
 - [父进程限额检查窄修正与纯mock说明](carla-context-replay-parent-gate-fix-20261205.md)
 - [父进程限额P3定点复审关闭](carla-context-replay-parent-gate-independent-rereview-20261205.md)
+- [B窄修正复审：两项关闭与派生计数P2残留](carla-daemon-fixture-transport-independent-rereview-20261205.md)

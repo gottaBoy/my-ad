@@ -100,7 +100,7 @@ flowchart TD
 
 | 角色 | 当前实际任务与状态 | 文件边界 |
 | --- | --- | --- |
-| A：元数据修正/复审 | B修正 `bcef575` 已交付；原独审复审 `ctx_83b033c4b0fc` / `task_02f827ca0e65` | 作者最终41项纯fake通过，两P2/一P3待独立关闭，候选未合入；P/F未执行或获准 |
+| A：元数据修正/复审 | B复审 `76ec6db` 已保存；计数修正 `ctx_27cab71f0030` / `task_9ab656051226` | P2-2/P3独立关闭；P2-1仍有派生计数越界，候选未合入，真实P/F未执行或获准 |
 | B：入口/初始化 | native `7e70edc`、父gate修正 `ae7f863`、复审 `678ef8d` 已合入 | 原P3独立关闭，主目录9项mock通过；SOURCE_NATIVE_PARTIAL，UE/ABI/传递consumer仍开放 |
 | C：跨模块与回调前提 | 最终实现 `98a2e31`、复审 `bd0abd4` 已合入 | W/唯一CPP新pin接线已完成；UE统一宏/安装/ABI仍开放 |
 | D：默认关闭验收入口 | 产品实现/独审、测试隔离 `31db8af` 与组合独审 `98f33ce` 已合入 | 主线独立入口29方法/3.617秒通过；产品五触发与测试污染触发关闭，真实server/地图/cohort未绑定 |
@@ -297,6 +297,17 @@ B修正`bcef575`现已交付：先校验完整wire结构与AS范围，
 原正常P/F四份receipt/raw字节身份未变，原独审缺陷probe exit1历史保留。
 原审查者复审`ctx_83b033c4b0fc`进行中，两P2/一P3仍待独立关闭；
 初始B与修正继续不合入，真实adapter仍未交付，主验收计数不变。
+
+原审查者[复审报告](carla-daemon-fixture-transport-independent-rereview-20261205.md)
+`1f4b960`以`76ec6db`保存：P2-2共享字节预算与P3环境预检CLOSED；
+P2-1的samples/AS原触发已修，但派生observed计数仍可超出wire范围，整体保持OPEN。
+单条`observed_stdout=MAX_INT`在正常P脚本汇总后为9223372036854779667，
+超过MAX_INT，返回的INCOMPLETE无法由自身validator读取。
+独审41方法/0skip/1.456851秒/exit0，旧触发4方法与边界2方法分别通过；
+新增计数probe1方法/ERROR/exit1是缺陷复现，不算通过。
+原作者任务`ctx_27cab71f0030`只修有限脚本准入中的派生计数上界，
+覆盖stdout/stderr、P/F、合法端点与失败尾部；不放宽A整数范围或真实执行权限。
+当前该B模块只剩一项P2待独立关闭，完整主验收仍5关闭/16开放。
 
 ## 保全与记录
 

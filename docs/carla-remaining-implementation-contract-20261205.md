@@ -1375,6 +1375,31 @@ root将精确修正交原审查者续任务`ctx_83b033c4b0fc`/`task_02f827ca0e65
 准备代码与真实streaming/来源能力严格分开。三发现待独立关闭，B候选仍未合入；
 root本轮只记录交付，不重复作者测试，不扩大14/41/82/38/120s或解除PAUSED。
 
+收到`msg_662542299f66`，B独立复审
+`1f4b9601f1bcc3106996eadfe3a6c1680ef3efc4`以`76ec6db`保存，
+report16409B/095c52f999029cd886a83f3dd8788fa55edb26d7f6dd80b2ee89ffdefee5e9ea。
+P2-2有限脚本共享字节容量与P3环境预检CLOSED；P2-1的原samples/AS触发修复，
+但派生计数仍越wire范围，整体OPEN。正常P脚本单C:P2设rc=-9/
+observed_stdout=MAX_INT，8项fake操作后返回INCOMPLETE，
+receipt observed_stdout_bytes=9223372036854779667，
+raw保留单项9223372036854775807和-9；validator拒绝JSON integer range。
+这不是实际daemon巨大输出，纯内存计数即可复现。
+独审完整41/0skip/1.456851秒/exit0；
+旧触发4/0skip/0.150181秒/exit0、边界2/0skip/0.063489秒/exit0分别记账；
+计数probe1/0skip/ERROR/0.009857秒/exit1原样保留，不合成全通过。
+正常P/F四字节身份与原版相同，A/报告/生产冻结，未执行真实系统渠道。
+
+root派原作者续任务`ctx_27cab71f0030`/`task_9ab656051226`：
+只改B module/tests及新计数修正报告，先原样cherry-pick本复审；
+沿既有有限脚本准入，对所有可能保留行stdout/stderr的observed分别检查总和
+在A.MAX_INT内，越界必须零exchange拒绝，不截断/饱和/改类型或放宽reader。
+同时审计其他生成numeric sum的固定上界，覆盖P/F、两stream、合法端点、
+原exit/异常/缺证/cleanup尾部与可重放INCOMPLETE，正常P/F身份保持。
+只纯fake定点及最终新模块一次，沿用wall20s/CPU10s/AS1GiB/两CPU/core0/
+file16MiB，更紧继承保持；新增ORIGINAL0B，无系统来源/native/真实P/F权限。
+新报告不得把旧计数probe ERROR回填为通过；P2独立关闭须原审查者再复核。
+B代码仍不合入，主验收16OPEN与production14/41/82/38/120s/runtime PAUSED不变。
+
 各作者提交窄实现、测试、实际不足和关联源码身份，协调者安排独立审查。
 T5 完成必须是本轮实际阻塞已修复并验证；单纯记录失败只完成一次实验记录，
 不能勾选“问题已解决”或“全部能力完成”。
