@@ -1140,6 +1140,49 @@ capture/build/production授权严格false；P/F仍待计划修订、实现/独�
 父wall20s/CPU10s/AS1GiB/2affinityCPU/core0/file16MiB在独立包装器中设置，
 不再污染共享unittest模块。旧14/41/82/38/120秒生产预算、全部已使用输入与GPU暂停不变。
 
+fixture计划独审73f90b2以3d09595合入，两P2为HOME重定义和未验证的hard AS1GiB
+向Go Docker CLI继承，P3为create-UNKNOWN不能当“未创建”取得image删除资格。
+未执行过这些动作，不把计划发现写成实际系统损坏/CLI启动失败。
+作者修订ctx_a9c351cda91f/task_6427d3c853aa只改计划：固定--config而保留HOME，
+live AS保留入场soft/hard、不提升更紧限制；四类create状态与普通清理资格显式封闭，
+UNKNOWN不按name搜ID/不image-rm试探。P/F依然未获准，纯A代码冻结。
+
+纯A作者bb450e3只新增3文件，module22936B/
+d8955961307ea2683db20b316be96ebe74fab4f7108fd561bd2697fe00e373bd，
+tests32751B/f6af4586990b13b772e7a453cb8b3b8dce3e53a6e3ddc6f4deef94cbfa09114c，
+report17160B/d3de5dfbce8ed962fd4b811f01b78561884e268f26e5ac0a0bd3d25b7276b6d4。
+作者最终21方法/0skip/0.293744秒/exit0；首轮20通过1失败是合法HTTP OWS负例，
+按原样保留，不当作首次完整通过。两次生成与独立重建一致：
+外20480B A57dd6fd42950900d245ca908258f75488dcda1d777fdecb18c51bdeaa44290c8，
+config C7f6ad43dc488137cc4b3576d7156093395a86ad8a7a6ea3f4656158860efa630，
+内10240B D659d92fecdcbfbf4524971ad00d77aa6efb4d488b12dc34ee5048c06497c9570。
+旧六helper与metadata module/tests不变，未load/联系daemon或读取来源系统。
+ctx_2c58bf7587d7/task_e0f0d477ba01独审一次最终21模块和必要独立负例，
+独立重建A/C/D/完整bytes，candidate未经独审不合入，所有origin均不授执行权限。
+
+context capstone3c19966以088ccec保存，17499B/
+1af274c9476a87582a4b0c853d216ba243dd3144476c36daeda3102d698257f1。
+base setter保存raw ExecutingCmdList、已定位breadcrumb reader；核心Execute/Translate
+没有显式reset，但没有post-delete reader证明，未确认新UAF或必须立即修的生产缺陷。
+ORIGINAL累计4979596B、Git34123B独立、旧cache393216B、engine529708B，
+含repo参考/交付验收更宽上界940299B；24文本断言不算运行。
+首次Markdown验收把分隔行误算而exit1，修正后的exit0历史都保留。
+ctx_3b82c467410c/task_083650ee6ca2独审该报告，仅新RHIContext.h34123B一次，
+旧可信cache/参考<=1MiB；补提取ShouldEmitBreadcrumbs完整函数壳pin，
+前期独审累计1635104B保留，不读取其他ORIGINAL或执行native。
+
+协调者另做固定Git快照的有界定位，不读ORIGINAL正文：
+对UE5502950的两个确切路径ls-tree预检，VulkanCommands.cpp40780B/blob
+9fbd2c3fecf97c54d0891f2d907294cec10574a8，VulkanCommandBuffer.cpp27876B/blob
+69af82fc6a5e6b13c0231e45905bc0fbf7bf90dd；只在这两blob精确grep两个完整符号。
+结果前者1022为FVulkanDynamicRHI::RHIGetCommandContext、1049为RHIFinalizeContext。
+前者40780B的固定Git SHA256为
+d38daac1209e78bc287735be538d22906e807a1e09865a04dc3e56e11525af64；
+再读995至1130行窗口（涵盖尾部实际submit）并单独hash一次，命令均exit0，
+按完整blob计费的Git正文上界68656+40780+40780=150216B。
+这不是ORIGINAL相等或真实执行/生命周期安全证明，dirtyPipeline未读写，
+也不扩大其他worker既有读取权限。后续可依据此确切文件申请源码/组合验证。
+
 各作者提交窄实现、测试、实际不足和关联源码身份，协调者安排独立审查。
 T5 完成必须是本轮实际阻塞已修复并验证；单纯记录失败只完成一次实验记录，
 不能勾选“问题已解决”或“全部能力完成”。

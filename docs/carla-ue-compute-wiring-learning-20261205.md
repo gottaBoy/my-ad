@@ -391,6 +391,14 @@ tar里的FIFO/link只是归档字节，不在宿主创建这些节点，也不�
 这一纯离线步骤可以实施；计划中的P来源取证和F真实HEAD是另外两项尚未获准的动作。
 它们的命令表是计划，不是已经执行的日志；离线生成成功也不证明Docker语义已通过。
 
+夹具计划独审列出[三个待修点](carla-daemon-semantics-fixture-plan-independent-review-20261206.md)：
+保留HOME、分别说明Python测试与Docker CLI的资源限制、明确create“状态未知”的清理资格。
+例如create超时且没有完整ID，只能记未知；它不能被当作“肯定没创建”后直接删除image。
+这些都发生在计划阶段，没有执行来源取证或镜像操作。
+纯离线A已由作者生成20KiB数据包并跑通21项测试，代码仍待独审。
+context方向的[局部收束报告](carla-context-interface-capstone-20261205.md)给出了四项局部验收
+和两条具体TODO；源码赋值/删除顺序与实际悬空读取仍需分别判断。
+
 ## InitGPU 新入口怎么看
 
 ```sh

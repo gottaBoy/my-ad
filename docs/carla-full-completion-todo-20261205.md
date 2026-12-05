@@ -100,8 +100,8 @@ flowchart TD
 
 | 角色 | 当前实际任务与状态 | 文件边界 |
 | --- | --- | --- |
-| A：元数据修正/复审 | 离线profile已合入；夹具计划 `4e059c9` 独审 `ctx_9fe1911979e2`，纯A实现 `ctx_df83c9fa4b1a` | 仅离线归档/reader/诊断重放实施；P来源/F真实fixture均未执行或获准 |
-| B：入口/初始化 | Bypass/Device独审 `6d3c118` 已合入，接口收束 `ctx_6d0bc25b85e5` | context先于Device删除的局部次序获支持，未确认越界caller；返回尾部/parallel getter/compute仍开放 |
+| A：元数据修正/复审 | 纯A候选 `bb450e3` 独审 `ctx_2c58bf7587d7`；计划三发现修正 `ctx_a9c351cda91f` | 作者21项CPU通过待审；HOME/CLI-AS/create-UNKNOWN须修，P/F未执行或获准 |
+| B：入口/初始化 | capstone `088ccec` 独审 `ctx_3b82c467410c`；Bypass/Device已审 | core尾部无显式reset但未确认post-delete reader；两个虚拟实现已由root定位固定Git文件，工作树尚未核验 |
 | C：跨模块与回调前提 | 最终实现 `98a2e31`、复审 `bd0abd4` 已合入 | W/唯一CPP新pin接线已完成；UE统一宏/安装/ABI仍开放 |
 | D：默认关闭验收入口 | 产品实现/独审、测试隔离 `31db8af` 与组合独审 `98f33ce` 已合入 | 主线独立入口29方法/3.617秒通过；产品五触发与测试污染触发关闭，真实server/地图/cohort未绑定 |
 | 协调者 | 总清单、接口决定、独审派发、合并、Makefile、学习记录、最终输入冻结 | 不覆盖作者分支或既有使用输入；继续安排传递callback与后续依赖任务 |
@@ -210,6 +210,17 @@ Bypass/Device两报告独审作者 `dab0772` 以 `6d3c118` 合入，无具体P1/
 root只批准纯离线A的固定data-only归档/独立reader/26-case诊断重放与CPU测试；
 P五命令、F十四命令及26次HEAD全是未来拟议动作，没有新Docker/来源取证权限。
 P/F前须明确解决HOME不可重定义、collector的AS预算不可未经验证传播到Go CLI等约束。
+
+计划独审 `73f90b2` 以 `3d09595` 合入，发现P2-HOME、P2-CLI-AS、
+P3-create UNKNOWN清理资格三项，交作者修订；它们属于尚未执行的计划。
+纯A候选 `bb450e3` 已交付21方法/0skip/0.293744秒，独审前不合入；
+实际离线20480B归档A为57dd6fd42950900d245ca908258f75488dcda1d777fdecb18c51bdeaa44290c8，
+不表示镜像已load或daemon验证通过。
+context收束报告 `3c19966` 以 `088ccec` 保存，四项局部验收/两条具体TODO待独审。
+root另外只查固定UE5502950的两候选Git文件，定位VulkanCommands.cpp40780B/
+d38daac1209e78bc287735be538d22906e807a1e09865a04dc3e56e11525af64：
+RHIGetCommandContext:1022、RHIFinalizeContext:1049，未来可据此限定实际源码/CPU组合验证。
+当前仅Git基线，不声明ORIGINAL相等、post-replay安全或实际执行。
 
 ## 保全与记录
 
