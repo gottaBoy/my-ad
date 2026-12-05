@@ -28,8 +28,9 @@ D准备实现 `a723703`、最终独审 `828409e` 已合入，五个具体触发�
 `13dd120`/`fe4cf4d`/`8f75a4b`/`6db33bf`合入，三发现独立关闭；
 主目录固定fake入口50方法/0skip/1.802秒通过，计划入口exit0/PLAN_ONLY，
 四个执行权限false。只验证有限合成协议，真实adapter仍有实现缺口，
-真实P/F未执行或获准。下阶段计划任务`ctx_2b3233b486f6`只写具体实现边界，
-不运行任何真实来源/daemon。原30/41/50及各缺陷exit1历史分别保留。
+真实P/F未执行或获准。下阶段待审计划以`c062000`保存，
+独审`ctx_3e6420aaf70d`进行中；L0-L3均未实施，不运行真实来源/daemon。
+原30/41/50及各缺陷exit1历史分别保留。
 这些是任务状态，不是通过证据；21项仍关闭5项、开放16项。
 B已提出实际callee和getter阶段缺口，获准定点读取及新overlay的Ready检查。
 C已在host共享库复现backend marker分离和六guard绕过，唯一provider/W窄修正获准实施；
@@ -460,3 +461,4 @@ OOMKilled=false、RestartCount=0、Pid=0、Running=false。
 - [B wire/阶段容量/环境预检修正](carla-daemon-fixture-transport-fix-20261205.md)
 - [B派生计数修正与上界说明](carla-daemon-fixture-counter-fix-20261205.md)
 - [B派生计数P2最终独立复审关闭](carla-daemon-fixture-counter-independent-rereview-20261205.md)
+- [实际adapter分阶段待审方案，L0-L3尚未实施](carla-daemon-local-adapter-plan-20261205.md)

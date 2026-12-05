@@ -1453,6 +1453,28 @@ P不自动F/F不自动production；未写adapter代码或执行P/F。
 本轮root原源与系统来源读取0B，production14/41/82/38/120s、
 21项5关闭/16开放、所有GPU/CARLA/runtime PAUSED保持。
 
+收到`msg_819684805dd6`，作者adapter分阶段计划
+`fbeea3744db56dbc4e980e0336e843bde9745344`仅新增文档，
+33856B/12105ab1ba68da991bda418f6d5c296487ef42aec19ebe80e27a0f9d95d9e7d5。
+root以`c062000`保存待审方案，不作实施或live授权。
+作者提出L0 records/budget/deadline纯内存、L1 held-fd/files/publisher/disk、
+L2固定child与socket、L3新schema/流程接线；P/F分别另有独立门槛。
+保留exact SyntheticIO原域，不能把预知脚本容量变成真实streaming先验，
+default/import/execute继续无I/O拒绝，独立P/F pin初始None。
+作者静态5链接/19命令/预算算术exit0、默认/staged空白exit0，
+既有repo正文559913B，含新文档/Git重复768KiB预留保守1346345B<2MiB；
+原源/宿主来源/真实采集0B，未跑tests/checkers或实际命令探测。
+
+root派原独立审查者续任务`ctx_3e6420aaf70d`/`task_5eb9f00bb27f`，
+只cherry-pick候选计划、只新增独审报告，静态复核L0能否独立实施、
+192KiB预留与共享4/8MiB、512记录/错误尾部、检测字节与真实observed、
+不可续期deadline/reap/daemon effect区分、held-fd/发布/磁盘/继承资源、
+L0-L3接口与真实来源/CLI未知门槛，不实施或执行它们。
+独审新repo正文2MiB，原源/系统来源0B，不导入inventory/runner、跑测试或扫描目录，
+不假定package/build→commit映射已认证。问题交作者修订，不自行修方案。
+现只处于方案独审，L0未派发，P/F/production/UE/GPU运行未获准，
+16项OPEN及原生产14/41/82/38/120s保持。
+
 各作者提交窄实现、测试、实际不足和关联源码身份，协调者安排独立审查。
 T5 完成必须是本轮实际阻塞已修复并验证；单纯记录失败只完成一次实验记录，
 不能勾选“问题已解决”或“全部能力完成”。
