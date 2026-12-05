@@ -25,6 +25,7 @@ MAX_RESPONSES = 20_000
 MAX_ARGUMENTS = 20_000
 MAX_PROCESSES = 36
 MAX_LINE = 1024**2
+MAX_EXIT_BYTES = 256
 ROOT_KEYS = {"ue", "carla", "cmake_cache"}
 TARGET_DIRS = {
     "ue": "Engine/Intermediate/Build/LinuxArm64/",
@@ -634,17 +635,124 @@ def _condition(expression, expected):
     return None
 
 
+def _directive_lines(context, record):
+    """Apply bounded line splicing before comments; mask literal token contents."""
+    pending, pending_bytes, physical_count, spliced = [], 0, 0, False
+    block_comment, raw_end = False, None
+    comment_prefix = ""
+    for physical in _lines(context, record):
+        physical_count += 1
+        _require(physical_count <= context.api.MAX_ENTRIES,
+                 "MACRO_SCAN_INCOMPLETE: physical line count bound")
+        physical = physical.removesuffix("\r\n") + "\n" if physical.endswith(
+            "\r\n") else physical
+        if physical_count == 1:
+            physical = physical.removeprefix("\ufeff")
+        _require("\r" not in physical, "MACRO_SCAN_INCOMPLETE: bare CR")
+        _require(not re.search(r"\\[ \t]+\n$", physical),
+                 "MACRO_SCAN_INCOMPLETE: unsupported spaced continuation")
+        splice = physical.endswith("\\\n")
+        part = physical[:-2] if splice else physical
+        pending_bytes += len(part.encode("utf-8"))
+        _require(pending_bytes <= MAX_LINE, "MACRO_SCAN_INCOMPLETE: logical line bound")
+        pending.append(part)
+        if splice:
+            spliced = True
+            continue
+        line = "".join(pending)
+        pending, pending_bytes = [], 0
+        logical_spliced, spliced = spliced, False
+        result, position = [comment_prefix], 0
+        while position < len(line):
+            if position % 4096 == 0:
+                context.tick()
+            if block_comment:
+                end = line.find("*/", position)
+                if end < 0:
+                    break
+                block_comment, position = False, end + 2
+                continue
+            if raw_end is not None:
+                _require(not logical_spliced,
+                         "MACRO_SCAN_INCOMPLETE: unsupported spliced raw literal")
+                # A raw literal remains a token on each line it spans.
+                result.append("x")
+                end = line.find(raw_end, position)
+                if end < 0:
+                    break
+                position, raw_end = end + len(raw_end), None
+                continue
+            if line.startswith("/*", position):
+                result.append(" ")
+                block_comment, position = True, position + 2
+                continue
+            if line.startswith("//", position):
+                break
+            raw = next((prefix for prefix in ("u8R\"", "uR\"", "UR\"", "LR\"", "R\"")
+                        if line.startswith(prefix, position)), None)
+            if raw is not None:
+                _require(not logical_spliced,
+                         "MACRO_SCAN_INCOMPLETE: unsupported spliced raw literal")
+                start = position + len(raw)
+                end = line.find("(", start, start + 17)
+                _require(end >= 0 and all(33 <= ord(char) <= 126 and char not in "()\\"
+                                         for char in line[start:end]),
+                         "MACRO_SCAN_INCOMPLETE: unsupported raw literal")
+                result.append("x")
+                raw_end, position = ")" + line[start:end] + '"', end + 1
+                continue
+            character = line[position]
+            if character in ('"', "'"):
+                prefix = position > 0 and line[position - 1] in "uUL" and (
+                    position == 1 or not (line[position - 2].isalnum()
+                                         or line[position - 2] == "_"))
+                prefix = prefix or line[max(0, position - 2):position] == "u8" and (
+                    position == 2 or not (line[position - 3].isalnum()
+                                         or line[position - 3] == "_"))
+                separator = character == "'" and not prefix and 0 < position < len(line) - 1 \
+                    and line[position - 1].isalnum() and line[position + 1].isalnum()
+                if separator:
+                    result.append(character)
+                    position += 1
+                    continue
+                quote, position = character, position + 1
+                result.append("x")
+                while position < len(line) and line[position] != quote:
+                    _require(line[position] != "\n",
+                             "MACRO_SCAN_INCOMPLETE: unterminated literal")
+                    position += 2 if line[position] == "\\" else 1
+                _require(position < len(line), "MACRO_SCAN_INCOMPLETE: unterminated literal")
+                position += 1
+                continue
+            result.append(character)
+            position += 1
+        normalized = "".join(result)
+        _require(len(normalized.encode("utf-8")) <= MAX_LINE,
+                 "MACRO_SCAN_INCOMPLETE: logical line bound")
+        # A block comment's internal newlines do not end a preprocessing directive.
+        comment_prefix = normalized if block_comment else ""
+        if not block_comment:
+            yield normalized
+    _require(not pending and not block_comment and raw_end is None,
+             "MACRO_SCAN_INCOMPLETE: unterminated continuation/comment/raw literal")
+
+
 def _scan_dependency_macros(context, key):
     if key in context.macro_scanned or key[1].endswith((".gch", ".pch")):
         return
     context.macro_scanned.add(key)
     record = context.input(key, "dependency")
     stack = []
-    for line in _lines(context, record):
-        directive = re.match(r"^\s*#\s*(if|ifdef|ifndef|elif|else|endif|define|undef)\b(.*)", line)
+    for line in _directive_lines(context, record):
+        directive = re.match(r"^\s*(?:#|%:)\s*"
+                             r"(if|ifdef|ifndef|elif|elifdef|elifndef|else|endif|define|undef)"
+                             r"\b(.*)", line)
         if directive is None:
             continue
         name, tail = directive[1], directive[2].strip()
+        if name in ("elifdef", "elifndef"):
+            tail = ("" if name == "elifdef" else "!") + f"defined({tail})"
+            name = "elif"
         if name in ("if", "ifdef", "ifndef"):
             condition = _condition(tail, context.expected) if name == "if" else (
                 (name == "ifdef") if tail in context.expected else None)
@@ -852,21 +960,48 @@ def _kill_group(process):
         pass
 
 
-def _bound_partial(context):
-    """Truncate only owned generated files after descendants have been killed."""
-    remaining = max(0, DERIVED_BYTES - context.api.MAX_JSON)
+def _bound_partial(context, *, reserve=None):
+    """Keep bounded metadata intact before truncating owned bulk products."""
+    reserve = context.api.MAX_JSON if reserve is None else reserve
+    _require(type(reserve) is int and reserve >= 0, "invalid partial metadata reserve")
     with context.api.directory_fd(context.output / "selected") as directory:
         with os.scandir(directory) as iterator:
-            entries = []
+            entries, mandatory = [], {}
             for entry in iterator:
                 _require(len(entries) < context.api.MAX_ENTRIES, "selected cleanup count")
-                entries.append(entry.name)
-        for name in sorted(entries):
+                metadata = entry.stat(follow_symlinks=False)
+                _require(stat.S_ISREG(metadata.st_mode) and metadata.st_nlink == 1
+                         and metadata.st_uid == os.geteuid(), "unsafe partial output")
+                entries.append((entry.name, metadata.st_size))
+                if entry.name.endswith("-exit.json"):
+                    match = re.fullmatch(
+                        r"(?:action|producer)-\d{2}-(compile|macros|includes)-exit\.json",
+                        entry.name)
+                    _require(match is not None, "SELECTED_METADATA_INVALID: exit filename")
+                    data = context.api.read_bytes(context.output / "selected" / entry.name,
+                                                  min(MAX_EXIT_BYTES, context.api.MAX_JSON))
+                    value = _json(data)
+                    _keys(value, {"kind", "exit"}, "partial raw exit")
+                    _require(value["kind"] == match[1] and (
+                        value["exit"] is None or type(value["exit"]) is int),
+                        "SELECTED_METADATA_INVALID: raw exit")
+                    mandatory[entry.name] = metadata.st_size
+                elif entry.name == "compile-incomplete.json":
+                    _require(metadata.st_size <= context.api.MAX_JSON,
+                             "SELECTED_METADATA_LIMIT: incomplete record")
+                    mandatory[entry.name] = metadata.st_size
+        required = sum(mandatory.values()) + reserve
+        remaining = max(0, DERIVED_BYTES - required)
+        bulk = [(name, size) for name, size in entries if name not in mandatory]
+        # After immutable failure records, keep diagnostics before larger products.
+        for name, size in sorted(bulk, key=lambda item: (
+                not item[0].endswith((".stdout", ".stderr")), item[0])):
             fd = os.open(name, os.O_WRONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=directory)
             try:
                 metadata = os.fstat(fd)
                 _require(stat.S_ISREG(metadata.st_mode) and metadata.st_nlink == 1
-                         and metadata.st_uid == os.geteuid(), "unsafe partial output")
+                         and metadata.st_uid == os.geteuid() and metadata.st_size == size,
+                         "unsafe/changed partial output")
                 limit = min(remaining, context.api.MAX_LOG if name.endswith(
                     (".stdout", ".stderr", ".macros")) else context.api.MAX_FILE)
                 if metadata.st_size > limit:
@@ -874,9 +1009,31 @@ def _bound_partial(context):
                 remaining -= min(metadata.st_size, limit)
             finally:
                 os.close(fd)
+        _require(required <= DERIVED_BYTES,
+                 "SELECTED_METADATA_LIMIT: mandatory records/reserve exceed derived budget; "
+                 "raw exits preserved and bulk truncated")
+        context.derived = DERIVED_BYTES - reserve - remaining
+
+
+def _failure_bytes(context, error):
+    record = {
+        "schema_version": 1, "profile": context.profile.PROFILE,
+        "status": "SELECTED_COMPILE_INCOMPLETE", "reason": str(error)[:4096],
+        "started_processes": context.processes,
+        "retained_file_records": len(context.files),
+    }
+    while True:
+        data = (json.dumps(record, sort_keys=True, separators=(",", ":")) + "\n").encode()
+        if len(data) <= context.api.MAX_JSON:
+            return data
+        _require(record["reason"], "SELECTED_METADATA_LIMIT: minimal incomplete record cannot fit")
+        record["reason"] = record["reason"][:len(record["reason"]) // 2]
 
 
 def _run(context, tool, index, parsed, kind, *, substitution=None):
+    _failure_bytes(context, "")
+    _require(DERIVED_BYTES >= context.api.MAX_JSON + MAX_PROCESSES * MAX_EXIT_BYTES,
+             "SELECTED_METADATA_LIMIT: insufficient guaranteed failure-record capacity")
     context.processes += 1
     _require(context.processes <= MAX_PROCESSES, "selected subprocess bound")
     names = _product_names(index, kind, producer=parsed["kind"] == "pch")
@@ -1195,15 +1352,14 @@ def collect_selected_evidence(roots, output, before, after, *, deadline, initial
                     os.unlink("compile-evidence.json", dir_fd=directory)
                 except FileNotFoundError:
                     pass
-            _bound_partial(context)
-            task_api.write_json(context.output / "selected/compile-incomplete.json", {
-                "schema_version": 1, "profile": context.profile.PROFILE,
-                "status": "SELECTED_COMPILE_INCOMPLETE", "reason": str(error)[:4096],
-                "started_processes": context.processes,
-                "retained_file_records": len(context.files),
-            })
-        except (OSError, ValueError):
-            pass
+            data = _failure_bytes(context, error)
+            _bound_partial(context, reserve=len(data))
+            task_api.write_new(context.output / "selected/compile-incomplete.json", data)
+            context.derived += len(data)
+            _require(context.derived <= DERIVED_BYTES, "SELECTED_DERIVED_LIMIT after cleanup")
+        except (OSError, ValueError) as retention_error:
+            raise ValueError(f"{error}; SELECTED_FAILURE_RETENTION_INCOMPLETE: "
+                             f"{retention_error}") from error
         raise
 
 

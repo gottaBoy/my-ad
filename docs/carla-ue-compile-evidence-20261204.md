@@ -88,6 +88,13 @@ fixed macros can suppress inactive defaults; a potentially active conflicting
 definition under an unknown condition is rejected. Computed or conditional
 forced Definitions structures are unsupported. The effective macro dump from
 each replay must independently contain all five target macros equal to `1`.
+The dependency scan now performs bounded backslash-newline splicing before
+comment replacement. Comments become whitespace, including comments splitting
+a directive across physical lines; comments and ordinary/raw string contents
+cannot inject conditionals. LF/CRLF splices, an initial UTF-8 BOM, and the `%:`
+directive digraph are recognized. Bare CR, spaced continuations, unterminated
+comments/literals, and spliced raw literals are explicitly incomplete. This is
+a restricted directive scanner, not general C++ preprocessing.
 
 ## PCH And Header Proof
 
@@ -194,11 +201,16 @@ the existing disk check/environment, no shell, no environment expansion, and
 process-group cleanup even after a parent exits. No unbounded `communicate` is
 used. The task's inherited 2 TiB native process fsize is not replaced by an
 8 GiB generation cap: output polling is an acceptance/stop bound. Failure kills
-the group, bounds retained generated files, preserves raw exits and partial
-text/logs, and writes a small incomplete diagnostic when possible. Failed
-independent validation removes the success seal.
+the group, reserves existing bounded raw exits/essential metadata and the
+encoded incomplete record before truncating bulk output, then retains logs
+before other bulk files. Raw exit records have a 256-byte acceptance ceiling.
+Before starting a child, the helper requires room for `MAX_JSON` plus all
+36 maximum-sized exit records and a minimal incomplete record that fits
+`MAX_JSON`. Failure metadata keeps its schema and trims only the reason when
+needed to meet the JSON cap. Failed independent validation removes the success
+seal.
 
-Focused verification: all 37 tests pass (final run: 12.146 seconds) with
+Original delivery verification: all 37 tests passed in 12.146 seconds with
 `python3 -B -m unittest -v
 tests.test_carla_ue_compile_evidence`, exercising a synthetic executable protocol,
 including unity, forced and PCH-hidden macros/includes, producer ambiguity/
@@ -222,3 +234,96 @@ wrapper layouts, conditionals, PCH container/dependency behavior, include traces
 or output sizes remain explicit incomplete outcomes. Full target completion
 within four hours/64 GiB growth, actual Engine.Cpp20 PCH and namespace/STL
 compatibility, and final thread linkage remain unproved.
+
+## Independent Review Corrections
+
+The independent review of `196e87ae720cb3398de80945cb716946e63bef8a`
+identified two P2 findings. Before editing, I verified the retained probe's
+SHA256 as `a5a644adfea00335a9a7016bcb9d2f61246c95a7b669e3c1206518c91cc5fa55`
+and reproduced all three defect cases with this exact command:
+
+```sh
+timeout 60s python3 -I -B -S /tmp/carla-e3-independent-review-repros.py \
+  ReviewProbe.test_target_macro_spliced_directive_is_missed \
+  ReviewProbe.test_target_macro_comment_before_name_is_missed \
+  ReviewProbe.test_partial_cleanup_can_erase_existing_raw_exit
+```
+
+The three methods passed their defect assertions in 1.552 seconds: each macro
+spelling was collected and host-revalidated with seven all-target rows claiming
+all macros were one, and the scaled 256-byte cleanup erased a 26-byte raw exit.
+These were inert protocol/text reproductions with 36 synthetic Python children,
+no compiler/preprocessor. I did not change the retained reviewer script; its
+`/tmp` path was absent after the subsequent Orca restarts.
+
+The corrected all-target scan rejects both splice/comment spellings in an
+unselected source and in its separate dependency header before any replay
+starts. Host reconstruction independently rejects each after resealing the
+changed input/after identity, proving the rejection comes from directive
+semantics instead of a stale hash. Regressions also cover spliced/commented
+`#undef`, split macro names, multiline/block/line comments, known inactive
+defaults, potentially active unknown conditions, commented conditionals,
+literal masking, and physical/logical line and 256-level conditional bounds.
+The physical-line count is limited by `MAX_ENTRIES`; both physical and
+normalized logical text retain the 1 MiB line ceiling. No target action was
+removed, and selected dumps do not substitute for unselected input checks.
+
+The corrected cleanup keeps the original raw exit bytes before allocating any
+space to bulk products. The exact scaled reviewer layout now keeps all
+26 exit bytes and only 102 object bytes, leaving the 128-byte metadata reserve.
+Compound exhaustion tests run an inert child to completion with exit 7 or
+`-SIGTERM`, then exercise the same cumulative-limit failure and collector
+cleanup. Each keeps the signed real exit, a truthful bounded incomplete record,
+no success seal, and a final selected-output total within 32 KiB.
+
+If externally reduced caps or already present mandatory records cannot fit,
+cleanup never silently truncates the raw exits: it truncates bulk files and
+raises `SELECTED_METADATA_LIMIT`. The collector exposes
+`SELECTED_FAILURE_RETENTION_INCOMPLETE` with the original failure if it cannot
+retain the incomplete record. No child starts when guaranteed metadata
+capacity is insufficient. An artificial preexisting exit larger than the
+entire reduced aggregate cap therefore remains intact with an explicit
+failure rather than a false claim that both retention and the aggregate bound
+were met. Fixed production caps and bounded helper-written records satisfy the
+preflight capacity check.
+
+Recovery edits present after the restarts also add a strict process-group PID
+guard and four tests. Non-integer/coercible values, PID 0/1, and the caller's
+PID/group/session are rejected before a signal syscall; genuine owned child
+groups retain cleanup. The first rejected-input regressions used an
+unconstrained `Popen` mock; they now fail immediately on any unexpected launch
+instead of allowing a mock process into cleanup. The recovery edits were
+preserved and verified with the two P2 corrections.
+
+Correction validation uses the focused regression names
+`test_unselected_spliced_commented_defines_and_undefs_are_rejected`,
+`test_host_reconstructs_unselected_directive_normalization`,
+`test_normalized_directives_preserve_inactive_and_unknown_conditions`,
+`test_directive_normalization_has_explicit_bounds`,
+`test_directive_physical_line_and_conditional_depth_bounds`,
+`test_partial_cleanup_preserves_existing_exit_before_bulk`,
+`test_compound_exhaustion_preserves_nonzero_and_signal_with_incomplete_record`,
+and `test_impossible_metadata_budget_is_explicit_and_nondestructive`.
+The focused nine-method selection passed in 2.898 seconds, zero skips:
+
+```sh
+python3 -B -m unittest -v tests.test_carla_ue_compile_evidence \
+  -k unselected -k directive -k partial_cleanup \
+  -k compound_exhaustion -k impossible_metadata
+```
+
+The full 49-method evidence suite passed in 15.109 seconds, zero skips;
+the whitespace check passed:
+
+```sh
+python3 -B -m unittest -v tests.test_carla_ue_compile_evidence
+git diff --check
+```
+
+The correction reads only the independent report, retained tiny probe and
+relevant helper/test/report text, conservatively below 4 MiB of the 16 MiB
+allowance. It changes no catalog, cross-agent API, accepted evidence claim,
+runtime authorization or fixed production output/process/disk deadline.
+Independent re-review and E4 integration remain required; no actual
+preparation, Docker, UE/compiler/preprocessor, ORIGINAL or build003 operation
+was performed.

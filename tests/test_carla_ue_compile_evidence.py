@@ -1,7 +1,7 @@
 """Synthetic compiler protocol fixtures only; none is actual UE evidence."""
 
 import copy
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 import hashlib
 import importlib.util
 import json
@@ -77,6 +77,11 @@ if mode == "exit":
     sys.exit(7)
 if mode == "signal":
     os.kill(os.getpid(), signal.SIGTERM)
+if mode in ("exhaust-exit", "exhaust-signal"):
+    Path(args[args.index("-o") + 1]).write_bytes(b"x" * spec["bulk_bytes"])
+    if mode == "exhaust-signal":
+        os.kill(os.getpid(), signal.SIGTERM)
+    sys.exit(7)
 if mode == "timeout":
     time.sleep(30)
 if mode == "slow":
@@ -305,6 +310,25 @@ class Fixture:
         self.refresh()
         return pch, wrapper, producer
 
+    def add_unselected(self):
+        source = ("ue", "Engine/Source/Runtime/Unselected.cpp")
+        header = ("ue", "Engine/Source/Runtime/Unselected.h")
+        response = ("carla", TARGET + "/Unselected.cpp.o.rsp")
+        put(self.local(source), '#include "Unselected.h"\n')
+        put(self.local(header), "// unselected dependency\n")
+        put(self.local(response), evidence._quote(self.arguments(source, 8)))
+        self.responses.append(response)
+        self.refresh()
+        for key in (source, header):
+            self.after[key] = task.file_identity(self.local(key))
+        tokens = evidence._tokens(self.local(response).read_bytes())
+        dependency = Path(next(token[3:] for token in tokens if token.startswith("-MF")))
+        put(dependency, dependency.read_text().rstrip() + " " +
+            str(self.local(header)).replace(" ", "\\ ") + "\n")
+        key = "carla", dependency.relative_to(self.roots["carla"]).as_posix()
+        self.after[key] = task.file_identity(dependency)
+        return source, header
+
     @contextmanager
     def builtin_fixture(self):
         actual = self.base / "image-source"
@@ -479,6 +503,150 @@ class SelectedEvidenceTest(unittest.TestCase):
         fixture.refresh()
         fixture.after[source] = task.file_identity(fixture.local(source))
         self.rejected("conflicting target macro")
+
+    def test_unselected_spliced_commented_defines_and_undefs_are_rejected(self):
+        fixture = self.fixture
+        keys = fixture.add_unselected()
+        originals = {key: fixture.local(key).read_bytes() for key in keys}
+        spellings = (
+            "#def\\\nine CARLA_RHI_PARENT_ADMISSION 0\n",
+            "#define /**/ CARLA_RHI_PARENT_ADMISSION 0\n",
+            "#un\\\ndef CARLA_RHI_PARENT_ADMISSION\n",
+            "#undef /**/ CARLA_RHI_PARENT_ADMISSION\n",
+            "#/**/define CARLA_RHI_PARENT_ADMISS\\\nION 0\n",
+            "#define /\\\n**/ CARLA_RHI_PARENT_ADMISSION \\\n0\n",
+            "#define /* comment\nacross lines */ CARLA_RHI_PARENT_ADMISSION 0\n",
+            "#define CARLA_RHI_PARENT_ADMISSION 0 /* trailing comment */\n",
+            "%:define CARLA_RHI_PARENT_ADMISSION 0\n",
+            "\ufeff#define CARLA_RHI_PARENT_ADMISSION 0\n",
+        )
+        for key in keys:
+            for spelling in spellings:
+                with self.subTest(key=key, spelling=spelling):
+                    try:
+                        put(fixture.local(key), spelling)
+                        fixture.after[key] = task.file_identity(fixture.local(key))
+                        with mock.patch.object(
+                                evidence.subprocess, "Popen",
+                                side_effect=AssertionError(
+                                    "rejected inputs must not start a compiler")
+                        ) as launched:
+                            self.rejected("conflicting/conditional target macro")
+                        launched.assert_not_called()
+                    finally:
+                        shutil.rmtree(fixture.output / "selected", ignore_errors=True)
+                        put(fixture.local(key), originals[key])
+                        fixture.after[key] = task.file_identity(fixture.local(key))
+
+    def test_host_reconstructs_unselected_directive_normalization(self):
+        fixture = self.fixture
+        keys = fixture.add_unselected()
+        descriptor = fixture.collect()
+        value = fixture.validate(descriptor)
+        self.assertEqual(len(value["macro_scan"]), 7)
+        proof = (fixture.output / descriptor["path"]).read_bytes()
+        spellings = ("#def\\\nine CARLA_RHI_PARENT_ADMISSION 0\n",
+                     "#define /**/ CARLA_RHI_PARENT_ADMISSION 0\n",
+                     "#define /* comment\nacross lines */ CARLA_RHI_PARENT_ADMISSION 0\n",
+                     "#un\\\ndef /**/ CARLA_RHI_PARENT_ADMISSION\n")
+        for key in keys:
+            original = fixture.local(key).read_bytes()
+            for spelling in spellings:
+                with self.subTest(key=key, spelling=spelling):
+                    put(fixture.local(key), spelling)
+                    current = task.file_identity(fixture.local(key))
+                    fixture.after[key] = current
+                    put(fixture.output / descriptor["path"], proof)
+                    def reseal_input(data):
+                        row = next(row for row in data["files"]
+                                   if (row["root"], row["path"]) == key)
+                        row.update(current)
+                        self.assertIsNone(row["retained"])
+                    altered = fixture.reseal(descriptor, reseal_input)
+                    with self.assertRaisesRegex(ValueError, "conflicting/conditional target macro"):
+                        fixture.validate(altered)
+            put(fixture.local(key), original)
+            fixture.after[key] = task.file_identity(fixture.local(key))
+
+    def test_normalized_directives_preserve_inactive_and_unknown_conditions(self):
+        fixture = self.fixture
+        source, header = fixture.add_unselected()
+        protected = "CARLA_RHI_PARENT_ADMISSION"
+        text = (
+            f"#if\\\nndef /**/ {protected}\n#define /**/ {protected} 0\n"
+            f"#un\\\ndef /**/ {protected}\n#endif\n"
+            f"// a continued comment \\\n#define {protected} 0\n"
+            f"/* #ifndef {protected}\n#define {protected} 0\n*/\n"
+            f'const char *text = "/* #undef {protected}";\n'
+            f'const char *raw = R"tag(\n#ifndef {protected}\n'
+            f"#undef {protected}\n)tag\";\n"
+            f"#define /**/ {protected} /* value */ 1 // still enabled\n"
+        )
+        put(fixture.local(header), text)
+        fixture.after[header] = task.file_identity(fixture.local(header))
+        descriptor = fixture.collect()
+        self.assertEqual(len(fixture.validate(descriptor)["macro_scan"]), 7)
+        for text in (
+            f"#if UNKNOWN_SWITCH\n#def\\\nine /**/ {protected} 0\n#endif\n",
+            f"#ifdef UNKNOWN_SWITCH\n#undef /**/ {protected}\n#endif\n",
+            f"#ifndef {protected}\n#else /**/\n#un\\\ndef {protected}\n#endif\n",
+            f"#ifndef {protected}\n#elifdef /**/ {protected}\n"
+            f"#define /**/ {protected} 0\n#endif\n",
+            f"/*\n#ifndef {protected}\n*/\n#define /**/ {protected} 0\n",
+            f'const char *raw = R"tag(\n#ifndef {protected}\n)tag";\n'
+            f"#define /**/ {protected} 0\n",
+        ):
+            with self.subTest(text=text):
+                shutil.rmtree(fixture.output / "selected")
+                put(fixture.local(header), text)
+                fixture.after[header] = task.file_identity(fixture.local(header))
+                self.rejected("conflicting/conditional target macro")
+
+    def test_directive_normalization_has_explicit_bounds(self):
+        fixture = self.fixture
+        _, header = fixture.add_unselected()
+        for text, patches, diagnostic in (
+            ("#define CARLA_\\\nRHI_PARENT_ADMISSION 0\n",
+             {"MAX_LINE": 32}, "logical line bound"),
+            ("#define FIRST /*\n*/ SECOND /*\n*/ THIRD\n",
+             {"MAX_LINE": 24}, "logical line bound"),
+            ("/* unclosed\n#define CARLA_RHI_PARENT_ADMISSION 0\n",
+             {}, "unterminated continuation/comment/raw"),
+            ("#define \\\t\n CARLA_RHI_PARENT_ADMISSION 0\n",
+             {}, "unsupported spaced continuation"),
+            ("// first\r#define CARLA_RHI_PARENT_ADMISSION 0\n", {}, "bare CR"),
+            ('const char *raw = R"tag(content\\\n)tag";\n',
+             {}, "unsupported spliced raw literal"),
+        ):
+            with self.subTest(diagnostic=diagnostic):
+                put(fixture.local(header), text)
+                fixture.after[header] = task.file_identity(fixture.local(header))
+                with mock.patch.multiple(evidence, **patches) if patches else nullcontext():
+                    # Exercise just this dependency, so a small logical-line
+                    # ceiling cannot first reject an unrelated long rsp/dependency.
+                    with mock.patch.object(evidence, "_profile", return_value=fixture.profile):
+                        context = evidence.Context(fixture.roots, fixture.output, fixture.before,
+                                                   fixture.after, fixture.api, {})
+                    with self.assertRaisesRegex(ValueError, diagnostic):
+                        evidence._scan_dependency_macros(context, header)
+
+    def test_directive_physical_line_and_conditional_depth_bounds(self):
+        fixture = self.fixture
+        _, header = fixture.add_unselected()
+        for text, limit, diagnostic in (
+            ("// first\n// second\n// third\n", 2, "physical line count bound"),
+            ("#ifdef UNKNOWN\n" * 257 + "#endif\n" * 257,
+             task.MAX_ENTRIES, "conditional depth bound"),
+        ):
+            with self.subTest(diagnostic=diagnostic):
+                put(fixture.local(header), text)
+                fixture.after[header] = task.file_identity(fixture.local(header))
+                with mock.patch.object(evidence, "_profile", return_value=fixture.profile):
+                    context = evidence.Context(fixture.roots, fixture.output, fixture.before,
+                                               fixture.after, fixture.api, {})
+                with mock.patch.object(fixture.api, "MAX_ENTRIES", limit):
+                    with self.assertRaisesRegex(ValueError, diagnostic):
+                        evidence._scan_dependency_macros(context, header)
 
     def test_duplicate_and_undefined_target_macros(self):
         for flag in ("-UCARLA_RHI_PARENT_ADMISSION", "-DCARLA_RHI_PARENT_ADMISSION=0",
@@ -820,6 +988,84 @@ class SelectedEvidenceTest(unittest.TestCase):
         shutil.rmtree(fixture.output / "selected")
         fixture.api.check_disk_budget.side_effect = ValueError("BUILD_RESERVE fixture")
         self.rejected("BUILD_RESERVE")
+
+    def test_partial_cleanup_preserves_existing_exit_before_bulk(self):
+        fixture = self.fixture
+        fixture.api.MAX_JSON = 128
+        with mock.patch.object(evidence, "_profile", return_value=fixture.profile):
+            context = evidence.Context(fixture.roots, fixture.output, fixture.before,
+                                       fixture.after, fixture.api, {})
+        selected = fixture.output / "selected"
+        selected.mkdir()
+        product, raw_exit = selected / "action-00-compile.o", selected / "action-01-compile-exit.json"
+        put(product, b"x" * 250)
+        raw = b'{"kind":"compile","exit":7}\n'
+        put(raw_exit, raw)
+        with mock.patch.object(evidence, "DERIVED_BYTES", 256):
+            with self.assertRaisesRegex(ValueError, "SELECTED_DERIVED_LIMIT"):
+                evidence._selected_sizes(context)
+            evidence._bound_partial(context)
+            self.assertEqual(raw_exit.read_bytes(), raw)
+            self.assertEqual(product.stat().st_size, 256 - 128 - len(raw))
+            self.assertLessEqual(evidence._selected_sizes(context), 256 - 128)
+
+    def test_compound_exhaustion_preserves_nonzero_and_signal_with_incomplete_record(self):
+        fixture = self.fixture
+        fixture.api.MAX_JSON = 512
+        real_popen = evidence.subprocess.Popen
+        def completed_protocol_child(*args, **kwargs):
+            # Only the inert child runs here, with empty pipes and a bounded wait.
+            # Finish its immediate exit/signal before testing retention, so a
+            # poll-limit kill cannot race the intended signed raw returncode.
+            process = real_popen(*args, **kwargs)
+            process.wait(timeout=5)
+            return process
+        for mode, code in (("exhaust-exit", 7), ("exhaust-signal", -signal.SIGTERM)):
+            with self.subTest(mode=mode):
+                if (fixture.output / "selected").exists():
+                    shutil.rmtree(fixture.output / "selected")
+                fixture.save_spec(mode=mode, bulk_bytes=65536)
+                with mock.patch.object(evidence, "DERIVED_BYTES", 32768), \
+                        mock.patch.object(evidence.subprocess, "Popen",
+                                          side_effect=completed_protocol_child):
+                    self.rejected("SELECTED_DERIVED_LIMIT")
+                selected = fixture.output / "selected"
+                raw = json.loads((selected / "action-00-compile-exit.json").read_bytes())
+                self.assertEqual(raw, {"kind": "compile", "exit": code})
+                failure_path = selected / "compile-incomplete.json"
+                failure = json.loads(failure_path.read_bytes())
+                self.assertEqual(failure["status"], "SELECTED_COMPILE_INCOMPLETE")
+                self.assertIn("SELECTED_DERIVED_LIMIT", failure["reason"])
+                self.assertEqual(failure["started_processes"], 1)
+                self.assertLessEqual(failure_path.stat().st_size, fixture.api.MAX_JSON)
+                self.assertLessEqual(sum(path.stat().st_size for path in selected.iterdir()), 32768)
+                self.assertLess((selected / "action-00-compile.o").stat().st_size, 65536)
+
+    def test_impossible_metadata_budget_is_explicit_and_nondestructive(self):
+        fixture = self.fixture
+        fixture.api.MAX_JSON = 128
+        with mock.patch.object(evidence, "_profile", return_value=fixture.profile):
+            context = evidence.Context(fixture.roots, fixture.output, fixture.before,
+                                       fixture.after, fixture.api, {})
+        selected = fixture.output / "selected"
+        selected.mkdir()
+        product, raw_exit = selected / "action-00-compile.o", selected / "action-01-compile-exit.json"
+        put(product, b"x" * 250)
+        raw = b'{"kind":"compile","exit":7}\n'
+        put(raw_exit, raw)
+        with mock.patch.object(evidence, "DERIVED_BYTES", 16):
+            with self.assertRaisesRegex(ValueError, "SELECTED_METADATA_LIMIT"):
+                evidence._bound_partial(context, reserve=0)
+            self.assertEqual(raw_exit.read_bytes(), raw)
+            self.assertEqual(product.stat().st_size, 0)
+            with mock.patch.object(
+                    evidence.subprocess, "Popen",
+                    side_effect=AssertionError("invalid budget must not start a compiler")
+            ) as launched:
+                with self.assertRaisesRegex(ValueError, "SELECTED_METADATA_LIMIT"):
+                    evidence._run(context, None, 0, None, "compile")
+            launched.assert_not_called()
+            self.assertEqual(context.processes, 0)
 
     def test_tool_and_original_response_mutation(self):
         self.fixture.save_spec(mode="tool-mutation")
