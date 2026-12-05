@@ -388,6 +388,23 @@ task保持69241 B /
 本地验证I/O须在既有总量内记账，原transport计数不可重置或用重解析次数扩采集权限。
 最终pending候选、权威报告发布和超时失败事实也纳入精确复审；未获结论前不合入或采集。
 
+### Metadata 发布P2与限额P3
+
+复审 `46dd896` 以 `5dd8839` 合入，原raw绑定和最终期限两项P2对 `f9b312d` 关闭。
+新增发布P2及限额P3由 `ctx_dbd13380d363` / `task_5bbfbc62a687` 修正：
+
+- 发布须持有/核验原pending普通文件身份，最终对象绑定已验证candidate；
+  采用真实不覆盖语义，不能用“检查不存在+普通rename”代替。
+  final并发冲突及pending的symlink/普通文件/inode替换必须拒绝成功，
+  保留已有证据和目标字节/inode，不跟随目标、不盲删替换叶节点或覆盖失败记录。
+- metadata-only两个inspection JSON的序列化和hash显式限制为已批准MAX_JSON，
+  不为8GiB默认值扩大reservation；普通build分支不变。
+  回归核对实际传入上限，准确区分reserved maxima、显式completed bytes及未适配helper读量。
+
+窄固定文件发布保持原目录FD/120秒deadline/两JSON headroom，不能增加通用路径/
+执行框架。如需要新OS绑定或共享API，须先给协调者具体FD/flags/错误保留方案。
+无实际Docker/SDK/.NET/UE/GPU权限变化；原三个触发和57项结果不能替代新发布修正复审。
+
 ## T8 运行前提分项
 
 | 编号 | 必须解决的具体问题 | 验收 |

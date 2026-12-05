@@ -14,6 +14,8 @@ InitGPU 复审合入后，最新完整兼容一次483项通过、无skip、130.3
 T7 执行/证明代码和复审已合入，准备至链接的八模块组合
 409 项通过、无 skip，96.748 秒；两个结果各自记录，不相加。
 本清单随实际结果更新，不用任务启动回执代替通过证据。
+当前metadata入口原两项P2已复审关闭，新发布P2和JSON限额P3仍在修正；
+入口代码未合入，真实采集未执行，详见下方复审记录。
 用户已要求全部实现；具体文件归属、固定链接接口和运行前提见
 [剩余实现契约](carla-remaining-implementation-contract-20261205.md)。
 
@@ -206,6 +208,14 @@ metadata修正 `f9b312d7c88176bc8c05eac468bf0d1971b0f698` 已交付四文件，
 已派复审 `ctx_a52acab096e0` / `task_6e6e46e72fd6`；
 两项P2保持待结论，新入口/诊断pair/实际采集仍等待验收，不新增关闭项。
 
+复审 `46dd896` 已以 `5dd8839` 合入，原两项P2对精确 `f9b312d` 关闭。
+实际57方法通过、无skip、30.370秒；另以实际helper重建三个原触发并拒绝成功。
+新发现发布P2：final冲突可被普通rename覆盖，pending替换可发布未验证叶节点；
+新P3：两个metadata-only inspection hash的8GiB默认cap与4MiB预留说明不一致。
+已派修正 `ctx_dbd13380d363` / `task_5bbfbc62a687`；
+必须保留已有final字节/inode、拒绝pending替换、绑定候选并不覆盖发布，
+显式限制JSON序列化/hash，不扩预算。候选代码和实际采集继续等待修正复审。
+
 T8.4 九文件候选 `1190c022` 由作者报告六源码 checker 和11项 native 方法通过，
 无 skip，14.851 秒。协调者实际默认 `git show --format= --check 1190c022`
 退出2，新 patch 第159行有 EOF 空行；不排除该规则或豁免文件。
@@ -245,7 +255,8 @@ normal/null-Pipeline对照及null-Immediate1的依赖保留/重复调用/零析�
 完整T8.4/bootstrap/replacement/DSO/ABI/宏和最终同版本UE编译链接仍未验收；
 不据此勾选T8.4/T8.8，21项验收仍为5关闭/16开放。元数据两项P2仍待修正复审。
 主目录实际完整 `make test-carla-compat` 一次483项通过、无skip、130.378秒，
-覆盖新两个模块和旧接口/资源/关闭回归。当前仅两个metadata P2待修，
+覆盖新两个模块和旧接口/资源/关闭回归。该集成检查点仍有两个metadata P2待修；
+后续复审关闭原两项并新增发布P2/限额P3，见上方最新记录。
 这与16项整体开放验收分别计数，不把P2关闭换算成整项能力完成。
 
 ## 最新主线检查点
@@ -324,3 +335,4 @@ OOMKilled=false、RestartCount=0、Pid=0、Running=false。
 - [InitGPU 生命周期独立审查及P2](carla-initgpu-lifecycle-independent-review-20261205.md)
 - [InitGPU P2修正独立复审](carla-initgpu-lifecycle-independent-rereview-20261205.md)
 - [元数据入口独立审查及两项P2](carla-private-ubt-metadata-independent-review-20261205.md)
+- [元数据修正复审及发布P2/限额P3](carla-private-ubt-metadata-independent-rereview-20261205.md)
