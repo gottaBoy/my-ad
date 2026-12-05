@@ -18,6 +18,21 @@
 #include <pthread.h>
 #endif
 
+#ifndef CARLA_COMPUTE_SHARED_BACKEND_MARKER
+#define CARLA_COMPUTE_SHARED_BACKEND_MARKER 0
+#endif
+#if CARLA_COMPUTE_SHARED_BACKEND_MARKER != 0 && CARLA_COMPUTE_SHARED_BACKEND_MARKER != 1
+#error CARLA compute backend marker mode must be 0 or 1
+#endif
+#if CARLA_COMPUTE_SHARED_BACKEND_MARKER
+#if !defined(__linux__)
+#error CARLA shared compute backend marker requires reviewed Linux linkage
+#endif
+// One provider in the process; every participating module must use mode 1.
+extern "C" __attribute__((visibility("default")))
+bool* carla_compute_backend_marker_v1() noexcept;
+#endif
+
 namespace carla_compute {
 
 enum class Outcome { Accepted, Declined, Completed, Cancelled, Rejected, Fatal, Unknown };
@@ -47,8 +62,12 @@ namespace detail {
 
 inline void require(bool value) { carla_owner::detail::require(value); }
 inline bool& in_backend() {
+#if CARLA_COMPUTE_SHARED_BACKEND_MARKER
+  return *carla_compute_backend_marker_v1();
+#else
   static thread_local bool active = false;
   return active;
+#endif
 }
 struct BackendScope {
   BackendScope() { require(!in_backend()); in_backend() = true; }
