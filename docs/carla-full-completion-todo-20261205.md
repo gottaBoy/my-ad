@@ -100,7 +100,7 @@ flowchart TD
 
 | 角色 | 当前实际任务与状态 | 文件边界 |
 | --- | --- | --- |
-| A：元数据修正/复审 | B独审 `e7dabf5` 已保存；原作者修正 `ctx_d532b1307fbd` / `task_f2439259ccad` | 两P2与一P3未关闭，候选未合入；真实adapter/来源/CLI仍未验证，P/F未执行或获准 |
+| A：元数据修正/复审 | B修正 `bcef575` 已交付；原独审复审 `ctx_83b033c4b0fc` / `task_02f827ca0e65` | 作者最终41项纯fake通过，两P2/一P3待独立关闭，候选未合入；P/F未执行或获准 |
 | B：入口/初始化 | native `7e70edc`、父gate修正 `ae7f863`、复审 `678ef8d` 已合入 | 原P3独立关闭，主目录9项mock通过；SOURCE_NATIVE_PARTIAL，UE/ABI/传递consumer仍开放 |
 | C：跨模块与回调前提 | 最终实现 `98a2e31`、复审 `bd0abd4` 已合入 | W/唯一CPP新pin接线已完成；UE统一宏/安装/ABI仍开放 |
 | D：默认关闭验收入口 | 产品实现/独审、测试隔离 `31db8af` 与组合独审 `98f33ce` 已合入 | 主线独立入口29方法/3.617秒通过；产品五触发与测试污染触发关闭，真实server/地图/cohort未绑定 |
@@ -289,6 +289,14 @@ root新增固定suite `context-replay-parent-gate`，只加载mock类；
 `carla-context-replay-binding-check`，本轮只`make -n`检查命令，未执行。
 本轮新增ORIGINAL0B，未重跑native或完整test-local。整体仍5关闭/16开放，
 当前传输两P2/一P3保持待修；未解除P/F、production、UE或GPU执行前提。
+
+B修正`bcef575`现已交付：先校验完整wire结构与AS范围，
+有限SyntheticIO脚本在零dispatch阶段核对含base64/metadata/receipt尾部的共享容量，
+环境在完整序列化前核对字符与转义成本。作者最终新模块仅一次41方法/
+0skip/1.467207秒/exit0，另外12与5定点运行分别记账不相加。
+原正常P/F四份receipt/raw字节身份未变，原独审缺陷probe exit1历史保留。
+原审查者复审`ctx_83b033c4b0fc`进行中，两P2/一P3仍待独立关闭；
+初始B与修正继续不合入，真实adapter仍未交付，主验收计数不变。
 
 ## 保全与记录
 

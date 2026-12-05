@@ -1356,6 +1356,25 @@ core0/file16MiB、wall20s，保留更紧继承。
 父gateP3关闭仅支持SOURCE_NATIVE_PARTIAL合入，B传输两P2/一P3仍待作者修正，
 21项5关闭/16开放、production14/41/82/38/120s与所有PAUSED前提保持。
 
+收到`msg_33cdcf6812ad`，B作者修正
+`bcef5754c4f15c373997e7616bcd6bdaf8f2f0ad`仅改module/tests、新增修正报告。
+module44110B/d9ea1942f413c86459fe40cc007a17b4ecd62b2fd25f2244a85c2c2331b26876，
+tests48420B/8cff65b8784ba42a074f086b2d260b0896d9dc362fd68ff047d8e81a369c4670，
+report14595B/32bf0616d5da97cd68bc3915f001c064da9983b38b0f2d5d697536b37a03b347。
+完整wire结构/嵌入深度和AS范围先验拒绝，有限脚本的阶段总容量在零dispatch准入，
+覆盖base64/metadata/receipt错误尾部；环境先核对字符/转义成本，再序列化。
+作者12定点/0skip/0.196043秒、5定点/0skip/0.057734秒分别PASS；
+最终完整新模块仅一次41方法/0skip/1.467207秒/exit0，不合成58独立方法。
+正常P/F四receipt/raw SHA逐字未变，原30PASS及四缺陷probe exit1历史原文保留；
+另一次报告路径后缀查询exit128已在新报告记录，不算成功读取。
+原A/报告/计划/生产helper/使用输入未改，不产生真实adapter或执行授权。
+root将精确修正交原审查者续任务`ctx_83b033c4b0fc`/`task_02f827ca0e65`，
+只允许最终41方法一次及必要独立旧触发，沿用wall20s/CPU10s/AS1GiB/
+两CPU/core0/file16MiB，不访问真实系统渠道、原源或native。
+复审重点为原两P2/一P3与相邻失败账、容量上界、嵌入深度、环境保全；
+准备代码与真实streaming/来源能力严格分开。三发现待独立关闭，B候选仍未合入；
+root本轮只记录交付，不重复作者测试，不扩大14/41/82/38/120s或解除PAUSED。
+
 各作者提交窄实现、测试、实际不足和关联源码身份，协调者安排独立审查。
 T5 完成必须是本轮实际阻塞已修复并验证；单纯记录失败只完成一次实验记录，
 不能勾选“问题已解决”或“全部能力完成”。
