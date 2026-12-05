@@ -387,5 +387,191 @@ class SharedImageStreamTests(unittest.TestCase):
             self.assertEqual(result[task.IMAGE_LINK_INPUTS[0]]["bytes"], len(data))
 
 
+class AssetUnionTests(unittest.TestCase):
+    setUp = PrivateLinkTests.setUp
+    put = PrivateLinkTests.put
+
+    def project(self, relative=private.PROJECT, body="", *, children=()):
+        self.put(relative, '<Project Sdk="Microsoft.NET.Sdk">' + body + "</Project>")
+        path = Path(relative)
+        assets_path = str(path.parent / "obj/project.assets.json")
+        package = {
+            "type": "package", "path": "synthetic.package/1.0.0", "sha512": "A" * 86 + "==",
+            "files": ["build/Fixed.props", "lib/net8.0/Compile.dll", "runtimes/linux-arm64/native/x.so",
+                      "tools/net8.0/tool.dll"],
+        }
+        libraries = {"Synthetic.Package/1.0.0": package}
+        for child in children:
+            operand = os.path.relpath(child, path.parent)
+            libraries[Path(child).stem + "/1.0.0"] = {
+                "type": "project", "path": operand, "msbuildProject": operand}
+        assets = {
+            "version": 3, "libraries": libraries,
+            "targets": {"net8.0": {"Synthetic.Package/1.0.0": {
+                "type": "package", "compile": {"lib/net8.0/Compile.dll": {}},
+                "runtime": {"lib/net8.0/_._": {}},
+                "runtimeTargets": {"runtimes/linux-arm64/native/x.so": {
+                    "assetType": "native", "rid": "linux-arm64"}},
+            }}},
+            "packageFolders": {"/root/.nuget/packages/": {}},
+            "project": {
+                "restore": {
+                    "projectUniqueName": "/workspace/unreal-engine/" + relative,
+                    "projectPath": "/workspace/unreal-engine/" + relative,
+                    "frameworks": {"net8.0": {"projectReferences": {
+                        "/workspace/unreal-engine/" + child: {
+                            "projectPath": "/workspace/unreal-engine/" + child}
+                        for child in children}}},
+                },
+                "frameworks": {"net8.0": {"runtimeIdentifierGraphPath":
+                    "/usr/share/dotnet/sdk/8.0.425/PortableRuntimeIdentifierGraph.json"}},
+            },
+        }
+        self.put(assets_path, json.dumps(assets))
+        for suffix in (".nuget.g.props", ".nuget.g.targets"):
+            self.put(str(path.parent / "obj" / (path.name + suffix)), "<Project/>")
+        return assets_path, assets
+
+    def union(self):
+        return private.asset_metadata_union(self.root, self.api, deadline=time.monotonic() + 5)
+
+    def test_approved_declared_union_freeze_is_exact_and_not_execution_authority(self):
+        path = ROOT / "config/carla/private-link-ubt-assets-20261205.json"
+        data = path.read_bytes()
+        self.assertEqual(private.identity(data), {
+            "bytes": 824466, "sha256": "35ad8f17e6367c4c482382e0f7ddaeae1624ee811504345ad511de733ac7e082"})
+        value = private.strict_json(data)
+        self.assertEqual(len(value["projects"]), 11)
+        self.assertEqual(len(value["packages"]), 123)
+        self.assertEqual(sum(len(row["files"]) for row in value["packages"]), 4094)
+        self.assertEqual(sum(len(row["used_assets"]) for row in value["packages"]), 1139)
+        self.assertEqual(len(value["parent_edges"]), 75)
+        self.assertIs(value["build_authorized"], False)
+        self.assertEqual(value["status"], "DECLARED_ASSET_UNION_INCOMPLETE")
+        imports = {row["value"] for row in value["diagnostics"] if row["kind"] == "UNREAD_PACKAGE_IMPORT"}
+        self.assertEqual(len(imports), 14)
+        self.assertEqual(sum(row["kind"] == "UNRESOLVED_RUNTIME_ASSET" for row in value["diagnostics"]), 139)
+
+    def test_transitive_assets_edges_beyond_direct_references_are_frozen(self):
+        direct = "Engine/Source/Programs/Shared/Direct/Direct.csproj"
+        transitive = "Engine/Source/Programs/Shared/Transitive/Transitive.csproj"
+        self.project(body='<ProjectReference Include="../Shared/Direct/Direct.csproj"/>')
+        self.project(direct, children=[transitive])
+        self.project(transitive)
+        value = self.union()
+        self.assertEqual(len(value["projects"]), 3)
+        self.assertEqual(len(value["packages"]), 1)
+        self.assertEqual(len(value["packages"][0]["source_assets"]), 3)
+        self.assertIn("tools/net8.0/tool.dll", value["packages"][0]["files"])
+        self.assertEqual(value["status"], "DECLARED_ASSET_UNION_INCOMPLETE")
+        self.assertIs(value["build_authorized"], False)
+        self.assertTrue(any(row["child"] == transitive and row["role"] == "assets-transitive-project"
+                            for row in value["parent_edges"]))
+        self.assertTrue(any(row["placeholder"] for row in value["packages"][0]["used_assets"]))
+
+    def test_escaping_duplicate_and_unknown_package_assets_reject(self):
+        path, original = self.project()
+        for mode in ("escape", "absolute", "collision", "unknown-role", "missing-role-path",
+                     "unresolved-rid", "bool-version", "library-field"):
+            with self.subTest(mode=mode):
+                assets = copy.deepcopy(original)
+                library = assets["libraries"]["Synthetic.Package/1.0.0"]
+                target = assets["targets"]["net8.0"]["Synthetic.Package/1.0.0"]
+                if mode == "escape":
+                    library["files"].append("../escape.dll")
+                elif mode == "absolute":
+                    library["path"] = "/root/.nuget/packages/escape"
+                elif mode == "collision":
+                    library["files"].append("LIB/net8.0/Compile.dll")
+                elif mode == "unknown-role":
+                    target["newRole"] = {}
+                elif mode == "missing-role-path":
+                    target["compile"]["not-listed.dll"] = {}
+                elif mode == "unresolved-rid":
+                    target["runtimeTargets"]["runtimes/linux-arm64/native/x.so"].pop("rid")
+                elif mode == "bool-version":
+                    assets["version"] = True
+                else:
+                    library["newField"] = "unknown"
+                self.put(path, json.dumps(assets))
+                with self.assertRaises(ValueError):
+                    self.union()
+
+    def test_outside_project_and_inconsistent_duplicate_package_reject(self):
+        path, assets = self.project()
+        assets["project"]["restore"]["frameworks"]["net8.0"]["projectReferences"] = {
+            "/tmp/outside.csproj": {"projectPath": "/tmp/outside.csproj"}}
+        self.put(path, json.dumps(assets))
+        with self.assertRaisesRegex(ValueError, "outside absolute"):
+            self.union()
+        child = "Engine/Source/Programs/Shared/Child/Child.csproj"
+        self.project(children=[child])
+        path, assets = self.project(child)
+        assets["libraries"]["Synthetic.Package/1.0.0"]["files"].append("changed.dll")
+        self.put(path, json.dumps(assets))
+        with self.assertRaisesRegex(ValueError, "duplicate collision"):
+            self.union()
+
+    def test_unknown_properties_imports_missing_projects_and_rid_stay_incomplete(self):
+        missing = "Engine/Source/Programs/Shared/Missing/Missing.csproj"
+        path, assets = self.project(body='<Import Project="$(Unknown)/Ambient.props"/>'
+                                         '<PropertyGroup><Tool>$(Unknown)</Tool></PropertyGroup>',
+                                    children=[missing])
+        assets["runtimes"] = {"unknown-rid": {"#import": ["unknown-parent"]}}
+        self.put(path, json.dumps(assets))
+        value = self.union()
+        kinds = {row["kind"] for row in value["diagnostics"]}
+        self.assertTrue({"UNRESOLVED_IMPORT", "UNEVALUATED_PROPERTY", "MISSING_INPUT",
+                         "UNRESOLVED_RID_GRAPH", "UNRESOLVED_RUNTIME_ASSET"} <= kinds)
+        self.assertFalse(value["build_authorized"])
+
+    def test_package_import_is_bound_to_exact_listed_file_without_reading_cache(self):
+        self.project()
+        path = Path(private.PROJECT)
+        generated = str(path.parent / "obj" / (path.name + ".nuget.g.props"))
+        self.put(generated, '<Project><Import Project="$(NuGetPackageRoot)'
+                            'synthetic.package/1.0.0/build/Fixed.props"/></Project>')
+        read = self.api.regular_file
+        paths = []
+        def track(path, *args, **kwargs):
+            paths.append(path)
+            return read(path, *args, **kwargs)
+        self.api.regular_file = track
+        value = self.union()
+        self.assertTrue(all(path.is_relative_to(self.root) for path in paths))
+        self.assertTrue(any(row["role"] == "msbuild-import"
+                            for row in value["packages"][0]["used_assets"]))
+        self.put(generated, '<Project><Import Project="$(NuGetPackageRoot)'
+                            'synthetic.package/1.0.0/build/Unknown.props"/></Project>')
+        with self.assertRaisesRegex(ValueError, "generated import lacks"):
+            self.union()
+
+    def test_first_call_metadata_mutation_during_final_hash_rejects(self):
+        path, _ = self.project()
+        identity = self.api.file_identity
+        changed = [False]
+        def mutate(path_, *args, **kwargs):
+            if not changed[0]:
+                changed[0] = True
+                self.put(path, "{}")
+            return identity(path_, *args, **kwargs)
+        self.api.file_identity = mutate
+        with self.assertRaisesRegex(ValueError, "changed during union"):
+            self.union()
+
+    def test_metadata_source_symlink_count_byte_and_deadline_bounds(self):
+        self.project()
+        for name, limit in (("ASSET_RESEARCH_FILES", 1), ("ASSET_RESEARCH_BYTES", 128)):
+            with self.subTest(name=name), mock.patch.object(private, name, limit), self.assertRaises(ValueError):
+                self.union()
+        with self.assertRaisesRegex(ValueError, "time"):
+            private.asset_metadata_union(self.root, self.api, deadline=0)
+        path = self.root / private.PROJECT
+        path.unlink()
+        path.symlink_to("/etc/passwd")
+        with self.assertRaises(ValueError):
+            self.union()
+
+
 if __name__ == "__main__":
     unittest.main()

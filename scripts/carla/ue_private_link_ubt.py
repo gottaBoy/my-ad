@@ -8,6 +8,7 @@ import hashlib
 import json
 import os
 from pathlib import Path, PurePosixPath
+import re
 import selectors
 import signal
 import stat
@@ -36,6 +37,9 @@ MAX_PROJECTS = 512
 OUTPUT = "Engine/Binaries/DotNET/UnrealBuildTool"
 MAX_DERIVED = 16 * 1024**3
 CATALOG_IDENTITY = {"bytes": 1615, "sha256": "2968281bce4dd40c8b151596ba7adf8a0a129f233a799df5eab6004029848422"}
+ASSET_RESEARCH_BYTES = 4 * 1024**2
+ASSET_RESEARCH_FILES = 256
+ASSET_PACKAGE_FILES = 32768
 
 
 def require(condition, reason):
@@ -201,6 +205,290 @@ def derived_budget(output, api, deadline=None):
                             total += metadata.st_size
                             require(total + 2 * api.MAX_JSON <= MAX_DERIVED, "shared 16 GiB derived bound")
     return total
+
+
+def asset_metadata_union(root, api, *, deadline):
+    """Freeze declared metadata only; never evaluate MSBuild or read packages.
+
+    Traversal follows both source references and assets references. Unsupported
+    evaluation/imports remain diagnostics, so a declared union cannot authorize
+    the offline bootstrap.
+    """
+    root = Path(root)
+    require(root.is_absolute() and ".." not in root.parts, "asset research root")
+    sources, packages, projects, edges, diagnostics, items = {}, {}, {}, set(), set(), []
+    pending, total, listed = {PROJECT}, 0, 0
+    execution_root = PurePosixPath("/workspace/unreal-engine")
+    package_roots, framework_graphs = set(), set()
+    package_imports = []
+
+    def diagnostic(kind, path, value=""):
+        require(len(diagnostics) < 16384, "asset diagnostic count")
+        diagnostics.add((kind, path, value[:4096]))
+
+    def canonical(value):
+        require(type(value) is str and 0 < len(value) <= 4096 and "\\" not in value
+                and "\0" not in value and "\n" not in value and "\r" not in value, "unsafe asset path")
+        path = PurePosixPath(value)
+        require(not path.is_absolute() and str(path) == value and all(
+            part not in ("", ".", "..") for part in value.split("/")), "escaping/noncanonical asset path")
+        return value
+
+    def reference(parent, operand):
+        require(type(operand) is str and "$" not in operand and "*" not in operand
+                and ";" not in operand and "\0" not in operand, "unresolved project/import operand")
+        normalized = operand.replace("\\", "/")
+        if normalized.startswith(str(execution_root) + "/"):
+            normalized = normalized[len(str(execution_root)) + 1:]
+        else:
+            require(not PurePosixPath(normalized).is_absolute(), "outside absolute project/import operand")
+            normalized = os.path.normpath(str(PurePosixPath(parent).parent / normalized))
+        normalized = canonical(normalized)
+        require(PurePosixPath(normalized).is_relative_to(PurePosixPath(PROGRAMS)),
+                "project/import escapes fixed Programs tree")
+        return normalized
+
+    def read(relative):
+        nonlocal total
+        relative = canonical(relative)
+        if relative in sources:
+            return sources[relative][1]
+        require(time.monotonic() < deadline and len(sources) < ASSET_RESEARCH_FILES,
+                "asset metadata research time/file bound")
+        try:
+            limit = min(api.MAX_JSON, ASSET_RESEARCH_BYTES - total)
+            # Dependency metadata may be root-owned but publicly readable.
+            # Research does not grant it execution authority or change modes.
+            with api.regular_file(root / relative, limit, owned=False) as (stream, metadata):
+                if metadata.st_nlink != 1 or metadata.st_mode & 0o022 or metadata.st_uid != os.geteuid():
+                    diagnostic("RESEARCH_INPUT_OWNERSHIP_MODE", relative,
+                               f"uid={metadata.st_uid};mode={stat.S_IMODE(metadata.st_mode):o};"
+                               f"links={metadata.st_nlink}")
+                data = stream.read(limit + 1)
+                require(len(data) <= limit, "asset metadata read byte bound")
+        except FileNotFoundError:
+            diagnostic("MISSING_INPUT", relative)
+            return None
+        total += len(data)
+        require(total <= ASSET_RESEARCH_BYTES, "asset metadata research byte bound")
+        sources[relative] = (identity(data), data)
+        return data
+
+    def xml(relative, *, generated=False, visited=None):
+        visited = visited if visited is not None else set()
+        if relative in visited:
+            diagnostic("CYCLIC_IMPORT", relative)
+            return []
+        visited.add(relative)
+        data = read(relative)
+        if data is None:
+            return []
+        require(b"<!DOCTYPE" not in data and b"<!ENTITY" not in data, "XML entity in asset research")
+        value = ET.fromstring(data)
+        require(value.tag.rsplit("}", 1)[-1] == "Project", "asset MSBuild XML root")
+        references = []
+        sdk = value.attrib.get("Sdk")
+        if sdk:
+            require(sdk == "Microsoft.NET.Sdk", "unknown MSBuild SDK")
+            diagnostic("UNSEALED_IMAGE_SDK_IMPORTS", relative, sdk)
+        for node in value.iter():
+            tag = node.tag.rsplit("}", 1)[-1]
+            if tag in ("Exec", "UsingTask", "Target"):
+                diagnostic("UNAUDITED_MSBUILD_TASK", relative, tag)
+            if tag == "ProjectReference":
+                child = reference(relative, node.attrib.get("Include"))
+                edges.add((relative, child, "source-project-reference", ""))
+                references.append(child)
+                if node.attrib.get("Condition"):
+                    diagnostic("UNEVALUATED_PROJECT_CONDITION", relative, node.attrib["Condition"])
+            elif tag == "Import":
+                operand = node.attrib.get("Project", "")
+                if generated and operand.startswith("$(NuGetPackageRoot)"):
+                    path = canonical(operand[len("$(NuGetPackageRoot)"):].replace("\\", "/"))
+                    parts = path.split("/", 2)
+                    require(len(parts) == 3, "package import path has no ID/version/file")
+                    package_imports.append((relative, parts[0] + "/" + parts[1], parts[2]))
+                    diagnostic("UNREAD_PACKAGE_IMPORT", relative, path)
+                elif "$" in operand or "*" in operand:
+                    diagnostic("UNRESOLVED_IMPORT", relative, operand)
+                else:
+                    child = reference(relative, operand)
+                    edges.add((relative, child, "import", node.attrib.get("Condition", "")))
+                    references.extend(xml(child, generated=generated, visited=visited))
+            elif tag in ("Compile", "EmbeddedResource", "Content", "None", "HintPath",
+                         "ApplicationManifest"):
+                operand = node.attrib.get("Include", (node.text or "").strip())
+                if operand:
+                    items.append({"source": relative, "role": tag, "operand": operand,
+                                  "attributes": dict(sorted(node.attrib.items()))})
+                    # This is metadata research, not glob/property evaluation.
+                    diagnostic("UNFROZEN_SOURCE_ITEM", relative, tag + ":" + operand)
+            if node.text and ("$(" in node.text or "%(" in node.text):
+                diagnostic("UNEVALUATED_PROPERTY", relative,
+                           tag + ":" + node.text.strip())
+        return references
+
+    allowed_roles = {
+        "compile", "runtime", "native", "resource", "runtimeTargets", "build", "buildTransitive",
+        "buildMultiTargeting", "contentFiles", "analyzers", "tools", "frameworkAssemblies",
+    }
+    while pending:
+        relative = min(pending)
+        pending.remove(relative)
+        if relative in projects:
+            continue
+        require(len(projects) < 64 and time.monotonic() < deadline, "asset project/time bound")
+        projects[relative] = {"assets": None, "frameworks": [], "target_frameworks": []}
+        pending.update(xml(relative))
+        path = PurePosixPath(relative)
+        asset_path = str(path.parent / "obj/project.assets.json")
+        for suffix in (".nuget.g.props", ".nuget.g.targets"):
+            pending.update(xml(str(path.parent / "obj" / (path.name + suffix)), generated=True))
+        data = read(asset_path)
+        if data is None:
+            continue
+        assets = strict_json(data)
+        require(type(assets) is dict and type(assets.get("version")) is int and assets["version"] == 3,
+                "assets exact schema")
+        require(set(assets) <= {"version", "targets", "libraries", "projectFileDependencyGroups",
+                               "packageFolders", "project", "runtimes", "logs"}, "unknown assets top field")
+        require(type(assets.get("targets")) is dict and type(assets.get("libraries")) is dict
+                and type(assets.get("packageFolders")) is dict, "assets target/library/root form")
+        package_roots.update(assets["packageFolders"])
+        for package_root in assets["packageFolders"]:
+            diagnostic("UNSEALED_PACKAGE_ROOT", asset_path, package_root)
+        restore = assets.get("project", {}).get("restore", {})
+        require(restore.get("projectPath") == str(execution_root / relative)
+                and restore.get("projectUniqueName") == str(execution_root / relative),
+                "assets project identity differs from referenced source")
+        restored = restore.get("frameworks", {})
+        frameworks = assets.get("project", {}).get("frameworks", {})
+        require(type(restored) is dict and type(frameworks) is dict and restored and frameworks,
+                "missing resolved target frameworks")
+        projects[relative] = {"assets": asset_path, "frameworks": sorted(restored),
+                              "target_frameworks": sorted(assets["targets"])}
+        for framework, details in restored.items():
+            require(type(details) is dict, "restore framework metadata")
+            for operand, ref in details.get("projectReferences", {}).items():
+                require(type(ref) is dict and ref.get("projectPath") == operand,
+                        "assets parent project edge identity")
+                child = reference(relative, operand)
+                edges.add((relative, child, "assets-project-reference", framework))
+                pending.add(child)
+        for framework, details in frameworks.items():
+            graph = details.get("runtimeIdentifierGraphPath")
+            if graph:
+                require(type(graph) is str, "runtime graph metadata")
+                framework_graphs.add(graph)
+                diagnostic("UNSEALED_IMAGE_RUNTIME_GRAPH", asset_path, graph)
+        if assets.get("runtimes"):
+            diagnostic("UNRESOLVED_RID_GRAPH", asset_path, json.dumps(assets["runtimes"], sort_keys=True))
+        library_keys = {}
+        for key, library in assets["libraries"].items():
+            require(type(key) is str and type(library) is dict and key.count("/") == 1, "asset library key")
+            if library.get("type") == "project":
+                child = reference(relative, library.get("path"))
+                require(reference(relative, library.get("msbuildProject")) == child,
+                        "assets project path disagreement")
+                edges.add((relative, child, "assets-transitive-project", ""))
+                pending.add(child)
+                continue
+            require(library.get("type") == "package", "unknown asset library type")
+            require(set(library) <= {"type", "sha512", "path", "hasTools", "files"}
+                    and type(library.get("hasTools", False)) is bool, "unknown package library metadata")
+            name, version = key.split("/")
+            require(re.fullmatch(r"[A-Za-z0-9_.-]{1,200}", name)
+                    and re.fullmatch(r"[A-Za-z0-9_.+-]{1,100}", version), "package ID/version")
+            package_key = name.lower() + "/" + version.lower()
+            package_path = canonical(library.get("path"))
+            require(package_path == package_key and type(library.get("files")) is list,
+                    "package path/listed files identity")
+            files = [canonical(item) for item in library["files"]]
+            require(len(files) == len(set(files)) == len({item.casefold() for item in files}),
+                    "package duplicate/case-colliding paths")
+            content_hash = library.get("sha512")
+            require(type(content_hash) is str and re.fullmatch(r"[A-Za-z0-9+/=]{80,100}", content_hash),
+                    "package content hash metadata")
+            row = {"id": name, "version": version, "path": package_path,
+                   "sha512": content_hash, "files": sorted(files)}
+            if package_key in packages:
+                require(same(packages[package_key]["identity"], row), "package duplicate collision")
+            else:
+                listed += len(files)
+                require(listed <= ASSET_PACKAGE_FILES and len(packages) < 512, "package union count bound")
+                packages[package_key] = {"identity": row, "assets": set(), "used": {}}
+            packages[package_key]["assets"].add(asset_path)
+            library_keys[key] = package_key
+        for target, libraries in assets["targets"].items():
+            require(type(target) is str and target and type(libraries) is dict
+                    and len(target.split("/")) <= 2, "framework/RID target form")
+            target_framework, _, rid = target.partition("/")
+            require(target_framework in frameworks and (not rid or re.fullmatch(r"[A-Za-z0-9_.-]+", rid)),
+                    "unresolved framework/RID target")
+            if rid:
+                diagnostic("UNRESOLVED_RID_TARGET", asset_path, target)
+            for key, library in libraries.items():
+                require(key in assets["libraries"] and type(library) is dict, "target lacks library identity")
+                if library.get("type") == "project":
+                    require(assets["libraries"][key].get("type") == "project", "target type collision")
+                    continue
+                require(library.get("type") == "package" and key in library_keys, "target package identity")
+                row = packages[library_keys[key]]
+                require(set(library) <= allowed_roles | {"type", "dependencies", "framework"},
+                        "unknown package asset role")
+                for role in allowed_roles & set(library):
+                    paths = library[role]
+                    require(type(paths) is dict, "package role path map")
+                    if role == "frameworkAssemblies":
+                        diagnostic("UNSEALED_FRAMEWORK_ASSEMBLY", asset_path, key)
+                        continue
+                    for operand, metadata in paths.items():
+                        operand = canonical(operand)
+                        placeholder = operand not in row["identity"]["files"] \
+                            and PurePosixPath(operand).name == "_._"
+                        require((operand in row["identity"]["files"] or placeholder) and type(metadata) is dict,
+                                "used package asset absent from declared files: "
+                                + asset_path + ":" + key + ":" + role + ":" + operand)
+                        if role == "runtimeTargets":
+                            require(metadata.get("assetType") in ("runtime", "native")
+                                    and type(metadata.get("rid")) is str
+                                    and re.fullmatch(r"[A-Za-z0-9_.-]+", metadata["rid"]),
+                                    "unresolved runtime target RID")
+                            diagnostic("UNRESOLVED_RUNTIME_ASSET", asset_path, key + ":" + operand)
+                        used = {"source_assets": asset_path, "target": target, "role": role,
+                                "path": operand, "metadata": metadata, "placeholder": placeholder}
+                        row["used"][json.dumps(used, sort_keys=True)] = used
+        require(time.monotonic() < deadline, "asset union deadline")
+    for source, key, operand in package_imports:
+        require(key in packages and operand in packages[key]["identity"]["files"],
+                "generated import lacks matching declared package/file")
+        used = {"source_assets": source, "target": "generated-import", "role": "msbuild-import",
+                "path": operand, "metadata": {}}
+        packages[key]["used"][json.dumps(used, sort_keys=True)] = used
+    # One final read catches stable file drift; this is bounded verification,
+    # not an atomic filesystem snapshot or an MSBuild dependency evaluation.
+    for relative, (expected, _) in sorted(sources.items()):
+        require(same(api.file_identity(root / relative, api.MAX_JSON, owned=False, deadline=deadline), expected),
+                "assets/source metadata changed during union freeze")
+    result = {
+        "schema_version": 1, "profile": PROFILE, "source_commit": SOURCE_COMMIT,
+        "status": "DECLARED_ASSET_UNION_INCOMPLETE", "build_authorized": False,
+        "research": {"unique_files": len(sources), "read_bytes": total,
+                     "verification_bytes": total, "max_read_bytes": ASSET_RESEARCH_BYTES,
+                     "max_files": ASSET_RESEARCH_FILES, "max_projects": 64},
+        "sources": {name: value[0] for name, value in sorted(sources.items())},
+        "projects": dict(sorted(projects.items())),
+        "parent_edges": [{"parent": a, "child": b, "role": c, "framework": d}
+                         for a, b, c, d in sorted(edges)],
+        "package_roots": sorted(package_roots), "framework_graphs": sorted(framework_graphs),
+        "packages": [{**row["identity"], "source_assets": sorted(row["assets"]),
+                      "used_assets": [row["used"][key] for key in sorted(row["used"])]}
+                     for _, row in sorted(packages.items())],
+        "source_items": sorted(items, key=lambda row: json.dumps(row, sort_keys=True)),
+        "diagnostics": [{"kind": a, "source": b, "value": c} for a, b, c in sorted(diagnostics)],
+    }
+    require(len(json.dumps(result, sort_keys=True).encode()) <= api.MAX_JSON, "asset union JSON bound")
+    return result
 
 
 def offline_closure(root, api, *, deadline):

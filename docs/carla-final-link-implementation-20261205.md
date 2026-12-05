@@ -102,6 +102,55 @@ that the real projects already satisfy this gate. The exact transitive assets
 union and a separately approved/readable package cohort remain required;
 the preliminary single-UBT assets observation is not the complete union.
 
+## Declared Assets Union
+
+The approved metadata freeze is
+`config/carla/private-link-ubt-assets-20261205.json`: 824466 bytes, SHA256
+`35ad8f17e6367c4c482382e0f7ddaeae1624ee811504345ad511de733ac7e082`.
+It is not packaged as an execution input, does not authorize bootstrap, and
+retains `DECLARED_ASSET_UNION_INCOMPLETE` / `build_authorized=false`.
+
+The recursive traversal follows both source ProjectReference and assets
+project/restore edges. It reaches 11 projects, including EpicGames.MsBuild and
+EpicGames.Oodle beyond the eight direct shared references; 46 csproj/assets/
+generated-import/local-import files total 1052163 bytes read and 1052163 bytes
+rehashed. This phase caps unique metadata reads at 4 MiB, 256 files, 64 projects,
+32768 listed package files and the original JSON/time bounds. Package contents,
+implicit SDK files, source globs and binary references were not scanned.
+It freezes 123 distinct package ID/version identities, all 4094 listed paths,
+1139 requested role records and 75 source/assets parent edges. Placeholder
+`_._` entries are explicitly distinguished from actual package files.
+
+The manifest preserves every source metadata identity, package content-hash
+declaration, source assets, framework/target, compile/runtime/resource/build/
+runtimeTargets/generated-import role and its metadata. Duplicate or colliding
+package/files, escaping paths, unlisted used assets, unknown roles, malformed
+RID references, mismatched project identities, JSON numeric forgery, links,
+late content drift and research budget exhaustion reject the freeze. Unknown
+property/import evaluation, tasks, source items, RID graphs and image SDK inputs
+remain explicit incomplete diagnostics and cannot enable bootstrap.
+
+There are 14 unique unread package `.props`/`.targets` imports, 139 unresolved
+runtime-target role records, 55 unresolved source-item diagnostics and 18
+unevaluated property diagnostics. Declared packages are under
+`/root/.nuget/packages/`; exact metadata shows `/root` owned by uid/gid 0 with
+mode 0700, and `/home/my/.nuget` and `/home/my/.nuget/packages` do not exist.
+No root cache was followed, read or chmodded. Existence/readability/content in
+the pinned image is still unknown. The exact image SDK graph declaration is
+`/usr/share/dotnet/sdk/8.0.425/PortableRuntimeIdentifierGraph.json`; the host copy
+is not image authority.
+
+The next separately approved metadata-only cohort is limited to the 14 frozen
+import paths. It must use controlled stopped-container copies and independent
+complete seals, prove no overlapping mounts and unchanged image/container
+identity, and consume only readonly copies in the task. It must not attempt
+task reads of `/root`, execute imported XML, relocate assets silently or
+enable MSBuild. Its 64 KiB/file and 1 MiB incremental payload fit within the
+existing shared 160 MiB raw/16 MiB metadata/128 MiB payload/120-second budget;
+the limits do not reset per stream. Any new import needs a reviewed version.
+Full source/SDK/package closure and explicit original-to-treated assets/import
+relocation remain prerequisites for real bootstrap.
+
 ## Concrete Current-Cohort Stop
 
 Read-only research used the fixed UE Git HEAD
@@ -130,7 +179,7 @@ INCOMPLETE; no private DLL has been built.
 ## Verification And Limits
 
 The existing isolated-build module passes 139 methods; the focused T7 module
-passes 14 methods and the private bootstrap/archive module passes 15 methods
+passes 14 methods and the private bootstrap/archive/union module passes 23 methods
 with zero skips. Focused T7 tests exercise
 synthetic ELF/link protocol success and host checks, mapping/freshness, missing
 and forged evidence, ignored-unresolved flags, wrong architecture/tool/output,
@@ -144,6 +193,10 @@ forged manifests, external NuGet/unknown MSBuild input refusal, raw failure and
 timeout exits, log/disk bounds, managed layout/probing rejection and isolated
 adjacent imports. Archive fixtures cover aggregate second-stream bounds, exact
 mapping, header/archive size distinction, invalid members and sealed-copy drift.
+Union fixtures include assets-only transitive projects, complete declared roles,
+unknown imports/RIDs, source identity drift on the first validation call,
+escaping/colliding/unlisted assets, missing inputs and all metadata research
+bounds. These are synthetic protocol tests, not package availability evidence.
 
 Actual T7 execution, final T8 cohort freezing, real private tool bootstrap/provenance,
 independent review, complete module combination and diagnostic hash registry
