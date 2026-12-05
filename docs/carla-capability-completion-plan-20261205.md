@@ -7,6 +7,9 @@ callback修复已经独立审查，无正确性阻塞，已以 `c61a918`、`0da4
 
 ## 当前剩余待办
 
+用户新要求的[完整实现TODO、依赖与多agent分工](carla-full-completion-todo-20261205.md)
+覆盖全部16项开放验收及CARLA端到端功能矩阵；后续按这份总图推进。
+
 最新可勾选清单见 [剩余 TODO](carla-remaining-todo-20261205.md)。
 E5 已结束：新准备通过，真实 NoLink 因 `FTCHARToANSI` 未定义失败，
 UBT/task/container 退出均为 6，未 OOM；宿主 CLI exit 1，来源/封存保全与清理通过。

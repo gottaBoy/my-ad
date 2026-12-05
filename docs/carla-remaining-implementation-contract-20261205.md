@@ -3,6 +3,9 @@
 日期：2026-12-05。用户要求完善 TODO 并全部实现。
 本契约将后续代码工作启动，不把执行报告、源码审查或待办清单本身当作能力完成。
 GPU/CARLA 实际运行沿用现有暂停状态；可以准备其代码、测试和证据入口。
+用户随后明确要求“给出完全实现的todo，多agent实现”。
+完整任务映射见[完整清单](carla-full-completion-todo-20261205.md)，保留原21项计数，
+按实际依赖实施，不以新清单或局部compute通过声称全量CARLA兼容。
 
 ## 并行工作与冻结输入
 
@@ -681,6 +684,22 @@ Makefile新增聚焦测试与只读检查入口，两个测试模块纳入完整
 不得被写成真实 GPU/CARLA 场景通过。
 
 ## 交付和完成规则
+
+### 完整目标的新并行分工
+
+复用现有工作区：A独审metadata最终候选 `1f2ee31`；B实施compute入口/bootstrap/
+getter真实授权缺口；C验证canonical backend标记跨共享库的共享及回调重入约束。
+B只可回读既有parent/owner/resource/lifecycle checker的固定输入/proof、
+Queue和已批准RenderResource.cpp，在原42去重文件/4MiB内记录ledger；
+额外实际producer/subclass/plugin来源先给出确切路径和读取理由。
+C先仅仓库canonical/header/config及自建host共享库，不读引擎树/SDK/对象。
+两路对G/H/W/owner的共享API更改先由协调者决定，不能同时互改或增加第二份TLS/队列。
+自建CPU DSO探针只加载自己刚构建且校验依赖的fixture，不加载UE/driver/GPU。
+协调者保留Makefile/catalog/总清单/学习记录和最终集成；新源码均须独审。
+
+后续T9.1及完整callback等待图任务随并发槽位与前提补齐派发，真实T9.2继续PAUSED。
+新清单不授予未知SDK/package采集、第39次evaluation、真实构建或GPU执行权限。
+源/工具闭包明确且精确代码复审后，才按既有边界形成下一次实际执行的具体计划。
 
 各作者提交窄实现、测试、实际不足和关联源码身份，协调者安排独立审查。
 T5 完成必须是本轮实际阻塞已修复并验证；单纯记录失败只完成一次实验记录，
