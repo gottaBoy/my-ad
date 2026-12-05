@@ -1,0 +1,580 @@
+"""CPU fixtures only: no CARLA extension, sockets, server process or GPU."""
+
+import copy
+import hashlib
+import importlib.util
+import io
+import json
+import math
+import os
+from pathlib import Path
+import resource
+import struct
+import subprocess
+import sys
+import tempfile
+import unittest
+from contextlib import redirect_stderr, redirect_stdout
+from types import SimpleNamespace as NS
+from unittest import mock
+
+
+ROOT = Path(__file__).resolve().parents[1]
+SCRIPT = ROOT / "scripts/carla/runtime_acceptance_plan.py"
+SPEC = importlib.util.spec_from_file_location("t9_acceptance_fixture", SCRIPT)
+t9 = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(t9)
+IMAGE = bytes(range(256)) * (t9.WIDTH * t9.HEIGHT * 4 // 256)
+LIDAR = struct.pack("<ffff", 1.0, 2.0, 3.0, 0.5)
+
+
+def setUpModule():
+    os.sched_setaffinity(0, sorted(os.sched_getaffinity(0))[:2])
+    for kind, bound in ((resource.RLIMIT_CORE, 0), (resource.RLIMIT_AS, 1024**3),
+                        (resource.RLIMIT_CPU, 20), (resource.RLIMIT_FSIZE, 16 * 1024**2)):
+        soft, hard = resource.getrlimit(kind)
+        hard = bound if hard == resource.RLIM_INFINITY else min(hard, bound)
+        soft = hard if soft == resource.RLIM_INFINITY else min(soft, hard)
+        resource.setrlimit(kind, (soft, hard))
+
+
+def fixture_plan():
+    value = t9.plan()
+    cohort = {name: t9.identity(("SYNTHETIC ONLY:" + name).encode())
+              for name in ("source", "tool", "client", "api_sources", "abi", "dso", "data")}
+    for variant in ("control", "treatment"):
+        cohort[variant] = {"elf": t9.identity(("SYNTHETIC ELF:" + variant).encode()), "machine": 183,
+                           "macros": t9.identity(("SYNTHETIC MACROS:" + variant).encode())}
+    value["scenario"].update({
+        "map": "FixtureOnlyMap", "opendrive": t9.identity(b"fixture-only-opendrive"),
+        "vehicle": "vehicle.fixture.only", "spawn": dict.fromkeys(("x", "y", "z", "pitch", "yaw", "roll"), 0.0),
+        "api_version": "fixture-only-not-a-CARLA-version",
+        "api_sources": copy.deepcopy(cohort["api_sources"]), "cohort": cohort, "exclusive_world": True,
+    })
+    return value
+
+
+class Blueprint:
+    def __init__(self, name):
+        self.id, self.attributes = name, {}
+
+    def has_attribute(self, name):
+        return True
+
+    def set_attribute(self, name, value):
+        self.attributes[name] = value
+
+
+def transform(location=None, rotation=None):
+    return NS(location=location or NS(x=0.0, y=0.0, z=0.0),
+              rotation=rotation or NS(pitch=0.0, yaw=0.0, roll=0.0))
+
+
+class Actor:
+    def __init__(self, world, blueprint, pose, actor_id, parent=None):
+        self.world, self.blueprint, self.pose, self.id, self.parent = world, blueprint, pose, actor_id, parent
+        self.callback, self.destroyed = None, False
+        self.controls = []
+
+    def apply_control(self, control):
+        self.controls.append(copy.deepcopy(control))
+
+    def get_transform(self):
+        if self.parent:
+            parent = self.parent.get_transform()
+            return transform(NS(**{key: getattr(parent.location, key) + getattr(self.pose.location, key)
+                                   for key in ("x", "y", "z")}), copy.deepcopy(parent.rotation))
+        return copy.deepcopy(self.pose)
+
+    def listen(self, callback):
+        self.callback = callback
+        if self.world.failure == "listen":
+            raise RuntimeError("fixture listen failure")
+
+    def stop(self):
+        self.callback = None
+        if self.world.failure == "sensor-stop":
+            raise RuntimeError("fixture stop failure")
+
+    def destroy(self):
+        if self.world.failure == "destroy":
+            return False
+        self.destroyed = True
+        return True
+
+    def emit(self):
+        if self.callback is None:
+            return
+        packet = NS(frame=self.world.frame, timestamp=self.world.elapsed, transform=self.get_transform())
+        if self.blueprint.id == "sensor.camera.rgb":
+            packet.width, packet.height, packet.raw_data = t9.WIDTH, t9.HEIGHT, IMAGE
+        else:
+            packet.raw_data = LIDAR
+        if self.world.failure == "sensor-timeout":
+            raise TimeoutError("fixture sensor disconnect")
+        if self.world.failure == "sensor-frame":
+            packet.frame -= 1
+        if self.world.failure == "sensor-time":
+            packet.timestamp += 1
+        if self.world.failure == "coordinates":
+            packet.transform.location.z += 1
+        if self.world.failure == "truncated":
+            packet.raw_data = packet.raw_data[:-1]
+        if self.world.failure == "nan-lidar" and self.blueprint.id == "sensor.lidar.ray_cast":
+            packet.raw_data = struct.pack("<ffff", math.nan, 2, 3, 0.5)
+        if self.world.failure == "shape" and self.blueprint.id == "sensor.camera.rgb":
+            packet.width = 1
+        self.callback(packet)
+        if self.world.failure == "duplicate":
+            self.callback(packet)
+
+
+class World:
+    def __init__(self, failure=None):
+        self.frame, self.elapsed, self.failure = 100, 5.0, failure
+        self.actors, self.settings_applied = [], []
+        self.settings = NS(synchronous_mode=False, fixed_delta_seconds=None, no_rendering_mode=True,
+                           substepping=True, max_substep_delta_time=0.01, max_substeps=10)
+        self.original = copy.deepcopy(self.settings)
+
+    def get_map(self):
+        return NS(name="FixtureOnlyMap", to_opendrive=lambda: "fixture-only-opendrive")
+
+    def get_settings(self):
+        return copy.deepcopy(self.settings)
+
+    def apply_settings(self, settings, timeout):
+        self.settings_applied.append(copy.deepcopy(settings))
+        self.settings = copy.deepcopy(settings)
+        if len(self.settings_applied) == 1 and self.failure == "partial-settings":
+            raise RuntimeError("fixture apply changed world then disconnected")
+        if len(self.settings_applied) > 1 and self.failure == "restore":
+            self.settings.synchronous_mode = True
+
+    def get_blueprint_library(self):
+        return NS(find=Blueprint)
+
+    def spawn_actor(self, blueprint, pose, attach_to=None):
+        actor = Actor(self, blueprint, copy.deepcopy(pose), 2000 + len(self.actors), attach_to)
+        self.actors.append(actor)
+        return actor
+
+    def get_actors(self):
+        return [actor for actor in self.actors if not actor.destroyed]
+
+    def get_snapshot(self):
+        return NS(frame=self.frame, timestamp=NS(frame=self.frame, elapsed_seconds=self.elapsed,
+                                                delta_seconds=t9.STEP))
+
+    def tick(self, seconds):
+        if self.failure == "tick-timeout":
+            raise TimeoutError("fixture tick timed out")
+        if self.failure == "disconnect":
+            raise ConnectionError("fixture RPC disconnected")
+        if self.failure == "interrupt":
+            raise KeyboardInterrupt("fixture interrupt")
+        self.frame += 2 if self.failure == "tick-frame" else 1
+        self.elapsed += -t9.STEP if self.failure == "tick-time" else t9.STEP
+        for actor in self.actors:
+            if not actor.parent and actor.controls and self.failure != "no-motion":
+                actor.pose.location.x += actor.controls[-1].throttle * 0.1
+        for actor in self.actors:
+            actor.emit()
+        return self.frame
+
+
+class API:
+    Location, Rotation, VehicleControl = staticmethod(lambda **kwargs: NS(**kwargs)), \
+        staticmethod(lambda **kwargs: NS(**kwargs)), staticmethod(lambda **kwargs: NS(**kwargs))
+    Transform = staticmethod(transform)
+
+    def __init__(self, value, failure=None):
+        self.plan, self.failure, self.world, self.connections = value, failure, None, []
+
+    def Client(self, host, port):
+        self.connections.append((host, port))
+        return self
+
+    def set_timeout(self, value):
+        t9.require(0 < value <= t9.RPC_SECONDS, "fixture bounded RPC")
+
+    def get_client_version(self):
+        return self.plan["scenario"]["api_version"]
+
+    def get_server_version(self):
+        return "different-version" if self.failure == "version" else self.get_client_version()
+
+    def get_world(self):
+        return self.world
+
+
+class Server:
+    def __init__(self, api):
+        self.api, self.events, self.worlds, self.variant = api, [], [], None
+
+    def start(self, variant, deadline):
+        self.variant = variant
+        self.events.append(("start", variant))
+        self.api.world = World(self.api.failure)
+        self.worlds.append(self.api.world)
+        return 7 if self.api.failure == "start" else 0
+
+    def wait_ready(self, deadline):
+        self.events.append(("ready", self.variant))
+        if self.api.failure == "ready":
+            raise TimeoutError("fixture server readiness timeout")
+
+    def identity(self):
+        value = copy.deepcopy(self.api.plan["scenario"]["cohort"][self.variant])
+        if self.api.failure == "elf":
+            value["elf"] = t9.identity(b"different fixture ELF")
+        return value
+
+    def stop(self, deadline):
+        self.events.append(("stop", self.variant))
+        return 9 if self.api.failure == "stop" else 0
+
+    def raw_exit(self):
+        return -11 if self.api.failure == "crash" else 0
+
+
+class RuntimeAcceptanceTest(unittest.TestCase):
+    def run_fixture(self, failure=None):
+        value = fixture_plan()
+        api = API(value, failure)
+        server = Server(api)
+        result, payloads = t9._run_fixture_aba(api, server, value)
+        return result, payloads, value, api, server
+
+    def validate(self, result, payloads, value):
+        data = t9.encoded(result)
+        return t9.validate_result(data, payloads, value, t9.identity(data))
+
+    def test_plan_only_has_no_probe_import_or_execution(self):
+        with mock.patch("builtins.open", side_effect=AssertionError("file access")), \
+                mock.patch("os.stat", side_effect=AssertionError("stat")), \
+                mock.patch("subprocess.run", side_effect=AssertionError("process")), \
+                mock.patch("os.environ", {}):
+            output = io.StringIO()
+            with redirect_stdout(output):
+                self.assertEqual(t9.main([]), 0)
+        value = t9.decode(output.getvalue().encode())
+        self.assertEqual(value["status"], "PLAN_ONLY")
+        self.assertEqual(value["runtime_state"], "PAUSED")
+        self.assertFalse(value["runtime_acceptance"])
+        self.assertNotIn("carla", sys.modules)
+        self.assertIsNone(value["scenario"]["map"])
+        self.assertIsNone(value["limits"]["actual_server_budget"])
+
+    def test_paused_execute_refuses_before_any_work(self):
+        for environment in ({}, {"CARLA_RUNTIME_READY": "true", "GPU_PAUSED": "false",
+                                 "T9_ALLOW_EXECUTE": "1", "READY": "true"}):
+            with self.subTest(environment=environment), \
+                    mock.patch.dict(os.environ, environment, clear=True), \
+                    mock.patch("builtins.open", side_effect=AssertionError("file")), \
+                    mock.patch.object(t9, "plan", side_effect=AssertionError("plan")), \
+                    mock.patch.object(t9, "_run_fixture_aba", side_effect=AssertionError("runner")):
+                error = io.StringIO()
+                with redirect_stderr(error):
+                    self.assertEqual(t9.main(["--execute"]), 2)
+                self.assertIn("T9_RUNTIME_PAUSED", error.getvalue())
+
+    def test_public_cli_has_no_backend_command_path_or_permission_options(self):
+        for flag in ("--command", "--backend", "--plugin", "--path", "--ready", "--config", "--host"):
+            with self.subTest(flag=flag), redirect_stderr(io.StringIO()):
+                with self.assertRaises(SystemExit) as failure:
+                    t9.main([flag, "anything"])
+                self.assertEqual(failure.exception.code, 2)
+
+    def test_cli_default_and_execute_are_separate_processes(self):
+        for arguments, code in (([], 0), (["--execute"], 2), (["--validate-recorded"], 2)):
+            child = subprocess.run([sys.executable, "-B", str(SCRIPT), *arguments],
+                                   capture_output=True, text=True, timeout=3, cwd=ROOT)
+            self.assertEqual(child.returncode, code, child.stderr)
+            if not arguments:
+                self.assertEqual(json.loads(child.stdout)["profile"], t9.PROFILE)
+            else:
+                self.assertEqual(child.stdout, "")
+
+    def test_missing_t7_t8_are_specific_open_gates(self):
+        status = t9.assess_prerequisites()
+        self.assertFalse(status["ready"])
+        self.assertIn("MISSING_T7_LINK_EVIDENCE", status["blockers"])
+        for item in t9.T8_ITEMS:
+            self.assertIn("T8_REVIEWED_SAME_COHORT_BINDING_REQUIRED:" + item, status["blockers"])
+        with self.assertRaises(ValueError):
+            t9.assess_prerequisites({"status": "READY"})
+
+    def test_exact_current_t7_partial_format_never_grants_readiness(self):
+        proof = {"schema_version": 1, "profile": "ue-gbh-compile-link-20261205",
+                 "status": "FINAL_LINK_PASS_PARTIAL", "exit": 0,
+                 "thread_start_linkage": "RESOLVED_FINAL_LINK", "elf": {"machine": 183},
+                 "source_to_binary": "UNKNOWN", "full_action_binding": False,
+                 "compile_proof": t9.identity(b"fixture compile"), "private_tool": t9.identity(b"fixture ubt"),
+                 "products": {key: t9.identity(("fixture " + key).encode()) for key in
+                              ("final.rsp", "final.map", "final.elf", "final.stdout", "final.stderr", "exit.json")}}
+        t8 = {item: t9.identity(("fixture " + item).encode()) for item in t9.T8_ITEMS}
+        review = {"t7": t9.identity(t9.encoded(proof)), "t8": t9.identity(t9.encoded(t8)),
+                  "cohort": fixture_plan()["scenario"]["cohort"]}
+        checked = t9.assess_prerequisites(proof, t8, review)
+        self.assertFalse(checked["ready"])
+        self.assertIn("T7_FULL_ACTION_UNBOUND", checked["blockers"])
+        for field, forged in (("exit", False), ("source_to_binary", "VERIFIED"), ("full_action_binding", True),
+                              ("elf", {"machine": 62}), ("schema_version", True)):
+            bad = copy.deepcopy(proof)
+            bad[field] = forged
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                t9.assess_prerequisites(bad, t8)
+        with self.assertRaisesRegex(ValueError, "external review identity"):
+            t9.assess_prerequisites(proof | {"exit": 7}, t8, review)
+
+    def test_real_call_sequence_runs_exact_finite_aba_and_restores_each_world(self):
+        result, payloads, value, api, server = self.run_fixture()
+        checked = self.validate(result, payloads, value)
+        self.assertEqual(checked["observed_outcome"], "HARNESS_PASS")
+        self.assertFalse(checked["ready"])
+        self.assertFalse(checked["gpu_proof"])
+        self.assertEqual(api.connections, [("127.0.0.1", 2000)] * 3)
+        self.assertEqual(server.events, [(action, variant) for variant in ("control", "treatment", "control")
+                                         for action in ("start", "ready", "stop")])
+        self.assertEqual(len(payloads), 24)
+        for record, world in zip(result["legs"], server.worlds):
+            self.assertEqual(world.frame, 106)
+            self.assertEqual(vars(world.settings), vars(world.original))
+            self.assertEqual(world.get_actors(), [])
+            self.assertEqual(len(record["frames"]), 6)
+            self.assertEqual(len(record["inputs"]), 6)
+            self.assertEqual(len(record["samples"]), 8)
+            self.assertEqual(record["exits"], dict.fromkeys(("start", "server", "stop", "client"), 0))
+            self.assertEqual(world.actors[1].blueprint.attributes, t9.ATTRIBUTES["camera"])
+            self.assertEqual(world.actors[2].blueprint.attributes, t9.ATTRIBUTES["lidar"])
+
+    def test_failures_preserve_raw_facts_stop_aba_and_cleanup(self):
+        failures = ("version", "ready", "elf", "start", "tick-timeout", "disconnect", "interrupt",
+                    "listen", "partial-settings", "tick-frame", "tick-time", "sensor-timeout",
+                    "sensor-frame", "sensor-time", "coordinates", "truncated", "nan-lidar", "shape",
+                    "duplicate", "no-motion", "sensor-stop", "destroy", "restore", "stop", "crash")
+        for failure in failures:
+            with self.subTest(failure=failure):
+                result, payloads, value, api, server = self.run_fixture(failure)
+                self.assertEqual(result["status"], "HARNESS_FAIL")
+                self.assertEqual([leg["status"] for leg in result["legs"]], ["FAIL", "NOT_RUN", "NOT_RUN"])
+                checked = self.validate(result, payloads, value)
+                self.assertTrue(checked["errors"])
+                self.assertEqual(server.events[-1], ("stop", "control"))
+                if failure == "crash":
+                    self.assertEqual(checked["raw_exits"][0]["server"], -11)
+                if failure == "start":
+                    self.assertEqual(checked["raw_exits"][0]["start"], 7)
+                if failure == "stop":
+                    self.assertEqual(checked["raw_exits"][0]["stop"], 9)
+                if failure == "interrupt":
+                    self.assertEqual(checked["raw_exits"][0]["client"], 130)
+                if api.world.settings_applied and failure != "restore":
+                    self.assertEqual(vars(api.world.settings), vars(api.world.original))
+
+    def test_hash_pin_rejects_forged_result_even_with_coherent_fields(self):
+        result, payloads, value, _, _ = self.run_fixture()
+        original = t9.encoded(result)
+        forged = copy.deepcopy(result)
+        forged["wall_seconds"] += 0.01
+        with self.assertRaisesRegex(ValueError, "external result hash"):
+            t9.validate_result(t9.encoded(forged), payloads, value, t9.identity(original))
+
+    def test_frame_time_input_and_pose_tampering_rejected_after_resealing(self):
+        result, payloads, value, _, _ = self.run_fixture()
+        mutations = (
+            lambda row: row["frames"][1].update(frame=101),
+            lambda row: row["frames"][1].update(timestamp_frame=101),
+            lambda row: row["frames"][1].update(elapsed=5.0),
+            lambda row: row["frames"][1].update(delta=0.1),
+            lambda row: row["inputs"][1].update(input_frame=100),
+            lambda row: row["inputs"][1]["control"].update(throttle=1.0),
+            lambda row: row["poses"][1].update(frame=100),
+            lambda row: row["poses"][1]["pose"].update(x=math.inf),
+            lambda row: row["samples"][0].update(timestamp=1.0),
+            lambda row: row["samples"][0].update(frame=102),
+            lambda row: row["samples"][0]["pose"].update(z=99),
+            lambda row: row["samples"].append(copy.deepcopy(row["samples"][0])),
+            lambda row: row["samples"].pop(),
+            lambda row: row["frames"].pop(),
+        )
+        for index, mutation in enumerate(mutations):
+            forged = copy.deepcopy(result)
+            mutation(forged["legs"][0])
+            with self.subTest(index=index), self.assertRaises(ValueError):
+                self.validate(forged, payloads, value)
+
+    def test_raw_shape_truncation_missing_hash_nonfinite_and_extra_rejected(self):
+        result, payloads, value, _, _ = self.run_fixture()
+        key = "A1.camera.0"
+        for raw in (payloads[key][:-1], payloads[key][:-1] + b"x"):
+            forged = dict(payloads)
+            forged[key] = raw
+            with self.subTest(bytes=len(raw)), self.assertRaises(ValueError):
+                self.validate(result, forged, value)
+        for change in ("missing", "extra"):
+            forged = dict(payloads)
+            if change == "missing":
+                forged.pop(key)
+            else:
+                forged["../../outside"] = b"x"
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                self.validate(result, forged, value)
+        forged = dict(payloads)
+        forged["A1.lidar.0"] = struct.pack("<ffff", math.inf, 0, 1, 0.5)
+        resealed = copy.deepcopy(result)
+        resealed["legs"][0]["samples"][1]["identity"] = t9.identity(forged["A1.lidar.0"])
+        with self.assertRaisesRegex(ValueError, "nonfinite LiDAR"):
+            self.validate(resealed, forged, value)
+        forged = copy.deepcopy(result)
+        forged["legs"][0]["samples"][0]["width"] = True
+        with self.assertRaises(ValueError):
+            self.validate(forged, payloads, value)
+
+    def test_source_tool_abi_dso_data_and_server_identity_mismatch_rejected(self):
+        result, payloads, value, _, _ = self.run_fixture()
+        for field in ("source", "tool", "client", "api_sources", "abi", "dso", "data"):
+            forged = copy.deepcopy(result)
+            forged["cohort"][field] = t9.identity(b"changed fixture cohort")
+            with self.subTest(field=field), self.assertRaisesRegex(ValueError, "cohort mismatch"):
+                self.validate(forged, payloads, value)
+        forged = copy.deepcopy(result)
+        forged["legs"][2]["server_identity"] = copy.deepcopy(forged["cohort"]["treatment"])
+        with self.assertRaisesRegex(ValueError, "server identity"):
+            self.validate(forged, payloads, value)
+        altered_plan = copy.deepcopy(value)
+        altered_plan["scenario"]["cohort"]["control"]["machine"] = 62
+        with self.assertRaisesRegex(ValueError, "AArch64"):
+            self.validate(result, payloads, altered_plan)
+        stale = copy.deepcopy(value)
+        stale["scenario"]["cohort"]["source"] = t9.identity(b"stale fixture source")
+        with self.assertRaisesRegex(ValueError, "stale/changed plan"):
+            self.validate(result, payloads, stale)
+
+    def test_failed_or_incomplete_cleanup_cannot_be_relabelled_pass(self):
+        result, payloads, value, _, _ = self.run_fixture("crash")
+        for mutation in (
+            lambda row: row.update(status="HARNESS_PASS"),
+            lambda row: row.update(errors=[]),
+            lambda row: row["exits"].update(server=False),
+        ):
+            forged = copy.deepcopy(result)
+            mutation(forged["legs"][0])
+            with self.assertRaises(ValueError):
+                self.validate(forged, payloads, value)
+        result, payloads, value, _, _ = self.run_fixture()
+        for mutation in (
+            lambda row: row["exits"].update(server=-9),
+            lambda row: row["cleanup"].pop(),
+            lambda row: row["cleanup"][0].update(ok=False),
+            lambda row: row["restored_settings"].update(synchronous_mode=True),
+            lambda row: row.update(remaining_owned_ids=[2000]),
+            lambda row: row.update(wall_seconds=9.0),
+        ):
+            forged = copy.deepcopy(result)
+            mutation(forged["legs"][0])
+            with self.assertRaises(ValueError):
+                self.validate(forged, payloads, value)
+
+    def test_synthetic_result_never_promotes_to_runtime_or_gpu(self):
+        result, payloads, value, _, _ = self.run_fixture()
+        for field, new in (("origin", "CARLA_GPU"), ("runtime_acceptance", True),
+                           ("gpu_proof", True), ("schema_version", True), ("status", "PASS")):
+            forged = copy.deepcopy(result)
+            forged[field] = new
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                self.validate(forged, payloads, value)
+
+    def test_strict_json_duplicate_nonfinite_overflow_and_size(self):
+        for data in (b'{"x":1,"x":2}', b'{"x":NaN}', b'{"x":Infinity}', b'{"x":1e999}',
+                     b'{"x":', b"x" * (t9.MAX_JSON + 1)):
+            with self.subTest(data=data[:30]), self.assertRaises(ValueError):
+                t9.decode(data)
+
+    def test_bounded_recorded_reader_roundtrip_and_external_pin(self):
+        result, payloads, value, _, _ = self.run_fixture()
+        data = t9.encoded(result)
+        reviewed = {"plan": value, "result_identity": t9.identity(data),
+                    "payload_identities": {key: t9.identity(raw) for key, raw in payloads.items()},
+                    "origin": "CPU_FIXTURE"}
+        with tempfile.TemporaryDirectory(prefix="carla-t9-recorded-") as temporary:
+            directory = Path(temporary)
+            (directory / "result.json").write_bytes(data)
+            for key, raw in payloads.items():
+                (directory / (key + ".raw")).write_bytes(raw)
+            checked = t9._read_recording(directory, reviewed)
+            self.assertEqual(checked["status"], "RECORDED_CPU_FIXTURE_VALID")
+            self.assertFalse(checked["ready"])
+            (directory / "A1.camera.0.raw").write_bytes(payloads["A1.camera.0"][:-1] + b"x")
+            with self.assertRaisesRegex(ValueError, "recorded file hash"):
+                t9._read_recording(directory, reviewed)
+
+    def test_recorded_reader_rejects_links_special_names_and_late_replacement(self):
+        result, payloads, value, _, _ = self.run_fixture("start")
+        data = t9.encoded(result)
+        reviewed = {"plan": value, "result_identity": t9.identity(data),
+                    "payload_identities": {}, "origin": "CPU_FIXTURE"}
+        with tempfile.TemporaryDirectory(prefix="carla-t9-recorded-") as temporary:
+            directory = Path(temporary)
+            leaf = directory / "result.json"
+            leaf.write_bytes(data)
+            alias = directory / "alias.json"
+            alias.symlink_to(leaf)
+            with self.assertRaises(OSError):
+                t9._read_recording(alias, reviewed)
+            os.link(leaf, directory / "hardlink")
+            with self.assertRaisesRegex(ValueError, "single-link"):
+                t9._read_recording(directory, reviewed)
+            (directory / "hardlink").unlink()
+            bad = copy.deepcopy(reviewed)
+            bad["payload_identities"]["../../outside"] = t9.identity(b"x")
+            with self.assertRaisesRegex(ValueError, "payload name"):
+                t9._read_recording(directory, bad)
+            validator = t9.validate_result
+
+            def replace_after_validation(*args, **kwargs):
+                checked = validator(*args, **kwargs)
+                replacement = directory / "replacement"
+                replacement.write_bytes(data)
+                replacement.replace(leaf)
+                return checked
+
+            with mock.patch.object(t9, "validate_result", side_effect=replace_after_validation):
+                with self.assertRaisesRegex(ValueError, "leaf changed"):
+                    t9._read_recording(directory, reviewed)
+
+    def test_stream_rejects_duplicate_future_and_timeout_inputs(self):
+        stream = t9._Stream()
+        packet = NS(frame=1, raw_data=b"x")
+        stream(packet)
+        stream(packet)
+        with self.assertRaisesRegex(ValueError, "nonmonotonic"):
+            stream.take(1, 0.001)
+        stream = t9._Stream()
+        stream(NS(frame=2, raw_data=b"x"))
+        with self.assertRaisesRegex(ValueError, "frame mismatch"):
+            stream.take(1, 0.001)
+        with self.assertRaises(TimeoutError):
+            t9._Stream().take(1, 0.001)
+
+    def test_deadline_exhaustion_stops_before_starting_another_leg(self):
+        value = fixture_plan()
+        api = API(value)
+        server = Server(api)
+        calls = 0
+
+        def clock():
+            nonlocal calls
+            calls += 1
+            return 0.0 if calls < 5 else 31.0
+
+        result, payloads = t9._run_fixture_aba(api, server, value, clock=clock)
+        self.assertEqual(result["status"], "HARNESS_FAIL")
+        self.assertEqual(len([event for event in server.events if event[0] == "start"]), 1)
+        self.assertFalse(result["runtime_acceptance"])
+        self.assertTrue(result["legs"][0]["errors"])
+
+
+if __name__ == "__main__":
+    unittest.main()
