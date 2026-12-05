@@ -200,7 +200,8 @@ test-carla-compat:
 			tests.test_carla_owner_adapter_native tests.test_carla_owner_adapter_patch \
 			tests.test_carla_producer_lifetime_evidence \
 			tests.test_carla_callback_state_native tests.test_carla_callback_state_patch \
-			tests.test_carla_compute_worker_native tests.test_carla_vulkan_compute_adapter \
+			tests.test_carla_compute_worker_native tests.test_carla_compute_worker_start \
+			tests.test_carla_vulkan_compute_adapter \
 			tests.test_carla_parent_admission_native tests.test_carla_parent_admission_patch \
 			tests.test_carla_ue_compute_context tests.test_carla_ue_compute_context_source \
 			tests.test_carla_worker

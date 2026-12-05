@@ -38,8 +38,9 @@ T7/T8 在既有隔离工作区实现，不改运行中的 main 执行字节、OR
 | T7 最终链接实现 | `ctx_e9c3fc39a822` | `carla-e2-compile-runner` |
 | T8 线程启动与运行前提 | `ctx_706a57d619a2` | `carla-ue-worker-wiring` |
 
-回执只确认任务交付。T7/T8 尚未提交实现或测试结果，T1 尚未返回 prepared；
-没有新增工作区、没有中断 E5、没有修改它的固定执行字节。
+以上是首轮派发身份，回执只确认任务交付。当前 T1 已返回 prepared，
+T7 已交付待审代码，首批 T8 已合入主线，后续资源任务为 `ctx_8c11b374f91c`；
+具体状态见下文及 TODO。没有新增工作区、没有中断 E5 或修改其固定执行字节。
 
 ## T7 固定链接配置
 
@@ -241,7 +242,7 @@ T8.1 也不表示所有无异常内存分配/互斥量系统错误都已得到�
 故障注入须到达实际启动 API 调用，不用服务开关提前 Declined 冒充 OS 失败。
 不使用资源耗尽压测或改变系统限制。
 
-T8.1 首个实现已提交 `74fb2ff`，尚留作者分支：Linux 共用 Queue 使用
+T8.1 首个实现由作者提交 `74fb2ff`，现以 `42f37f7` 合入主线：Linux 共用 Queue 使用
 `pthread_create` 的错误返回，成功后才发布任务；native join 返回成功后才标记 joined。
 作者三项新方法与五十项新旧组合通过，无异常/普通配置均含实际 API 边界故障与真线程。
 协调者已读精确修订，要求补真实 join API 返回错误、sticky failure 和退休拒绝的回归；
@@ -255,7 +256,8 @@ T8 随后交付 `58f20c3`：补实际 join EDEADLK 与退休拒绝的有界预�
 该提案应用后只额外改变 VulkanRHI.cpp，其他五个输出保持原字节；
 新 patch 10304 B /
 `34717bac9dcc0849f057c7d925321410e67c67b08daa7e5e389e856757eb1e2e`。
-独审 `ctx_7a1643878fe5` 已返回 `ready`，两提交尚未合入当前 E5 cohort。
+独审 `ctx_7a1643878fe5` 已返回结论，后续修正以 `188421a` 合入主线；
+两提交均未合入当前 E5 cohort。
 T8 实际代码/执行 checkout 是 `/home/my/orca/workspaces/my-ad/carla-ue-compute-context`，
 不是 Orca 父 pane 的路径；作者已核对 pwd -P 和 Git top-level。
 其余 producer/getter/ref/InitGPU rollback/callback/error handle 仍是具体开放项。
@@ -266,7 +268,10 @@ T8 实际代码/执行 checkout 是 `/home/my/orca/workspaces/my-ad/carla-ue-com
 五次有界 GCC 编译、十四个场景进程，两个 core-0 SIGABRT 为预期拒绝路径。
 审查核对了 pthread/TLS/drain、sticky join 拒绝和窄 partial-Shutdown containment，
 没有验收新 cohort 的实际 UE 编译/链接或其余 T8 项目。
-源码依然留在作者分支，当前 E5 的旧固定字节不变。
+首批实现已以 `42f37f7`、`188421a` 合入主线，
+主目录完整兼容 454 项通过、无 skip，95.623 秒。
+协调者复核六份 E5 执行文件 SHA256 未变；E5 仍用固定 `866f4c4` 的旧源码，
+其编译结果不能替本次新 canonical/patch 通过最终版本验收。
 
 下一编码任务 `ctx_8c11b374f91c` 已返回 `ready`，
 处理选定实际 compute pipeline/shader module/cache getter 与资源最后引用。

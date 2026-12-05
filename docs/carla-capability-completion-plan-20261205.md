@@ -17,14 +17,16 @@ E5 执行 Agent `ctx_999b3dc6b05b` 最近状态为 live/working，
 T7 编码 `ctx_e9c3fc39a822`、T8 编码 `ctx_706a57d619a2` 均返回 `ready`，
 复用已有工作区，先在独立分支实现，不改变 E5 运行中的固定输入。
 GPU/CARLA 验收 T9 可准备入口代码，实际运行保持暂停。
-T8.1 已交付作者提交 `74fb2ff` 的 Linux 真实线程启动修正，尚未合入运行中的 cohort；
+T8.1 已交付 Linux 真实线程启动修正，首批实现现已合入主线，
+但没有合入 E5 正在使用的冻结 cohort；
 T7 审计发现旧 UBT 的忽略共享库未解析符号与 shell/poststep 问题，
 已追加私有受控工具 T7.5，实现、工具来源封存与独审均待交付。
 详见清单，不能把这些后续事项写成已完成。
 T7 `f2d074f`、`e667666` 已在作者分支提交，168 项作者组合通过，
 真实离线闭包与独审待完成；
 T8 两提交 `74fb2ff`、`58f20c3` 已独审无具体发现，审查 `2abda41` 已合入，
-实现尚留作者分支，未改变 E5 运行中的固定版本。
+实现分别以 `42f37f7`、`188421a` 合入主线，完整兼容 454 项通过、无 skip，
+未改变 E5 运行中的固定版本。
 后续资源/最后引用代码任务 `ctx_8c11b374f91c` 已交付，其他运行前提仍开放。
 E5 在 `2026-12-05T18:09:47+08:00` 实际准备退出 0，4895 秒，
 actual `baseline-20261205T084812Z-d4702f2c765e4af3bfa6652e1752a46e`
@@ -37,10 +39,10 @@ scope 全 false。T1 已完成，T2-T4 由 Agent 继续固定 runner，结果待
 | --- | --- | --- |
 | B收尾 | 已审查修复和格式整理已合入；补丁/收据校验通过，完整兼容396项通过、无skip | COMPLETE |
 | G外部寿命与父任务 | 审查及同字节补丁整理通过，以`2f8c401`、`03eb001`合入；覆盖仍PARTIAL | INTEGRATED_PARTIAL |
-| W专用线程服务 | 两项审查问题修正并复审通过，以`550c64d`、`4be3528`合入，core/owner头未变 | INTEGRATED_CPU_VERIFIED |
+| W专用线程服务 | 已审查版本及 Linux pthread 启动/join 修正已合入，当前完整兼容 454 项通过；新 cohort 尚待引擎编译链接 | INTEGRATED_CPU_VERIFIED |
 | V真实类型适配 | 独立审查及最终14项依赖复验通过，以`7bab766`、`8ae3a7c`合入 | INTEGRATED_CPU_VERIFIED |
 | H真实UE协议接合 | 两路审查通过，以`1cf41a5`、`866f4c4`合入接线提案与验证整理；完整UE未构建/应用 | INTEGRATED_PROPOSED |
-| I集成与审查 | G/W/V/H已合入，主工作区完整兼容447项通过、无skip；学习记录与命令已补齐 | CHECKPOINT_COMPLETE |
+| I集成与审查 | G/W/V/H及首批T8已合入，主工作区完整兼容454项通过、无skip；学习记录与命令已补齐 | CHECKPOINT_COMPLETE |
 | E完整引擎接入 | 五组316项通过、独审问题关闭；E5全新副本准备真实通过，继续固定runner，尚未获得编译结果 | FRESH_INPUT_PREPARED_EXECUTION_PENDING |
 | F运行验收 | GPU A/B/A和CARLA RPC/tick/传感器/退出 | PAUSED |
 
@@ -767,3 +769,31 @@ E3 独立复审作者 `3ce1140` 以 `287812f` 合入：
 先执行新准备器，成功后运行该真实新目录的 runner 计划与一次 CPU NoLink；
 失败保留日志和状态，不自动扩预算或重封重建。当前只确认派发，
 完整副本与编译结果仍待真实报告。GPU/CARLA runtime 继续暂停。
+
+## 首批 T8 主线集成
+
+作者 `74fb2ff`、`58f20c3` 在独审 `90cba05` / 主线 `2abda41` 通过后，
+分别以 `42f37f7`、`188421a` 合入。Linux 实际共用 Queue 改用返回错误码的
+pthread 启动；只在成功后发布任务，join 成功后才允许退休。
+真实 API 边界的 EAGAIN/EPERM/EINVAL 与 join EDEADLK 被确定性注入，
+正常分支仍创建和 join 真实 CPU 线程。部分 UE 初始化/Shutdown 修正采用
+失败终止，不宣称恢复、完整回滚或真实 GPU 路径已验收。
+
+协调者将 `tests.test_carla_compute_worker_start` 纳入 Makefile 的完整兼容入口。
+实际 `make test-carla-compat` 为 **454 项通过、无 skip，95.623 秒**：
+相对历史 447 项，新增五个 startup/join 方法和两个选定源码方法。
+这是同一次完整套件结果，不与作者或独审重复运行累计。
+
+合入后独立复核六份 E5 执行文件，与
+[执行前记录](carla-ue-compile-execution-preflight-20261205.md) 的 SHA256 全部相同。
+新 W 为 20420 B /
+`81b15885508f8d32927697925ea3a004e27bb63714b82a070c3c6e780a6541b8`，
+新 A/H patch 为 10304 B /
+`34717bac9dcc0849f057c7d925321410e67c67b08daa7e5e389e856757eb1e2e`。
+E5 固定使用 `866f4c4` 中的旧 canonical/patch，不读取这些新主线字节；
+因此本次集成不改变 E5 输入，其结果也不能转认本次 T8。
+
+资源 lease/ref-tail 的真实接线继续由 `ctx_8c11b374f91c` 实现；
+T7 三目录共享失败保留的 P2 已交作者修正，见
+[检查点审查](carla-final-link-checkpoint-review-20261205.md)。
+当前只有 T1 的真实全新输入准备关闭，T2-T9 仍按各自证据验收。
