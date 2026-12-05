@@ -299,6 +299,15 @@ E3 自己会在错误捕获中 unlink success seal 并调用 `_bound_partial`；
 作者仅可在隔离分支修改 E3 helper/聚焦测试及 T7 接线，须独审新 revision；
 当前 main 的旧 E5 hash、旧副本与静态 catalog 不改写。
 
+上述修正现以 `949dd6f` 交付，独立复审 `ctx_f31e81b5ef33` 已启动。
+新候选 E3 为 84711 B /
+`de52c6880393f411b5890f519d3ac37b0d2509904222ed2958b1154aedd977d2`，
+task/runner 等精确身份见检查点审查。作者四组完成运行覆盖 122 个不同方法，
+不是一次完整组合；exit 137 的较大运行明确未完成，不据此归因 OOM。
+E5 已最终退出/清理，但仍需复审后才合入新执行 revision、登记精确
+runner/task 诊断 pair 和 helper pin，再做主目录实际组合；当前尚未执行这些集成。
+真实 SDK/package/source 闭包、私有 DLL 与最终新 cohort 链接均未因此通过。
+
 ## T8 运行前提分项
 
 | 编号 | 必须解决的具体问题 | 验收 |

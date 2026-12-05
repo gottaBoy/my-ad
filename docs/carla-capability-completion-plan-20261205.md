@@ -26,7 +26,7 @@ UBT/task/container 退出均为 6，未 OOM；宿主 CLI exit 1，来源/封存�
 
 | 工作 | 当前任务 | 状态 |
 | --- | --- | --- |
-| T7 工具/链接与独审修正 | `ctx_2dc1c56ebcb6` | 原容量 P2 已关闭，进程组/SDK/dotnet/patch 发现及新 E3 清理门槛正在修正 |
+| T7 工具/链接与独审修正 | 作者 `949dd6f`，复审 `ctx_f31e81b5ef33` | 修正已交付，逐项复审原 P2/P3 和新 E3/origin 门槛；真实工具/链接仍待完成 |
 | T5 实际 callback 转换错误 | 实现 `1b0f429`，独审 `1c46440` | StringCast 修正及 setup 回归已合入；最终新 cohort 实际编译仍待完成 |
 | T8.4 InitGPU/bootstrap/分阶段清理 | `ctx_e4d0c4591890` | 已派发实际源码实现，跨组件 bootstrap 授权先明确 API |
 

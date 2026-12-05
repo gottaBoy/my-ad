@@ -125,7 +125,47 @@ private 800 B 和 raw exit 31 B 保持。不能把原问题继续记为未关闭
 改由已有 stopped+removed 宿主分支处理。已知/未知 SDK 的隐式闭包未冻结时均
 不能借 `--no-restore` 执行；dotnet identity 必须绑定已有固定镜像工具证据，
 补丁格式修正保持全部实际处理源字节且默认空白检查通过。
-修正提交、回归与独立复审尚未交付，T7 不合入 E5 活动执行文件。
+当时修正提交、回归与独立复审尚未交付；最新候选见下节。
+旧 E5 执行字节和已用输入不回写。
+
+## 审查修正交付，待复审
+
+作者最终修正 `949dd6f2a1db811ace83151184fb7c92ff82cb1e` 已交付，
+作者工作区干净。其说明包括两个 P2、两个 P3 和已批准的新 E3 清理 gate；
+这是作者的修正交付，不提前当作独立关闭结论。
+E5 已完成保全和清理，旧执行结果仍保持失败且旧输入不重签。
+
+| 作者完成运行 | 方法 / skip | Seconds |
+| --- | --- | ---: |
+| corrective/private/retention/E3 gate | 55 PASS / 0 | 7.027 |
+| 全部 E3 | 52 PASS / 0 | 23.959 |
+| 全部 link | 15 PASS / 0 | 37.973 |
+| legacy helper | 3 PASS / 0 | 0.015 |
+
+三项 gate 方法与完整 E3 重叠，因此覆盖 122 个不同方法；
+没有一次最终 122 方法组合通过的声明。
+若干较大 resource-wrapped 运行退出 137、没有 unittest summary，
+原因未确定，保持 INCOMPLETE；不能计入通过，也不当作实际产品或 OOM 证据。
+此前 208 方法不是本次精确最终版的整套结果。
+
+协调者核对以下候选的实际字节和 SHA256 与交付一致：
+
+| 候选文件 | Bytes | SHA256 |
+| --- | ---: | --- |
+| task | 69241 | `c7b6c9cc6f0727a4d592cea5f151caf234f320407c7c76e47559233ee9c96451` |
+| runner | 130719 | `716e71155028ebb2b9c34cdbe2d645834d54c67a0b115ade15d752ca5cd70748` |
+| private helper | 80236 | `3a352078448a4f4f492d7b56a5692296866eb1f24c485bd9d15b668ffde0a832` |
+| E3 helper | 84711 | `de52c6880393f411b5890f519d3ac37b0d2509904222ed2958b1154aedd977d2` |
+| link helper | 44197 | `09d53cb910ed8bf27f688c9c7fdfec1fa4923791f7e927680752782b736d58cf` |
+| private patch | 5847 | `8c037e032d2d861f3d8e45467172e316af3b1e991f054337b05d29e968be0df8` |
+| private catalog | 1614 | `d4ee6d2da98ec2edd69c5ba80a151e09124de92f386207f683ce63a16128e0e1` |
+
+复审 `ctx_f31e81b5ef33` / `task_e8f786c1f1a4` 已复用原审查工作区启动，
+要求用精确 Git export 逐项核对原缺陷、actual child 限额、SDK 门槛、
+原始 attach 来源和 E3 defer 到 stopped+removed 宿主的接线。
+main 当前执行文件和诊断 `HELPER_REVISIONS` 未变；
+集成时只登记复审通过的精确新 pair，保留历史 pair，不能开放任意 helper hash。
+新 SDK/package/私有 DLL/真实最终链接和最终 T8 cohort 仍未验收。
 
 ## 其他检查及边界
 
