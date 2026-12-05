@@ -905,6 +905,19 @@ SHA8573b96b8f4a9c80b20722d0c2c07581717368f5fd72b914cb748c6baf6c2a99。
 早期不可恢复重复I/O仍不冒充已恢复。冻结505c929六文件/旧ledger不动，
 其他新增源/Construction/API均未授权；若真实callee缺来源先提出精确请求。
 
+B在唯一cpp中已定位InitializeImmediateContexts到SwitchPipeline/
+ActivatePipelines/EnqueueLambda，Graphics分支取得实际RHI context，
+尚未证明到compute factory；正式续报告未交付。
+问题 `msg_ecca80e3ca0e` 的答复 `msg_6ddd83c9444c` 仅批准：
+对RHI/Public/RHICommandList.h逐组件nofollow/stat，不打开正文；
+对旧ledger已有VulkanRHI/Public/VulkanDynamicRHI.h24591B最多完整两读，
+SHA05628e683a745a39cd6910dd797ed87cb5c1f0a4687f8d73de114d01ec4bfde1。
+root已核对冻结ledger含此精确身份，旧去重集合不增加该头。
+本任务已知累计4080918+49182=4130100B仍<=4MiB，余64204B未授权其他正文，
+去重cap53/unique4MiB不变。只定位真实override/下游/初始化阶段和线程；
+遇到下一未知callee记录frontier后交付，不扫描或自动读替代来源。
+冻结输出、API、运行暂停及14/41/82/38生产预算不变。
+
 D修正 `b3746a0` 只改原四文件，作者最终26方法通过、无skip、2.786秒、exit0；
 先行无进程三项回归3方法/0.362秒/exit0，分别记账，不与完整26相加。
 作者观察16个Popen均回收、13owned groups不存在、四个descendant由live父waitpid，
