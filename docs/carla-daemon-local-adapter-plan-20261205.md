@@ -1,11 +1,21 @@
 # daemon local adapter：具体实现与分阶段验收计划
 
 实际日期2026-12-06，Asia/Tokyo；文件名按任务保留20261205。
-任务 `task_77b50faadbee` / dispatch `ctx_2b3233b486f6`。
+初版任务 `task_77b50faadbee` / dispatch `ctx_2b3233b486f6`。
 本机工作区 `/home/my/orca/workspaces/my-ad/carla-ue-worker-wiring`，入场干净，
 HEAD `655d8ea3e2c15f3ebcba555f8c4b71097095b9e8`。
 仅cherry-pick `475ddcb4d84078e63da776da20fd2c39656e7f7b` 的单一新增独审报告，
 本地为 `9ef7ea7`，随后只新增本计划，不改既有代码/报告/Makefile/封存输入，不push。
+
+本次窄修订任务 `task_8f43096e10db` / dispatch `ctx_11b6dceb1b12`。
+入场干净，HEAD `fbeea3744db56dbc4e980e0336e843bde9745344`；
+只cherry-pick独审 `19a9bc94a99d192f4220893a0d7a143e8adf9f90` 的单一新增报告，
+本地为 `89134eb`，随后只修改本计划。
+初版33856B/SHA `12105ab1ba68da991bda418f6d5c296487ef42aec19ebe80e27a0f9d95d9e7d5`
+仍由fbeea37保留；[计划独审](carla-daemon-local-adapter-plan-independent-review-20261205.md)
+的P2内存正文输入缺口及P3两device共同限额缺口均是该版实际发现。
+下文用新L0契约及共同扣账算法替代原三参数validator签名和模糊磁盘规则；
+作者提供修订证据，不自行宣称独立关闭。
 
 **本文件不授权实施、安装、实际P/F或production capture。**
 本轮没有运行checker、测试、Docker、socket、系统来源或任何live探测。
@@ -82,21 +92,95 @@ L0不得以“未来需要流”打开任何执行入口或新增live pin。
 
 ## 共享接口与新记录域
 
-候选API在L0先冻结签名；后续文件只实现这些接口，不由JSON提供对象或plugin：
+L0只冻结下列纯内存签名、数据类型和预算状态转移，不冻结或执行L1/L2/L3的I/O接口。
+本段完整取代初版未提供正文的三参数重放契约；输入不能由JSON提供对象或plugin：
 
 ```python
 PhaseBudget.for_phase(phase)                 # P或F；固定byte/entry/leaf配额
 PhaseDeadline.from_start(start_ns, phase)   # 单一monotonic起点，无renew
 budget.reserve_read(stream_id, requested)   # 在read之前；包含编码/metadata/失败余量
 budget.commit_read(reservation, data)       # checked-add；真实读取量，不猜总输出
+RecordCodec.reparse(
+    receipt: bytes,
+    raw_refs: tuple[tuple[str, str, int, str], ...],
+    raw_blobs: dict[str, bytes],
+    expected_profile: LocalProfile,
+) -> ParsedPacket
+```
+
+`LocalProfile`是源码内固定enum，仅有`P_V1`、`F_V1`；精确enum实例才可入场，
+不是字符串、外部mapping、backend或授权pin。`ParsedPacket`是有界data-only结果，
+最高仍UNREVIEWED/UNVERIFIED；失败返回固定有界错误码或抛固定`RecordError`，
+不回显输入正文/秘密，不尝试补正文或发布文件。
+L0的deadline只校验传入整数时间值，不读时钟；limits/environment也只能是待验证描述，
+不查询宿主或产生授权。
+
+每项`raw_refs`恰为`(basename, kind, retained_bytes, sha256)`的精确四元素tuple。
+外层必须精确tuple，最多128项；不接受子类、生成器、mapping、callable、
+Path、fd或具有自定义读取行为的对象。
+`basename`是长度≤64的ASCII固定名字，`kind`是以下名字对应的固定角色字符串，
+`retained_bytes`是非bool的非负wire整数，`sha256`是64个小写hex的精确str。
+这些leaf先查精确内建类型：三个字符串均`type(x) is str`，计数`type(x) is int`，
+再做len/比较/范围校验；不能调用未知对象的迭代、比较或转换方法。
+拒绝重复basename或角色/名字混配。允许名字仅为：
+
+- P的`P1.stdout.raw`/`P1.stderr.raw`至`P5.stdout.raw`/`P5.stderr.raw`；
+  F的同式`F1`至`F14`，不得跨phase。
+- F的`before-00.request.raw`/`before-00.response.raw`至index12，以及after同序名字；
+  只允许两phase、0..12固定case，不从输入扩索引。
+- 两阶段固定`source-docker-ce.md5sums.raw`与
+  `source-docker-ce-cli.md5sums.raw`；不沿清单中的其他路径取正文。
+
+角色分别为`CONTROL_STDOUT`、`CONTROL_STDERR`、`HEAD_REQUEST`、`HEAD_RESPONSE`、
+`SOURCE_MANIFEST`，且必须与固定名字完全对应。
+每份上限沿原表：P2/F2 stdout256KiB，其余stdout及所有stderr64KiB，
+HEAD request512B/response16KiB，清单每份1MiB；F的全部HEAD raw仍≤512KiB。
+检测一字节只作为下文失败尾部中的有界data-only字段，不借新raw名字扩大leaf集合。
+
+正文只从`raw_blobs`进入：`type(raw_blobs) is dict`，
+每个key精确str、每个value精确bytes，均拒绝子类；最多128项。
+函数不接任意reader callback/Path/fd/plugin，不读环境或文件，也没有fallback。
+调用者已持有输入bytes；L0不得在预检前复制/拼接正文、序列化全体或按声称长度分配。
+入场顺序固定：
+
+1. 先查receipt精确bytes及`len<=64KiB`、profile、外层tuple/dict类型和项数。
+   再查每个ref/key的固定名字/角色/有限字符串和wire整数、重复ref，
+   以及每份真实value精确bytes及真实len；不先decode/hash正文。
+2. `set(raw_blobs)==set(ref.basename)`，缺失/多余均明确有界拒绝。
+   checked-add各真实len与receipt len，并为有界ref编码预留保守成本，
+   总计不得超过原P4MiB/F8MiB；原leaf/HEAD/metadata/reserve预算仍另外逐项扣账。
+   不用单流各自未超cap代替聚合校验，不用声明bytes代替实际len。
+3. 上述预检后才有界解析receipt：固定JSON键/类型/数量、重复键、
+   nonfinite/float/bool伪整数、深度/节点/字符串及wire范围均严格检查。
+   receipt里的ref集合及已执行/partial/NOT_EXECUTED槽账必须与显式ref逐项一致。
+   已尝试且要求保留的空流也以`b""`显式提供；未执行槽不能伪造正文或exit0。
+   任何缺正文都止于本函数的错误结果，绝不尝试I/O。
+4. 然后从mapping真实bytes重算每份len/SHA、实际ref编码成本、全部派生计数，
+   独立重放所供CLI/HTTP/manifest正文，逐字绑定parsed字段、原exit/exception、
+   observed/retained/probe/EOF及receipt；hash/长度/计数/状态/授权变造均拒绝。
+   总预算和MAX_INT checked-add在每一步继续成立，不先建立无界中间对象。
+
+inode/dev/uid/ownership以及未保留正文的binary stream-hash在L0只是待验证描述；
+L0可以检查其类型和账面一致性，不能认证真实宿主来源或声称重新hash了未提供的binary。
+显式提供且通过检查的正文才属于L0的可重放输入域。
+相同receipt/ref指向正文X时，改给不同正文Y必须因len/SHA/重放绑定不同被拒绝；
+若连同receipt/ref一起改成另一份自洽数据，也只能得到另一份UNVERIFIED结果。
+
+以下另属L1/L2/L3的候选接口，必须各自派发、实现和独审，不是L0签名或权限：
+
+```python
 OwnedWorkspace.create(profile, run, ...)    # 只从固定root派生；不收用户path
 FixedReader.open(file_id, ...)              # 四源/packet枚举；不是任意路径
 LocalTransport.command(slot, owner, ...)    # 只收slot及本次认证ID
 LocalTransport.head(phase, index, owner, ...)
-LiveRecordValidator.reparse(receipt, raw_refs, expected_profile)
+LocalCaptureValidator.reparse_owned(owner, phase, expected_profile)  # 仅L3
 ```
 
-`profile`只从新cohort中受审源码常量取得，不是外部数据授权对象；
+L1用held fd取得普通文件bytes并核对实际身份；L3的`reparse_owned`先经过独立pin，
+仅经L1固定reader装载有界snapshot，再显式调用上述四输入`RecordCodec.reparse`。
+fd/path/ownership/provenance与snapshot的实际绑定是L1/L3的责任，不由L0的ref补证。
+不保留初版同名三参数validator作为隐含文件读取入口。
+L1/L3的`profile`只从新cohort中受审源码常量取得，不是外部数据授权对象；
 primitive测试可注入mock或private-temp capability，CLI/schema不提供此入口。
 Input mapping仅是待验证证据/参数，不能构造任意argv、path、clock、backend或permission。
 固定argv仍由冻结B.command生成；目录/context由固定root和一次validated run生成。
@@ -110,21 +194,24 @@ Input mapping仅是待验证证据/参数，不能构造任意argv、path、cloc
   spawn/EOF/timeout/truncated/exception、owned child回收和daemon effect状态。
 - `daemon_effect`与`client_state`分开：REAPED只说明本次client被回收，
   不代表daemon端load/create/rm被取消或完成。
-- 正文存为固定普通raw文件；receipt≤64KiB，ref绑定basename、inode/size/SHA。
-  validator从raw重新解析CLI/HTTP/stat/Source及实际状态/计数，不信任parsed成功字段。
+- L1/L3的正文存为固定普通raw文件；receipt≤64KiB，
+  由L1核对实际inode/size/SHA，L0仅从显式raw_blobs重放正文和核对描述。
+  来源身份及真实传输状态仍由L1/L3绑定，不以L0自洽数据代替。
 - A诊断用origin=RECORDED_UNATTESTED调用原parse_observation/build_observations；
   另绑定真实transport记录，绝不把A的None补成“已证明完整”。
   B.validate_evidence仍只接受原SYNTHETIC域，不升级fake replay为live proof。
-- 所有capture/build/production授权字段仍严格false；
+- 所有live/capture/build/production授权字段仍严格false；
   完整P最高PROVENANCE_CAPTURED_UNREVIEWED，完整F最高FIXTURE_CAPTURED_UNREVIEWED。
   独立来源/语义接受是后续root决策，不能由字段名或hash自动产生。
 
-L0独立reader须先限总bytes，再解码/分配；固定schema只接受精确键集合、类型和条目数。
+L0纯内存codec须按上述次序先限真实bytes，再解码/分配；
+固定schema只接受精确键集合、类型和条目数。
 拒绝重复JSON键、NaN/Infinity、float或bool冒充int、深度/节点/字符串超界及extra字段；
 signed整数域保持冻结A的`[-MAX_INT, MAX_INT]`，计数/长度/时间则非负。
 外部时间或平台字段不可表示时必须保留有界原raw并INCOMPLETE，不能放宽A/B reader。
-raw refs只能指本次owned输出的固定basename，绝不接受目录分隔符、任意路径或动态索引。
-完整validator重新算bytes/SHA、全部派生和与原exit/exception/observed/EOF绑定，
+raw refs只是固定basename的data-only描述，不授权L0打开同名文件；
+绝不接受目录分隔符、任意路径或动态索引。
+纯内存codec重新算所供bytes/SHA、全部派生和与原exit/exception/observed/EOF绑定，
 不得通过篡改账面`complete`或authorization字段把partial流转成成功。
 
 ## 真实流预算，不预知未来
@@ -140,6 +227,11 @@ L0应制定一个共享Budget，涵盖raw落盘、JSON/base64、receipt、metada
 1. 进入阶段先在原4/8MiB中保留64KiB receipt、64KiB failure尾部及64KiB
    publisher/identity metadata；不是额外192KiB额度。正常工作不可借用。
    固定raw文件ref优先于把整份raw再base64复制；若保留A envelope重复字节也收费。
+   这三份64KiB及下述P8/F16收尾entry是待L0证明的提案分配，
+   不是已证明足够的schema；L0交付须给精确字段/最坏字节/记录表并独审冻结，
+   覆盖in-flight原结果、controller/source末尾、最后两device样本及publication失败。
+   若无法在这些额度内表示，必须收紧正常输入/更早停于有界INCOMPLETE，
+   不提高原4/8MiB或把未证明的预留称为充分。
 2. 源MD5清单按fstat已知size预留，最多各1MiB；binary只stream hash，不留正文。
    尚未得到size不假定小；预留失败立即INCOMPLETE，不扩大预算。
 3. 每次read之前，计算stream cap、phase可保留量与编码成本，最多读32KiB；
@@ -364,8 +456,44 @@ fsync目录后才删除本次已确认的临时名字。
 及固定daemon data root `/var/lib/docker` 的held dirfd做fstat/fstatvfs，
 不du/遍历daemon root；P3或F3若不是该root/overlay2即INCOMPLETE，不寻找替代：
 同st_dev去重；两个device则分别保留样本和baseline，最大仅两个。
-每≤1s采样，间隔>5s/未知/设备漂移停止正常工作；reserve≥256GiB，
-free-loss上界P8MiB/F64MiB。采样和错误/最后snapshot也算逻辑/字节预算。
+每≤1s采样，间隔>5s/未知/设备漂移停止正常工作。
+reserve与growth采用以下唯一算法，不给两个device各一份阶段限额：
+
+1. 按固定根顺序（证据根、daemon data root）保留各自身份，
+   以精确非bool、非负且≤MAX_INT的`st_dev`归组。
+   同device只用该组第一个held dirfd取得一次baseline/当前可用值并扣账一次，
+   两根的身份仍分别复验；不同device各留一份，最大两个。
+2. 可用字节固定为`available=f_bavail*f_frsize`，单位byte：
+   `f_bavail`须是非bool的非负整数，`f_frsize`须是非bool正整数，
+   两者均≤MAX_INT，且乘法前检查`f_bavail <= MAX_INT // f_frsize`。
+   不用f_bfree替代，不将负数/缺值变0或取绝对值。
+   baseline只在阶段入场保存一次，后续不能重设以续开增长额度。
+3. 每个不同device的baseline及每个当前`available`均须≥256GiB，
+   另逐device计算`loss_i=max(0, baseline_available_i-current_available_i)`。
+   正增空闲只使该device的loss为0，不能成为其他device的负扣账。
+   checked-add全部loss，先验`loss_i <= MAX_INT-total`再加；
+   与**唯一**P8MiB/F64MiB阶段限额比较，`total<=limit`才满足growth门槛。
+4. 当前device集合须与入场完全相同，所有必需样本都齐全且未过期；
+   任一权限未知、非整数、乘法/加法不可表示、device漂移、缺样本或reserve不足，
+   立即停正常工作并INCOMPLETE。不能只取有利device，不能等另一盘空闲增加抵消。
+5. 末尾不同device最多两份样本连同时间/identity/错误，
+   仍计入原byte/entry及P8/F16收尾提案，不增record/leaf额度。
+   L0只用传入内存样本验证这些算术，L1才另行实现真实fstatvfs采样；
+   本次不调用fstatvfs、不观察实际磁盘。
+
+纯静态验收向量如下；所有基线/当前可用值另取足以满足reserve的整数，
+这些只是损失算术，不是本机观察：
+
+| 向量 | 去重后的共同损失 | growth结论 |
+| --- | ---: | --- |
+| P两个不同device各损失5MiB | 10MiB>8MiB | 拒绝 |
+| F两个不同device各损失40MiB | 80MiB>64MiB | 拒绝 |
+| P两个根同st_dev，代表样本损失5MiB | 只计5MiB | 满足growth，仍检查身份/reserve |
+| P device1空闲增加5MiB，device2损失9MiB | 0+9MiB>8MiB | 拒绝，不能抵消成4MiB |
+| P不同device各损失4MiB | 8MiB=limit | 满足growth边界 |
+| F不同device各损失32MiB | 64MiB=limit | 满足growth边界 |
+
+采样和错误/最后snapshot也算原逻辑/字节预算；
 free loss可能含其他任务写入，只是保守停机指标，不伪称本次独占磁盘增长。
 
 ## 四态、真实格式未知及失败矩阵
@@ -403,12 +531,18 @@ P/F实际遇到未知则保留该次INCOMPLETE，不能现场改parser或自动�
 
 | 阶段 | 可做的后续测试，均需具体派发 | 必须等真实阶段才能证明 |
 | --- | --- | --- |
-| L0 | 内存chunks、MAX_INT/字节/+1、encoding、None/信号/exception、raw/ref/计数/权限变造；复核无输出丢账 | 不证明真实流、系统限制或来源 |
+| L0 | 显式内存正文X/Y、缺/多/变造body与ref/bytes/SHA/计数/授权，MAX_INT/字节/+1、encoding、None/信号/exception，两device共同算术；全I/O哨兵 | 不证明真实流、宿主inode/ownership、系统限制或来源 |
 | L1 | private temp普通文件/目录与hardlink；source替换/short read/write/fsync/link/close错误注入；特殊节点/permission/proc全mock | 四真实路径/proc权限、文件系统发布兼容性、真实disk/device布局 |
 | L2 | fake socket分片/EAGAIN/EOF/timeout/body；selector饥饿/截止；短固定Python child的stdout/stderr/非零/TERM/KILL/reap | Docker Go CLI入场AS适配、held-fd exec兼容、实际socket/daemon |
 | L3 | 全P/F fixture用新schema明确SYNTHETIC_TEST，拒绝把B账或自称LIVE的JSON当授权；None pin全I/O哨兵 | 不证明本机可信发行、image/store/CLI错误语义 |
 | 一次P | 只有另行授权后固定5槽/四文件/proc，code/source/paths/limits/raw/receipt封存并独审 | 可信本地package/build与upstream完整/短commit映射需要独审接受；不是常量tuple |
 | 一次F | P来源接受后另定F pin/输入，14槽/26HEAD/ordinary cleanup和前后source identities | 真实有限语义与清理原退出；仍非全部backend/plugin/driver运行证明 |
+
+L0具体负例须断言缺正文、extra正文、同ref由X换Y、raw/parsed/bytes/SHA/派生计数/
+原exit/授权变造均被有界拒绝；合法自洽不同正文只能得到各自UNVERIFIED结果。
+用全I/O哨兵覆盖文件open/Path/fd、时钟、环境、rlimit、child/socket及任意fallback，
+证明codec默认/导入/成功/失败都不触发这些渠道；不以mock返回正文代替显式bytes参数。
+本轮只把它列作后续验收，不实现或运行该测试。
 
 L1实际测试不创建宿主symlink/FIFO/device、不解包fixture；相应错误只mock。
 L2不接Docker socket、不运行Docker/systemctl/dpkg；短child只允许测试中固定literal
@@ -436,9 +570,10 @@ P pin不包含F权限，F pin必须另绑定获独审接受的P receipt SHA、�
 固定A/C/D及新code cohort；descriptor/hash本身不赋权。
 本计划不安装这些pin，不实施任何上述文件。
 
-## 本轮只读账与交付检查
+## 初版只读账与交付检查（历史保留）
 
-本轮已有repo正文显式读取按整文件计费，包括重复，合计**559913B**：
+以下保留fbeea37初版实际读取与命令，非本次修订新增读取；旧I/O历史不重置。
+初版repo正文显式读取按整文件计费，包括重复，合计**559913B**：
 
 | 读取批次 | 正文字节 |
 | --- | ---: |
@@ -480,3 +615,31 @@ inventory40264B/SHA
 不import被规划module；`git diff --check`与staged版本检查另核对默认whitespace。
 本文件最终bytes/SHA、这些检查原退出及最终干净状态由worker_done外部交付。
 另一位agent独审后再派发L0，不能从本计划直接开始实现或运行P/F。
+
+## 本次窄修订证据与读取账
+
+| 独审发现 | 本次替代契约 | 留给后续独审/实现的证据 |
+| --- | --- | --- |
+| P2，原三参数接口没有正文输入 | L0明确四输入RecordCodec.reparse：receipt bytes、固定ref tuple、精确dict[str,bytes]、固定enum；缺/多/未知输入在纯内存拒绝，真实len/SHA/内容重放与宿主身份认证分离 | 原独审者定点复审本计划；后续另派L0，用X/Y及全I/O哨兵验收，不将本文当已实现 |
+| P3，两device可能各获一份额度 | available用f_bavail*f_frsize，逐device reserve，st_dev去重后正loss checked-add，对唯一P8MiB/F64MiB比较；增空闲不抵消其他盘，缺失/漂移停止 | 本次仅固定整数静态向量；实际fstatvfs/布局/权限仍UNKNOWN，后续L1另派发独审 |
+
+修订前先stat两份精确文档均为普通文件，再各读一次：
+原计划33856B、独审13368B，新增显式repo正文读取**47224B**。
+不读任何A/B API、先前报告或其他依赖正文，不扫目录、不import helper。
+后续仅本计划的静态链接/算术/hash及Git diff/提交重复正文保守预留768KiB，
+本次新增总上界`47224+786432=833656B<2097152B`；
+这是含重复的保守账，不冒称物理I/O测量，亦不重置初版/独审历史。
+本次原源/宿主来源/旧attempt/SDK/NuGet/ORIGINAL读取0B。
+
+实际Git命令为status、log、show --stat、指定单一cherry-pick、diff/check/add/commit；
+指定stat/sed只读取上述两文档。静态核对只读本计划检查本地链接与整数向量，
+不调用fstatvfs、不导入helper、不运行tests/checkers/packet/child/socket或任何P/F。
+默认与staged whitespace、精确bytes/SHA、相对fbeea37的+/-、最终干净状态
+由worker_done外部记录实际原退出；没有把原独审P2/P3改写为历史已通过。
+独审报告保持原字节，A/B/生产helpers/Makefile/封存输入不改。
+
+192KiB来自原4/8MiB内部、P8/F16及64KiB failure最坏schema仍待L0交付独审冻结。
+默认pin None在一切I/O前拒绝，P不自动F/F不自动production，
+P5/F14/26HEAD及生产14/41/82/38/120s不扩。
+真实来源/CLI、held-fd执行及packet消费、发布/磁盘兼容性仍UNKNOWN；
+本次不实施/派发L0，不解锁pin，live/runtime PAUSED，T7.5与整体16项仍OPEN。
