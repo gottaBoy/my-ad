@@ -358,6 +358,24 @@ task 字节不变；当前未合入、未登记新 pair、未实际采集。
 未来246成员对应726个去重祖先、1944次HEAD及246次copy，
 只是有界提案，当前执行白名单仍为14/41/82。
 
+### Metadata 独审两项P2与修正
+
+独审 `e665270` 已以 `974bfed` 合入，修正任务
+`ctx_3f2efec6bbe5` / `task_dc81627d41b6`：
+
+- 原始tar须无写入重解析精确索引的basename/type/size/payload/PAX/padding/trailer，
+  将结果绑定到portable manifest和实际独立封存的复制树；自洽重封descriptor、
+  raw/parser不同payload、额外/非法成员均须拒绝，不能另提取到新目录代替原始证据。
+- source seals、control/copy/raw hash、必要最终读取与成功提升均须沿用同一个原deadline，
+  最后阶段到期保留INCOMPLETE及已完成清理事实，不给hash/验证重新开完整时限。
+
+允许在已有 `runner.extract_builtin_tar` 增加窄exact-bool只解析选项，
+默认false保持原行为，仅对固定package_file模式有效；不得mkdir/write/create输出，
+不得扩任意archive/path权限。沿用严格解码，原共享transport/文件/条目/hash/disk限额不变；
+本地验证读取须明确有界，不能借此重开采集或操作预算。
+private helper/task/API变动不自动授权，仍无实际Docker/SDK/.NET/UE/GPU运行权限。
+两项原反例、末段source/raw到期、无写入、合法旧路径均需聚焦回归及精确修订复审。
+
 ## T8 运行前提分项
 
 | 编号 | 必须解决的具体问题 | 验收 |

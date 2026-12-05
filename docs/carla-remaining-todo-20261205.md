@@ -190,6 +190,15 @@ T7 最终作者组合为 208 方法、无 skip、45.670 秒：
 246-member seed artifact 只声明未来候选及726 ancestors/1944 HEADs，
 不代表包已存在、闭包完整或新采集权限。T7.5 保持开放。
 
+metadata 独审 `e665270` 已以 `974bfed` 合入报告，两项P2尚未关闭：
+原始tar只核对自身hash，未重解析并绑定到实际复制成员；
+最后source/control/copy验证使用新默认hash期限，可能超出原120秒仍报成功。
+修正已派 `ctx_3f2efec6bbe5` / `task_dc81627d41b6`，
+要求无写入重解析、manifest/真实复制树逐项比较及最终期限回归。
+独审实际178项组合通过、无skip、22.857秒；另一次计划15项的final-link
+运行exit137，只有9个进度点、没有最终汇总，原因未知，不记通过或产品OOM。
+新入口代码/诊断pair和真实采集继续等待修正/复审，不增加已关闭验收项。
+
 T8.4 九文件候选 `1190c022` 由作者报告六源码 checker 和11项 native 方法通过，
 无 skip，14.851 秒。协调者实际默认 `git show --format= --check 1190c022`
 退出2，新 patch 第159行有 EOF 空行；不排除该规则或豁免文件。
@@ -289,3 +298,4 @@ OOMKilled=false、RestartCount=0、Pid=0、Running=false。
 - [T7 实现与边界](carla-final-link-implementation-20261205.md)
 - [T7 修正独立复审](carla-final-link-independent-rereview-20261205.md)
 - [InitGPU 生命周期独立审查及P2](carla-initgpu-lifecycle-independent-review-20261205.md)
+- [元数据入口独立审查及两项P2](carla-private-ubt-metadata-independent-review-20261205.md)
