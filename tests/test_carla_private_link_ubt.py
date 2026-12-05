@@ -60,7 +60,7 @@ class PrivateLinkTests(unittest.TestCase):
         build.put(self.root / relative, data if isinstance(data, bytes) else data.encode())
 
     def project(self, name=private.PROJECT, body=""):
-        self.put(name, '<Project Sdk="Microsoft.NET.Sdk">' + body + "</Project>")
+        self.put(name, "<Project>" + body + "</Project>")
         path = Path(name)
         assets = {"version": 3, "packageFolders": {}, "libraries": {}}
         self.put(str(path.parent / "obj/project.assets.json"), json.dumps(assets))
@@ -96,6 +96,9 @@ class PrivateLinkTests(unittest.TestCase):
             return actual_identity(path, *args, **kwargs)
         self.api.file_identity = identity
         self.api.ROOTS = {"ue": self.root}
+        self.expected_dotnet = {"image_id": private.IMAGE_ID, "path": "/usr/share/dotnet/dotnet",
+                                "resolved_path": "/usr/share/dotnet/dotnet",
+                                **private.identity(b"synthetic dotnet identity")}
         products = {
             "UnrealBuildTool.dll": managed_pe(), "EpicGames.Build.dll": managed_pe(),
             "UnrealBuildTool.runtimeconfig.json": json.dumps({"runtimeOptions": {
@@ -132,11 +135,11 @@ class PrivateLinkTests(unittest.TestCase):
             def run():
                 return private.build_private_ubt(
                     self.api.ROOTS, self.output, task_api=self.api, deadline=deadline,
-                    initial_free=0, catalog=catalog, patch=patch)
+                    initial_free=0, catalog=catalog, patch=patch, expected_dotnet=self.expected_dotnet)
             def validate(descriptor):
                 return private.validate_private_ubt(
                     self.output, self.api.ROOTS, descriptor, task_api=self.api,
-                    catalog=catalog, patch=patch, deadline=deadline)
+                    catalog=catalog, patch=patch, deadline=deadline, expected_dotnet=self.expected_dotnet)
             yield run, validate, area, children
 
     def test_fixed_catalog_and_patch_are_exact_and_changed_bytes_reject(self):
@@ -940,7 +943,7 @@ class SharedFailureRetentionTests(unittest.TestCase):
         context = SimpleNamespace(output=self.output, api=self.api, parser=SimpleNamespace(_json=task.strict_json))
         with mock.patch.object(fixture.link, "DERIVED_BYTES", 1024):
             fixture.link.preserve_partial(context)
-        self.assertLessEqual(self.total(), 1024)
+        self.assertEqual(self.total(), 991)
         self.assertEqual(private_file.stat().st_size, 800)
         self.assertEqual((self.output / "link/exit.json").read_bytes(), raw)
         self.assertLess((self.output / "link/final.elf").stat().st_size, 400)

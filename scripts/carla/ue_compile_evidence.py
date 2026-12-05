@@ -1344,6 +1344,16 @@ def collect_selected_evidence(roots, output, before, after, *, deadline, initial
     try:
         return _collect(context)
     except (OSError, ValueError) as error:
+        try:
+            if hasattr(task_api, "allow_partial_mutation"):
+                gate = task_api.allow_partial_mutation
+                _require(callable(gate), "partial mutation gate is not callable")
+                permitted = gate()
+                _require(type(permitted) is bool and permitted, "partial mutation permission is not exact True")
+        except BaseException as gate_error:
+            raise ValueError(
+                f"{error}; SELECTED_FAILURE_PARTIAL_MUTATION_DEFERRED: retention-INCOMPLETE: {gate_error}"
+            ) from error
         # No success seal survives a failed independent validation. Leave small
         # failure metadata even when replay failed before producing an object.
         try:

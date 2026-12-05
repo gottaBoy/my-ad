@@ -266,10 +266,62 @@ def check_private_support(input_dir: Path, expected: dict):
     return module, catalog, task.read_bytes(paths[task.PRIVATE_PATCH])
 
 
-def validate_private_tool(output, roots, descriptor, sources, *, deadline=None, task_api=None):
+def validate_private_tool(output, roots, descriptor, sources, *, deadline=None, task_api=None, expected_dotnet=None):
     module, catalog, patch = check_private_support(output.parent / "input", sources)
     return module.validate_private_ubt(output, roots, descriptor, task_api=task_api or task.evidence_api(),
-                                       catalog=catalog, patch=patch, deadline=deadline)
+                                       catalog=catalog, patch=patch, deadline=deadline, expected_dotnet=expected_dotnet)
+
+
+def validate_dotnet_origin(attempt, preparation, identifier, name, *, api, deadline, expected_stream=None,
+                            expected_origin=None):
+    """Only the original host-created attach stream supplies host tool authority."""
+    if attempt.parent != preparation / "output" or attempt.name != name:
+        raise ValueError("dotnet attach origin attempt association differs")
+    module, _ = task.load_fixed_module(HERE / task.PRIVATE_HELPER, "ue_private_link_ubt")
+    inspection_path = attempt / "container-start-boundary.json"
+    inspection = task.strict_json(task.read_bytes(inspection_path))
+    validate_container(inspection, identifier, name, preparation, attempt, task.COMPILE_LINK_PROFILE)
+    if task.file_identity(attempt / "input/isolated_build_task.py", task.MAX_JSON) != TASK_SOURCE_IDENTITY:
+        raise ValueError("dotnet attach origin sealed task identity changed")
+    path = attempt / "container.stdout"
+    if any(path.is_relative_to(source) for source, readonly in mount_table(preparation, attempt).values()
+           if not readonly):
+        raise ValueError("dotnet attach origin file overlaps container writable bind")
+    initial = api.file_identity(path, task.MAX_LOG, deadline=deadline)
+    if expected_stream is not None and not module.same(initial, expected_stream):
+        raise ValueError("original dotnet attach stream changed")
+    found, offset, prefix = [], 0, task.DOTNET_ORIGIN_PREFIX
+    with api.regular_file(path, task.MAX_LOG) as (stream, metadata):
+        if metadata.st_mode & 0o022 or metadata.st_uid != os.geteuid() or metadata.st_nlink != 1:
+            raise ValueError("original dotnet attach stream is not private and exclusively owned")
+        start_of_line = True
+        while block := stream.readline(4097):
+            if time.monotonic() >= deadline:
+                raise ValueError("dotnet attach origin shared deadline")
+            if start_of_line and block.startswith(prefix.rstrip()):
+                if len(block) > 4096 or not block.startswith(prefix) or not block.endswith(b"\n"):
+                    raise ValueError("partial/oversized dotnet attach origin record")
+                data = block[len(prefix):-1]
+                value = task.strict_json(data)
+                module.expected_dotnet_identity(value)
+                if data != json.dumps(value, sort_keys=True, separators=(",", ":")).encode():
+                    raise ValueError("dotnet attach origin record is not canonical strict JSON")
+                found.append((value, offset, len(block)))
+                if len(found) > 1:
+                    raise ValueError("duplicate dotnet attach origin record")
+            start_of_line = block.endswith(b"\n")
+            offset += len(block)
+    if len(found) != 1 or not module.same(api.file_identity(path, task.MAX_LOG, deadline=deadline), initial):
+        raise ValueError("missing or changed original dotnet attach origin stream")
+    value, offset, size = found[0]
+    authority = {"expected_dotnet": value, "stream": {"path": "container.stdout", **initial},
+                 "record_offset": offset, "record_bytes": size, "container_id": identifier,
+                 "image_id": IMAGE_ID, "task_source": TASK_SOURCE_IDENTITY,
+                 "prestart_inspection": {"path": "container-start-boundary.json",
+                                        **api.file_identity(inspection_path, task.MAX_JSON, deadline=deadline)}}
+    if expected_origin is not None and not module.same(authority, expected_origin):
+        raise ValueError("original dotnet attach origin binding changed")
+    return authority
 
 
 class BindPins:
@@ -1391,7 +1443,7 @@ def cleanup_container(docker, identifier: str, name: str, *, record_removal=Fals
 
 def retain_host_failure(artifacts, pins, preparation, identifier, name, cleanup, private_sources, *,
                         api, deadline, support=None, image_builtins=None, completed_retention=None,
-                        initial_free=None):
+                        initial_free=None, expected_dotnet=None):
     """One bounded fallback after exact owned container removal; no tool execution."""
     record = {"status": "INCOMPLETE", "verification": "INCOMPLETE", "actual_bytes": None,
               "missing_child_exit": "UNKNOWN"}
@@ -1448,7 +1500,8 @@ def retain_host_failure(artifacts, pins, preparation, identifier, name, cleanup,
                 private_proof = module.failure_private_map(raw)
                 verified = module.validate_private_ubt(
                     output, {key: Path(value) for key, value in value_roots(preparation).items()},
-                    descriptor, task_api=api, catalog=catalog, patch=patch, deadline=deadline)
+                    descriptor, task_api=api, catalog=catalog, patch=patch, deadline=deadline,
+                    expected_dotnet=expected_dotnet)
                 private_proof = verified
                 record["verification"] = "PRIVATE_PROVENANCE_VERIFIED"
             except (OSError, ValueError, KeyError, TypeError, RecursionError) as error:
@@ -1565,9 +1618,23 @@ def prepared_inventory(path: Path, profile: str = task.CONTROL) -> dict:
 
 def validate_task_result(output: Path, path: Path, observed_exit: int,
                          profile: str = task.CONTROL, *, image_builtins=None, deadline=None,
-                         image_link_inputs=None, package_metadata=None, proof_api=None) -> dict:
+                         image_link_inputs=None, package_metadata=None, proof_api=None, dotnet_origin=None) -> dict:
     fsize = task.process_fsize(profile)
     value = task.strict_json(task.read_bytes(output / "task-result.json"))
+    if profile == task.COMPILE_LINK_PROFILE:
+        if dotnet_origin is None:
+            raise ValueError("no independent fixed-image dotnet attach origin authority")
+        dotnet_origin = validate_dotnet_origin(
+            output.parent, path, dotnet_origin["container_id"], output.parent.name,
+            api=proof_api or task.shared_proof_api(deadline), deadline=deadline or time.monotonic() + 120,
+            expected_stream={key: dotnet_origin["stream"][key] for key in ("bytes", "sha256")},
+            expected_origin=dotnet_origin)
+        authoritative = dotnet_origin["expected_dotnet"]
+        reported_tools = value.get("tools")
+        if type(reported_tools) is not dict or json.dumps(value.get("dotnet_origin"), sort_keys=True) != json.dumps(
+                authoritative, sort_keys=True) or json.dumps(reported_tools.get("dotnet"), sort_keys=True) != json.dumps({
+                key: authoritative[key] for key in ("path", "resolved_path", "bytes", "sha256")}, sort_keys=True):
+            raise ValueError("task dotnet identity disagrees with original attach origin")
     expected_command = task.fixed_command(profile) if profile in task.TREATMENT_PROFILES else task.fixed_command()
     if profile == task.COMPILE_LINK_PROFILE and value.get("private_ubt") is not None \
             and value.get("command") == task.fixed_command(profile, private_ubt=True):
@@ -1717,7 +1784,7 @@ def validate_task_result(output: Path, path: Path, observed_exit: int,
         if value.get("link_evidence") is not None:
             private_proof = validate_private_tool(
                 output, roots, value.get("private_ubt"), value["private_support_sources"],
-                deadline=deadline, task_api=proof_api)
+                deadline=deadline, task_api=proof_api, expected_dotnet=dotnet_origin["expected_dotnet"])
             if value.get("command") != task.fixed_command(profile, private_ubt=True):
                 raise ValueError("final link did not use the verified private UBT")
             if final_link.link_preflight(roots, task_api=proof_api,
@@ -1810,6 +1877,7 @@ def execute(path: Path, docker_factory=DockerCLI, profile: str = task.CONTROL) -
     docker = identifier = prep = receipt = seals = None
     artifacts = monitor = support = builtin_monitor = image_builtins = link_identity = image_links = None
     package_metadata = None
+    origin_authority = None
     host_proof_api = task.shared_proof_api(host_deadline) if profile == task.COMPILE_LINK_PROFILE else None
     private_sources = None
     builtin_attempted = False
@@ -2006,6 +2074,10 @@ def execute(path: Path, docker_factory=DockerCLI, profile: str = task.CONTROL) -
                 finally:
                     if monitor is not None and monitor.active:
                         monitor.finish()
+            if profile == task.COMPILE_LINK_PROFILE:
+                origin_authority = validate_dotnet_origin(
+                    attempt, path, identifier, name, api=host_proof_api, deadline=host_deadline)
+                result["dotnet_origin_authority"] = origin_authority
             ended = docker.inspect(identifier)
             artifacts.write_json("container-postbuild.json", ended)
             require_owned_container(ended, identifier, name)
@@ -2035,7 +2107,7 @@ def execute(path: Path, docker_factory=DockerCLI, profile: str = task.CONTROL) -
                 attempt / "output", path, state["ExitCode"], profile,
                 image_builtins=image_builtins, deadline=host_deadline,
                 image_link_inputs=image_links, package_metadata=package_metadata,
-                proof_api=host_proof_api) if image_builtins is not None \
+                proof_api=host_proof_api, dotnet_origin=origin_authority) if image_builtins is not None \
                 else validate_task_result(attempt / "output", path, state["ExitCode"], profile)
             check_deadline()
             pins.check()
@@ -2067,11 +2139,23 @@ def execute(path: Path, docker_factory=DockerCLI, profile: str = task.CONTROL) -
                 if not result["cleaned"]:
                     fail("cleanup", "owned container cleanup not confirmed")
                 if profile == task.COMPILE_LINK_PROFILE and result["status"] != "LINK_PASS_PARTIAL":
+                    try:
+                        if namespace_valid:
+                            origin_authority = validate_dotnet_origin(
+                                attempt, path, identifier, name, api=host_proof_api, deadline=host_deadline,
+                                expected_stream=({key: origin_authority["stream"][key] for key in ("bytes", "sha256")}
+                                                 if origin_authority is not None else None),
+                                expected_origin=origin_authority)
+                            result["dotnet_origin_authority"] = origin_authority
+                    except (OSError, ValueError, KeyError, TypeError) as origin_error:
+                        origin_authority = None
+                        result["dotnet_origin_incomplete"] = str(origin_error)[:4096]
                     retained = retain_host_failure(
                         artifacts, pins, path, identifier, name, result["cleanup"], private_sources,
                         api=host_proof_api, deadline=host_deadline, support=support, image_builtins=image_builtins,
                         completed_retention=(result.get("task_result") or {}).get("derived_failure_retention"),
-                        initial_free=monitor.baseline if monitor is not None else None)
+                        initial_free=monitor.baseline if monitor is not None else None,
+                        expected_dotnet=origin_authority["expected_dotnet"] if origin_authority is not None else None)
                     result["host_failure_retention"] = retained
                     if retained["status"] == "INCOMPLETE":
                         fail("derived-failure-retention", retained.get("error", "shared failure retention incomplete"))

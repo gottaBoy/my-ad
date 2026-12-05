@@ -33,6 +33,7 @@ LINK_HELPER = "ue_final_link_evidence.py"
 PRIVATE_HELPER = "ue_private_link_ubt.py"
 PRIVATE_CATALOG = "private-link-ubt-20261205.json"
 PRIVATE_PATCH = "ue-private-link-ubt-20261205.patch"
+DOTNET_ORIGIN_PREFIX = b"CARLA_FIXED_IMAGE_DOTNET_V1 "
 COMPILE_HELPERS = ("ue_compile_profile.py", "ue_compile_evidence.py")
 COMPILE_CATALOG = "ue-compile-only-20261205.json"
 IMAGE_ID = "sha256:6dd61c0cc7b860865e1b2ef14a54af1a097d7f6e5fed4a0bb9407a6cec79a064"
@@ -353,7 +354,18 @@ def evidence_api():
         "write_json", "check_disk_budget", "build_environment", "tool_paths", "SCOPE",
         "ROOTS", "MAX_FILE", "MAX_JSON", "MAX_LOG", "MAX_HASH_BYTES", "MAX_ENTRIES",
     )
-    return SimpleNamespace(**{name: globals()[name] for name in names})
+    api = SimpleNamespace(**{name: globals()[name] for name in names})
+    api.process_groups = []
+    def capture(process):
+        try:
+            group = capture_process_group(process)
+        except (OSError, ValueError) as error:
+            api.process_groups.append({"status": "INCOMPLETE", "error": str(error)})
+            raise
+        api.process_groups.append(group)
+        return group
+    api.capture_process_group, api.finish_process_group = capture, finish_process_group
+    return api
 
 
 def shared_proof_api(deadline=None):
@@ -373,6 +385,7 @@ def shared_proof_api(deadline=None):
         return identity
     shared_deadline = deadline
     api.file_identity, api.hash_budget = identify, counter
+    api.allow_partial_mutation = lambda: False
     return api
 
 
@@ -645,6 +658,21 @@ def tool_identities(roots: dict[str, Path], *, deadline=None) -> dict:
     return result
 
 
+def emit_dotnet_origin(private, tool, *, deadline):
+    expected = {"image_id": IMAGE_ID, **tool}
+    measured = private.expected_dotnet_identity(expected)
+    if file_identity(Path(expected["resolved_path"]), owned=False, deadline=deadline) != measured:
+        raise ValueError("fixed-image dotnet drift before origin emission")
+    data = DOTNET_ORIGIN_PREFIX + json.dumps(expected, sort_keys=True, separators=(",", ":")).encode() + b"\n"
+    if len(data) > 4096:
+        raise ValueError("fixed-image dotnet origin record exceeds 4096 bytes")
+    written = sys.stdout.buffer.write(data)
+    if type(written) is not int or written != len(data):
+        raise ValueError("partial fixed-image dotnet origin emission")
+    sys.stdout.buffer.flush()
+    return expected
+
+
 def image_link_input_identities(*, deadline=None) -> dict:
     result = {}
     for name in IMAGE_LINK_INPUTS:
@@ -821,13 +849,59 @@ def log_actions(path: Path) -> dict[str, int]:
 
 
 class BuildFailure(ValueError):
-    def __init__(self, message: str, raw_returncode: int):
+    def __init__(self, message: str, raw_returncode: int | None, *, process_group=None):
         super().__init__(message)
         self.raw_returncode = raw_returncode
+        self.process_group = process_group
+
+
+def capture_process_group(process):
+    pid = process.pid
+    if type(pid) is not int or pid <= 1 or pid in (os.getpid(), os.getpgrp(), os.getsid(0)):
+        raise ValueError("unsafe dedicated process group PID")
+    if os.getpgid(pid) != pid or os.getsid(pid) != pid:
+        raise ValueError("child is not the captured dedicated process group/session leader")
+    return {"pid": pid, "pgid": pid, "sid": pid, "uid": os.geteuid(), "status": "UNCONFIRMED"}
+
+
+def finish_process_group(process, group, *, deadline):
+    """One signal/wait/absence check; no retry or claim that SIGKILL proves exit."""
+    pid = process.pid
+    if type(group) is not dict or type(pid) is not int or pid <= 1 \
+            or any(type(group.get(key)) is not int or group[key] != pid for key in ("pid", "pgid", "sid")) \
+            or type(group.get("uid")) is not int or group["uid"] != os.geteuid() \
+            or pid in (os.getpid(), os.getpgrp(), os.getsid(0)):
+        raise ValueError("unsafe or unowned dedicated process group identity")
+    errors = []
+    try:
+        os.killpg(pid, signal.SIGKILL)
+    except ProcessLookupError:
+        pass
+    except OSError as error:
+        errors.append(str(error))
+    try:
+        # Keep the existing bounded emergency reap wait after cancellation;
+        # it starts no work and grants no new command/proof time allowance.
+        process.wait(timeout=10)
+    except (OSError, subprocess.SubprocessError) as error:
+        errors.append(str(error))
+    try:
+        os.killpg(pid, 0)
+    except ProcessLookupError:
+        group["status"] = "ABSENT" if not errors else "INCOMPLETE"
+    except OSError as error:
+        errors.append(str(error))
+        group["status"] = "INCOMPLETE"
+    else:
+        group["status"] = "INCOMPLETE"
+        errors.append("dedicated process group still exists after leader wait; remaining writers unproven")
+    if errors:
+        group["error"] = "; ".join(errors)[:4096]
+    return group
 
 
 def run_build(output: Path, *, profile: str = CONTROL, deadline=None, initial_free=None,
-              private_ubt=False) -> int:
+              private_ubt=False, group_state=None) -> int:
     process_fsize(profile)
     deadline = deadline if deadline is not None else time.monotonic() + MAX_SECONDS
     initial_free = initial_free if initial_free is not None else shutil.disk_usage(output).free
@@ -850,7 +924,12 @@ def run_build(output: Path, *, profile: str = CONTROL, deadline=None, initial_fr
             env=build_environment(), stdin=subprocess.DEVNULL,
             stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True,
         )
+        group, failure, returncode = None, None, None
         try:
+            if profile == COMPILE_LINK_PROFILE:
+                group = capture_process_group(process)
+                if group_state is not None:
+                    group_state.update(group)
             with selectors.DefaultSelector() as selector:
                 selector.register(process.stdout, selectors.EVENT_READ, 0)
                 selector.register(process.stderr, selectors.EVENT_READ, 1)
@@ -875,37 +954,48 @@ def run_build(output: Path, *, profile: str = CONTROL, deadline=None, initial_fr
                         if sizes[index] > MAX_LOG:
                             raise ValueError("BUILD_LOG_LIMIT")
                         logs[index].write(block)
-            return process.wait(timeout=max(0.1, deadline - time.monotonic()))
+            returncode = process.wait(timeout=max(0.1, deadline - time.monotonic()))
         except (OSError, ValueError, subprocess.SubprocessError) as error:
-            if profile not in TREATMENT_PROFILES:
-                raise
-            if process.poll() is None:
-                os.killpg(process.pid, signal.SIGKILL)
-            process.wait(timeout=10)
-            raise BuildFailure(str(error), process.returncode) from error
+            failure = error
         finally:
-            if process.poll() is None:
-                os.killpg(process.pid, signal.SIGKILL)
-            process.wait(timeout=10)
+            if profile == COMPILE_LINK_PROFILE:
+                if group is not None:
+                    group = finish_process_group(process, group, deadline=deadline)
+                else:
+                    group = {"status": "INCOMPLETE", "error": "dedicated process group was not captured"}
+                if group_state is not None:
+                    group_state.update(group)
+            else:
+                if process.poll() is None:
+                    os.killpg(process.pid, signal.SIGKILL)
+                process.wait(timeout=10)
+            returncode = process.returncode if type(process.returncode) is int else returncode
             process.stdout.close()
             process.stderr.close()
             ubt_log = output / "ubt.log"
             if ubt_log.exists() and ubt_log.lstat().st_size > MAX_LOG:
-                with directory_fd(output) as parent:
-                    fd = os.open("ubt.log", os.O_WRONLY | os.O_NOFOLLOW | os.O_NONBLOCK,
-                                 dir_fd=parent)
-                    try:
-                        metadata = os.fstat(fd)
-                        if not stat.S_ISREG(metadata.st_mode) or metadata.st_nlink != 1 \
-                                or metadata.st_uid != os.geteuid():
-                            raise ValueError("unsafe oversized UBT log")
-                        os.ftruncate(fd, MAX_LOG)
-                    finally:
-                        os.close(fd)
-                message = "BUILD_LOG_LIMIT: ubt.log truncated at 128 MiB"
-                if profile in TREATMENT_PROFILES:
-                    raise BuildFailure(message, process.returncode)
-                raise ValueError(message)
+                if profile == COMPILE_LINK_PROFILE and group["status"] != "ABSENT":
+                    failure = ValueError(str(failure or "") + "; BUILD_LOG_LIMIT: writer group unconfirmed; no truncation")
+                else:
+                    with directory_fd(output) as parent:
+                        fd = os.open("ubt.log", os.O_WRONLY | os.O_NOFOLLOW | os.O_NONBLOCK,
+                                     dir_fd=parent)
+                        try:
+                            metadata = os.fstat(fd)
+                            if not stat.S_ISREG(metadata.st_mode) or metadata.st_nlink != 1 \
+                                    or metadata.st_uid != os.geteuid():
+                                raise ValueError("unsafe oversized UBT log")
+                            os.ftruncate(fd, MAX_LOG)
+                        finally:
+                            os.close(fd)
+                    failure = ValueError("BUILD_LOG_LIMIT: ubt.log truncated at 128 MiB")
+        if profile == COMPILE_LINK_PROFILE and group["status"] != "ABSENT":
+            failure = ValueError(str(failure or "") + "; BUILD_GROUP_INCOMPLETE: " + group.get("error", "unknown"))
+        if failure is not None:
+            if profile in TREATMENT_PROFILES:
+                raise BuildFailure(str(failure), returncode, process_group=group) from failure
+            raise failure
+        return returncode
 
 
 def validate_target_receipt(path: Path) -> None:
@@ -1069,6 +1159,7 @@ def execute_task(output: Path = Path("/output"), profile: str = CONTROL) -> tupl
     proof_api = shared_proof_api(deadline) if profile == COMPILE_LINK_PROFILE else None
     sealed_private = sealed_selected = False
     private_proof = None
+    primary_group, selected_groups_unproven = {}, False
 
     def check_deadline():
         if deadline is not None and time.monotonic() >= deadline:
@@ -1114,6 +1205,8 @@ def execute_task(output: Path = Path("/output"), profile: str = CONTROL) -> tupl
             require_dependencies(ROOTS)
             result["tools"] = tool_identities(ROOTS)
             result["image_link_inputs"] = image_link_input_identities()
+        if profile == COMPILE_LINK_PROFILE:
+            result["dotnet_origin"] = emit_dotnet_origin(private, result["tools"]["dotnet"], deadline=deadline)
         initial_free = shutil.disk_usage(output).free
         if initial_free < 320 * GIB:
             raise ValueError("BUILD_RESERVE: 256 GiB reserve plus 64 GiB growth required")
@@ -1135,10 +1228,12 @@ def execute_task(output: Path = Path("/output"), profile: str = CONTROL) -> tupl
             result["failure_stage"] = "private-ubt-bootstrap"
             result["private_ubt"] = private.build_private_ubt(
                 ROOTS, output, task_api=proof_api, deadline=deadline, initial_free=initial_free,
-                catalog=private_catalog, patch=private_patch)
+                catalog=private_catalog, patch=private_patch,
+                expected_dotnet={"image_id": IMAGE_ID, **result["tools"]["dotnet"]})
             private_proof = private.validate_private_ubt(
                 output, ROOTS, result["private_ubt"], task_api=proof_api,
-                catalog=private_catalog, patch=private_patch, deadline=deadline)
+                catalog=private_catalog, patch=private_patch, deadline=deadline,
+                expected_dotnet={"image_id": IMAGE_ID, **result["tools"]["dotnet"]})
             sealed_private = True
             result["command"] = fixed_command(profile, private_ubt=True)
             result["failure_stage"] = "final-link-preflight"
@@ -1146,9 +1241,12 @@ def execute_task(output: Path = Path("/output"), profile: str = CONTROL) -> tupl
                 ROOTS, task_api=proof_api, deadline=deadline, private_ubt=private_proof)
             check_deadline()
         result["failure_stage"] = "ubt"
+        if profile == COMPILE_LINK_PROFILE:
+            result["primary_process_group"] = primary_group
         result["ubt_exit"] = run_build(output, profile=profile, deadline=deadline,
                                        initial_free=initial_free,
-                                       **({"private_ubt": True} if profile == COMPILE_LINK_PROFILE else {})) \
+                                       **({"private_ubt": True, "group_state": primary_group}
+                                          if profile == COMPILE_LINK_PROFILE else {})) \
             if deadline is not None else run_build(output)
         result["errors"].extend(process_errors(result["ubt_exit"]))
         result["failure_stage"] = "inventory-after"
@@ -1168,7 +1266,10 @@ def execute_task(output: Path = Path("/output"), profile: str = CONTROL) -> tupl
             validate_compile_inputs(before, after, helper, catalog)
             if result["ubt_exit"] == 0:
                 result["failure_stage"] = "selected-compile-evidence"
+                selected_groups_unproven = profile == COMPILE_LINK_PROFILE
                 compile_api = proof_api or evidence_api()
+                if profile == COMPILE_LINK_PROFILE:
+                    compile_api.unproven_selected_groups = True
                 if private is not None:
                     check_free = compile_api.check_disk_budget
                     def check_shared(output, initial_free, additional=0):
@@ -1222,16 +1323,19 @@ def execute_task(output: Path = Path("/output"), profile: str = CONTROL) -> tupl
     except (OSError, ValueError, subprocess.SubprocessError, RecursionError) as error:
         if isinstance(error, BuildFailure):
             result["ubt_exit"] = error.raw_returncode
-            result["errors"].extend(process_errors(error.raw_returncode))
+            if error.raw_returncode is not None:
+                result["errors"].extend(process_errors(error.raw_returncode))
         result["status"] = "MISSING_DEPENDENCY" if "MISSING_DEPENDENCY" in str(error) \
             else "BUILD_TASK_FAILED"
         result["errors"].append({"stage": result["failure_stage"], "error": str(error)})
         result["source_to_binary"] = "UNKNOWN"
     if profile == COMPILE_LINK_PROFILE and code != 0 and private is not None:
-        # Every helper has reaped its controlled process group before returning.
-        # Cleanup may retain more than capacity only when required provenance
-        # itself cannot fit; that is an explicit failure, never a budget claim.
         try:
+            groups = proof_api.process_groups
+            if primary_group and primary_group.get("status") != "ABSENT" \
+                    or any(group["status"] != "ABSENT" for group in groups) or selected_groups_unproven:
+                raise ValueError("BUILD_GROUP_INCOMPLETE: no task-side mutation; "
+                                 "defer retention to exact stopped-and-removed host fallback")
             result["derived_failure_retention"] = private.retain_failed_products(
                 output, evidence_api(), sealed_private=sealed_private, sealed_selected=sealed_selected,
                 private_proof=private_proof, deadline=deadline)

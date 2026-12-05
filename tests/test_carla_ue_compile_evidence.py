@@ -1009,6 +1009,72 @@ class SelectedEvidenceTest(unittest.TestCase):
             self.assertEqual(product.stat().st_size, 256 - 128 - len(raw))
             self.assertLessEqual(evidence._selected_sizes(context), 256 - 128)
 
+    def test_failure_mutation_gate_absent_and_exact_true_preserve_legacy_cleanup(self):
+        for mode in ("absent", "true"):
+            with self.subTest(mode=mode), tempfile.TemporaryDirectory(prefix="selected gate allowed ") as temporary:
+                fixture = Fixture(Path(temporary))
+                gate = mock.Mock(return_value=True)
+                if mode == "true":
+                    fixture.api.allow_partial_mutation = gate
+                def failed(context):
+                    put(context.output / "selected/compile-evidence.json", b"old success-name bytes")
+                    put(context.output / "selected/action-00-compile-exit.json", b'{"kind":"compile","exit":7}\n')
+                    put(context.output / "selected/bulk.o", bytes(8192))
+                    raise ValueError("ORIGINAL_COLLECTION_REJECTION")
+                with mock.patch.object(evidence, "_collect", side_effect=failed), \
+                        mock.patch.object(evidence, "DERIVED_BYTES", 4096), \
+                        self.assertRaisesRegex(ValueError, "ORIGINAL_COLLECTION_REJECTION"):
+                    fixture.collect()
+                selected = fixture.output / "selected"
+                self.assertFalse((selected / "compile-evidence.json").exists())
+                self.assertTrue((selected / "compile-incomplete.json").exists())
+                self.assertEqual((selected / "action-00-compile-exit.json").read_bytes(),
+                                 b'{"kind":"compile","exit":7}\n')
+                self.assertLess((selected / "bulk.o").stat().st_size, 8192)
+                self.assertEqual(gate.call_count, mode == "true")
+
+    def test_refused_malformed_or_throwing_failure_gate_performs_zero_cleanup_mutation(self):
+        class BoolLike:
+            def __bool__(self):
+                return True
+        callbacks = [mock.Mock(return_value=value) for value in (False, 0, 1, None, BoolLike())]
+        callbacks += [False, mock.Mock(side_effect=RuntimeError("gate unavailable")),
+                      mock.Mock(side_effect=SystemExit("gate exited")), mock.Mock(side_effect=KeyboardInterrupt())]
+        for callback in callbacks:
+            with self.subTest(callback=callback), tempfile.TemporaryDirectory(prefix="selected gate denied ") as temporary:
+                fixture = Fixture(Path(temporary))
+                fixture.api.allow_partial_mutation = callback
+                original = {"compile-evidence.json": b"old success-name bytes",
+                            "action-00-compile-exit.json": b'{"kind":"compile","exit":7}\n',
+                            "bulk.o": bytes(8192)}
+                def failed(context):
+                    for name, data in original.items():
+                        put(context.output / "selected" / name, data)
+                    raise ValueError("ORIGINAL_COLLECTION_REJECTION")
+                with mock.patch.object(evidence, "_collect", side_effect=failed), \
+                        mock.patch.object(evidence.os, "unlink") as unlink, \
+                        mock.patch.object(evidence.os, "ftruncate") as truncate, \
+                        mock.patch.object(evidence, "_bound_partial") as partial, \
+                        mock.patch.object(fixture.api, "write_new") as write, \
+                        self.assertRaisesRegex(ValueError, "ORIGINAL_COLLECTION_REJECTION.*"
+                                               "SELECTED_FAILURE_PARTIAL_MUTATION_DEFERRED.*retention-INCOMPLETE"):
+                    fixture.collect()
+                unlink.assert_not_called()
+                truncate.assert_not_called()
+                partial.assert_not_called()
+                write.assert_not_called()
+                selected = fixture.output / "selected"
+                self.assertEqual({path.name: path.read_bytes() for path in selected.iterdir()}, original)
+                if callable(callback):
+                    callback.assert_called_once_with()
+
+    def test_success_never_evaluates_failure_mutation_gate(self):
+        gate = mock.Mock(side_effect=AssertionError("success evaluated a failure gate"))
+        self.fixture.api.allow_partial_mutation = gate
+        with mock.patch.object(evidence, "_collect", return_value={"synthetic_success": True}):
+            self.assertEqual(self.fixture.collect(), {"synthetic_success": True})
+        gate.assert_not_called()
+
     def test_compound_exhaustion_preserves_nonzero_and_signal_with_incomplete_record(self):
         fixture = self.fixture
         fixture.api.MAX_JSON = 512

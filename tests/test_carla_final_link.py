@@ -32,6 +32,8 @@ build = load("t7_build_fixtures", ROOT / "tests/test_carla_isolated_build.py")
 task, runner = build.task, build.launcher
 link = load("t7_link_helper", ROOT / "scripts/carla/ue_final_link_evidence.py")
 SYMBOLS = ("pthread_create", "pthread_join", "_ZNSt3__16thread4joinEv")
+# Parent task-limit mocks must not disable the child's real pre-exec limits.
+SET_CHILD_LIMIT = resource.setrlimit
 
 
 def fixture_elf(*, machine=183, kind=2, symbols=SYMBOLS, undefined=False):
@@ -63,10 +65,10 @@ def fixture_elf(*, machine=183, kind=2, symbols=SYMBOLS, undefined=False):
 
 def child_limits():
     os.sched_setaffinity(0, sorted(os.sched_getaffinity(0))[:2])
-    resource.setrlimit(resource.RLIMIT_AS, (1024**3, 1024**3))
-    resource.setrlimit(resource.RLIMIT_CPU, (3, 3))
-    resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
-    resource.setrlimit(resource.RLIMIT_FSIZE, (16 * 1024**2, 16 * 1024**2))
+    SET_CHILD_LIMIT(resource.RLIMIT_AS, (1024**3, 1024**3))
+    SET_CHILD_LIMIT(resource.RLIMIT_CPU, (3, 3))
+    SET_CHILD_LIMIT(resource.RLIMIT_CORE, (0, 0))
+    SET_CHILD_LIMIT(resource.RLIMIT_FSIZE, (16 * 1024**2, 16 * 1024**2))
 
 
 class FinalLinkTests(unittest.TestCase):
@@ -283,12 +285,14 @@ class FinalLinkTests(unittest.TestCase):
                     for patch in patches:
                         stack.enter_context(patch)
                     result = self.execute()
-                self.assertEqual(result["status"], "BUILD_TASK_FAILED", result["errors"])
+                self.assertEqual(result["status"], "ISOLATED_BUILD_FAILED" if mode == "disk" else "BUILD_TASK_FAILED",
+                                 result["errors"])
                 self.assertEqual(result["task_result"]["ubt_exit"], 0)
                 retention = result["task_result"]["derived_failure_retention"]
-                self.assertEqual(retention["status"], "BOUNDED_FAILURE_PRODUCTS")
-                self.assertTrue(retention["sealed_private_preserved"])
-                self.assertTrue(retention["sealed_selected_preserved"])
+                self.assertEqual(retention["status"], "INCOMPLETE")
+                self.assertIn("BUILD_GROUP_INCOMPLETE", retention["error"])
+                self.assertEqual(result["host_failure_retention"]["status"],
+                                 "INCOMPLETE" if mode == "disk" else "BOUNDED_HOST_FAILURE_PRODUCTS")
                 self.assertTrue(result["cleaned"])
                 output = Path(result["attempt_dir"]) / "output"
                 if mode in ("exit", "timeout"):
@@ -377,7 +381,7 @@ class FinalLinkTests(unittest.TestCase):
             fixture.link_mode = "tool-drift"
             result = self.execute()
             self.assertEqual(result["status"], "BUILD_TASK_FAILED", result["errors"])
-            self.assertIn("tool drift", result["task_result"]["errors"][-1]["error"])
+            self.assertTrue(any("tool drift" in error["error"] for error in result["task_result"]["errors"]))
         for mode in ("missing", "forged"):
             with self.subTest(mode=mode), self.case():
                 def mutate(value, docker):

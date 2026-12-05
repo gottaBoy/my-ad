@@ -17,6 +17,7 @@ import struct
 import subprocess
 import time
 import xml.etree.ElementTree as ET
+import zlib
 
 
 PROFILE = "ue-gbh-compile-link-20261205"
@@ -37,7 +38,7 @@ MAX_FILES = 20000
 MAX_PROJECTS = 512
 OUTPUT = "Engine/Binaries/DotNET/UnrealBuildTool"
 MAX_DERIVED = 16 * 1024**3
-CATALOG_IDENTITY = {"bytes": 1615, "sha256": "2968281bce4dd40c8b151596ba7adf8a0a129f233a799df5eab6004029848422"}
+CATALOG_IDENTITY = {"bytes": 1614, "sha256": "d4ee6d2da98ec2edd69c5ba80a151e09124de92f386207f683ce63a16128e0e1"}
 ASSET_RESEARCH_BYTES = 4 * 1024**2
 ASSET_RESEARCH_FILES = 256
 ASSET_PACKAGE_FILES = 32768
@@ -441,10 +442,62 @@ def proposed_sources(base):
 
 
 def source_patch(base, treated):
-    return "".join("".join(difflib.unified_diff(
-        base[path].decode("utf-8").splitlines(keepends=True),
-        treated[path].decode("utf-8").splitlines(keepends=True),
-        fromfile="a/" + path, tofile="b/" + path)) for path in PATHS).encode()
+    """Standard Git binary delta records; the artifact is directly git-applicable."""
+    require(set(base) == set(treated) == set(PATHS), "fixed binary patch source set")
+    def varint(value):
+        data = bytearray()
+        while value >= 128:
+            data.append((value & 127) | 128)
+            value >>= 7
+        return bytes(data + bytes([value]))
+    def delta(one, two):
+        left, right = one.splitlines(keepends=True), two.splitlines(keepends=True)
+        offsets = [0]
+        for line in left:
+            offsets.append(offsets[-1] + len(line))
+        result = bytearray(varint(len(one)) + varint(len(two)))
+        def insert(data):
+            for start in range(0, len(data), 127):
+                block = data[start:start + 127]
+                result.append(len(block))
+                result.extend(block)
+        def copy(offset, size):
+            while size:
+                take = min(size, 0xffffff)
+                command, operands = 128, bytearray()
+                for index in range(4):
+                    value = (offset >> (8 * index)) & 255
+                    if value:
+                        command |= 1 << index
+                        operands.append(value)
+                for index in range(3):
+                    value = (take >> (8 * index)) & 255
+                    if value:
+                        command |= 1 << (4 + index)
+                        operands.append(value)
+                result.append(command)
+                result.extend(operands)
+                offset, size = offset + take, size - take
+        # Operates only on the three already-pinned small source blobs.
+        for tag, first, last, start, end in difflib.SequenceMatcher(
+                None, left, right, autojunk=False).get_opcodes():
+            if tag == "equal":
+                copy(offsets[first], offsets[last] - offsets[first])
+            elif tag in ("replace", "insert"):
+                insert(b"".join(right[start:end]))
+        compressed = zlib.compress(bytes(result))
+        lines = []
+        for start in range(0, len(compressed), 52):
+            block = compressed[start:start + 52]
+            marker = 64 + len(block) if len(block) <= 26 else 70 + len(block)
+            lines.append(bytes([marker]) + base64.b85encode(block, pad=True) + b"\n")
+        return b"delta " + str(len(result)).encode() + b"\n" + b"".join(lines) + b"\n"
+    def blob(data):
+        return hashlib.sha1(b"blob " + str(len(data)).encode() + b"\0" + data).hexdigest()
+    return b"".join(
+        (f"diff --git a/{path} b/{path}\nindex {blob(base[path])}..{blob(treated[path])} 100644\n"
+         "GIT binary patch\n").encode() + delta(base[path], treated[path]) + delta(treated[path], base[path])
+        for path in PATHS) + b"# Fixed private UBT source proposal; no runtime execution permission.\n"
 
 
 def fixed_command():
@@ -962,6 +1015,22 @@ def offline_closure(root, api, *, deadline):
         path = Path(os.path.normpath(parent / operand.replace("\\", "/")))
         require(path.is_relative_to(root / PROGRAMS), "project/import escapes fixed Programs source")
         return path
+    def document(data):
+        require(b"<!DOCTYPE" not in data.upper() and b"<!ENTITY" not in data.upper(), "XML entity input")
+        element = ET.fromstring(data)
+        require(element.tag.rsplit("}", 1)[-1] == "Project", "MSBuild project root")
+        for node in element.iter():
+            tag = node.tag.rsplit("}", 1)[-1]
+            require(tag.lower() != "sdk" and not any(
+                key.rsplit("}", 1)[-1].lower() in ("sdk", "sdks", "sdkversion", "minimumversion")
+                or "sdk" in key.rsplit("}", 1)[-1].lower() for key in node.attrib),
+                "implicit/declared MSBuild SDK closure is not independently frozen")
+            require("sdk" not in tag.lower(), "SDK property/element closure is not independently frozen")
+            for text in [node.text or "", *node.attrib.values()]:
+                require(not any(name in text.lower() for name in (
+                    "msbuildsdk", "sdk.props", "sdk.targets", "sdkresolvers", "dotnet_msbuild_sdk_resolver")),
+                    "implicit SDK import/property closure is not independently frozen")
+        return element
     while pending:
         project = pending.pop()
         if project in projects:
@@ -969,9 +1038,7 @@ def offline_closure(root, api, *, deadline):
         require(len(projects) < MAX_PROJECTS, "project closure count")
         projects.append(project)
         data = read(project)
-        require(b"<!DOCTYPE" not in data and b"<!ENTITY" not in data, "XML entity input")
-        element = ET.fromstring(data)
-        require(element.tag.rsplit("}", 1)[-1] == "Project", "MSBuild project root")
+        element = document(data)
         for node in element.iter():
             tag = node.tag.rsplit("}", 1)[-1]
             require(tag not in ("Exec", "UsingTask", "Target"), "unaudited MSBuild executable target/task")
@@ -985,7 +1052,7 @@ def offline_closure(root, api, *, deadline):
             elif tag == "Import":
                 imported = relative(project.parent, node.attrib.get("Project"))
                 imported_data = read(imported)
-                imported_xml = ET.fromstring(imported_data)
+                imported_xml = document(imported_data)
                 require(all(child.tag.rsplit("}", 1)[-1] not in ("Exec", "UsingTask", "Target", "Import")
                             for child in imported_xml.iter()), "unaudited nested MSBuild import/target")
         assets = project.parent / "obj/project.assets.json"
@@ -997,7 +1064,7 @@ def offline_closure(root, api, *, deadline):
             "offline NuGet closure is not independently sealed; external /root cache is forbidden")
         for suffix in (".nuget.g.props", ".nuget.g.targets"):
             generated = project.parent / "obj" / (project.name + suffix)
-            xml = ET.fromstring(read(generated))
+            xml = document(read(generated))
             require(all(child.tag.rsplit("}", 1)[-1] not in ("Exec", "UsingTask", "Target", "Import")
                         for child in xml.iter()), "unaudited generated package import/target")
         # An assets manifest is not a source inventory. Enumerate only the declared
@@ -1096,11 +1163,30 @@ def generated_manifest(path, api):
     return dict(sorted(result.items()))
 
 
-def build_private_ubt(roots, output, *, task_api, deadline, initial_free, catalog, patch):
+def expected_dotnet_identity(value):
+    require(type(value) is dict and set(value) == {"image_id", "path", "resolved_path", "bytes", "sha256"}
+            and value["image_id"] == IMAGE_ID and value["path"] == "/usr/share/dotnet/dotnet"
+            and type(value["resolved_path"]) is str and value["resolved_path"].startswith("/usr/")
+            and value["resolved_path"] == str(PurePosixPath(value["resolved_path"]))
+            and ".." not in PurePosixPath(value["resolved_path"]).parts
+            and "\\" not in value["resolved_path"]
+            and not any(ord(character) <= 32 or ord(character) == 127 for character in value["resolved_path"]),
+            "missing/malformed authoritative fixed-image dotnet evidence")
+    result = {key: value[key] for key in ("bytes", "sha256")}
+    require(type(result["bytes"]) is int and 0 < result["bytes"] <= 8 * 1024**3
+            and type(result["sha256"]) is str and re.fullmatch(r"[0-9a-f]{64}", result["sha256"]),
+            "authoritative dotnet evidence content identity types/bounds")
+    return result
+
+
+def build_private_ubt(roots, output, *, task_api, deadline, initial_free, catalog, patch, expected_dotnet=None):
     """Build only new private source and outputs; callers must keep the shared budget."""
     api, root = task_api, roots["ue"]
     require(Path(output) == EXECUTION_OUTPUT and roots == api.ROOTS, "fixed bootstrap execution roots")
     require(time.monotonic() < deadline, "bootstrap total deadline")
+    dotnet = expected_dotnet_identity(expected_dotnet)
+    require(same(api.file_identity(Path(expected_dotnet["resolved_path"]), owned=False, deadline=deadline), dotnet),
+            "bootstrap tool differs from authoritative fixed-image dotnet identity")
     api.check_disk_budget(output, initial_free)
     base = {path: api.read_bytes(root / path, api.MAX_JSON) for path in PATHS}
     treated = proposed_sources(base)
@@ -1132,7 +1218,7 @@ def build_private_ubt(roots, output, *, task_api, deadline, initial_free, catalo
         "source_inputs": closure, "command": fixed_command(), "cwd": str(PRIVATE / "source"),
         "environment": api.build_environment(), "exit": None, "outputs": {},
         "status": "PRIVATE_UBT_BUILD_INCOMPLETE",
-        "dotnet": api.file_identity(Path("/usr/share/dotnet/dotnet"), owned=False, deadline=deadline),
+        "dotnet": dotnet,
         "snapshot_version": api.file_identity(root / "Engine/Build/Build.version", deadline=deadline),
     }
     try:
@@ -1140,7 +1226,9 @@ def build_private_ubt(roots, output, *, task_api, deadline, initial_free, catalo
             process = subprocess.Popen(
                 fixed_command(), cwd=PRIVATE / "source", env=api.build_environment(),
                 stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True)
+            group, build_failure = None, None
             try:
+                group = api.capture_process_group(process)
                 with selectors.DefaultSelector() as selector:
                     selector.register(process.stdout, selectors.EVENT_READ, stdout)
                     selector.register(process.stderr, selectors.EVENT_READ, stderr)
@@ -1157,18 +1245,19 @@ def build_private_ubt(roots, output, *, task_api, deadline, initial_free, catalo
                                 key.data.write(block)
                                 key.data.flush()
                 process.wait(timeout=max(0.001, deadline - time.monotonic()))
+            except (OSError, ValueError, subprocess.SubprocessError) as error:
+                build_failure = error
+                raise
             finally:
-                require(type(process.pid) is int and process.pid > 1
-                        and process.pid not in (os.getpid(), os.getpgrp(), os.getsid(0)), "unsafe bootstrap PID")
-                try:
-                    os.killpg(process.pid, signal.SIGKILL)
-                except ProcessLookupError:
-                    pass
-                process.wait(timeout=10)
-                context["exit"] = process.returncode
+                if group is not None:
+                    api.finish_process_group(process, group, deadline=deadline)
+                context["exit"] = process.returncode if type(process.returncode) is int else None
                 process.stdout.close()
                 process.stderr.close()
-                api.write_json(PRIVATE / "build-exit.json", {"exit": process.returncode})
+                api.write_json(PRIVATE / "build-exit.json", {"exit": context["exit"]})
+                require(group is not None and group["status"] == "ABSENT",
+                        str(build_failure or "") + "; bootstrap process group absence unproven; "
+                        "defer mutation to removed-container host")
         require(context["exit"] == 0, "real offline bootstrap failed")
         generated = PRIVATE / "source" / OUTPUT
         products = generated_manifest(generated, api)
@@ -1186,8 +1275,8 @@ def build_private_ubt(roots, output, *, task_api, deadline, initial_free, catalo
         require(context["outputs"] == products, "private bin differs from real build output")
         for relative, expected in closure["files"].items():
             require(api.file_identity(root / relative) == expected, "snapshot build source changed")
-        require(api.file_identity(Path("/usr/share/dotnet/dotnet"), owned=False, deadline=deadline) ==
-                context["dotnet"], "bootstrap dotnet tool changed")
+        require(same(api.file_identity(Path(expected_dotnet["resolved_path"]), owned=False, deadline=deadline),
+                     dotnet), "bootstrap dotnet tool changed")
         context["status"] = "PRIVATE_UBT_BUILT"
         require(len((json.dumps(context, indent=2, sort_keys=True) + "\n").encode()) <= api.MAX_JSON,
                 "private manifest JSON bound")
@@ -1198,10 +1287,12 @@ def build_private_ubt(roots, output, *, task_api, deadline, initial_free, catalo
         raise
 
 
-def validate_private_ubt(output, roots, descriptor, *, task_api, catalog, patch, deadline=None):
+def validate_private_ubt(output, roots, descriptor, *, task_api, catalog, patch, deadline=None,
+                         expected_dotnet=None):
     api, output = task_api, Path(output)
     deadline = deadline if deadline is not None else time.monotonic() + 1800
     require(time.monotonic() < deadline, "private validation total deadline")
+    dotnet = expected_dotnet_identity(expected_dotnet)
     require(type(descriptor) is dict and set(descriptor) == {"path", "bytes", "sha256"}
             and descriptor["path"] == "private-ubt/private-ubt.json", "private tool descriptor")
     path = output / descriptor["path"]
@@ -1216,6 +1307,7 @@ def validate_private_ubt(output, roots, descriptor, *, task_api, catalog, patch,
             and value["command"] == fixed_command() and value["cwd"] == str(PRIVATE / "source")
             and value["environment"] == api.build_environment() and type(value["exit"]) is int
             and value["exit"] == 0 and value["status"] == "PRIVATE_UBT_BUILT", "private tool execution identity")
+    require(same(value["dotnet"], dotnet), "private provenance dotnet differs from authoritative fixed image tool")
     require(same(value["catalog"], identity(json.dumps(catalog, sort_keys=True).encode()))
             and same(value["patch"], identity(patch)) and same(value["patch"], catalog["patch"]),
             "private tool source catalog/patch")
@@ -1223,6 +1315,9 @@ def validate_private_ubt(output, roots, descriptor, *, task_api, catalog, patch,
     require(same(value["source_inputs"], closure), "private tool source closure changed")
     base = {name: api.read_bytes(roots["ue"] / name, api.MAX_JSON) for name in PATHS}
     treated = proposed_sources(base)
+    for row in catalog["changes"]:
+        require(same(identity(base[row["path"]]), row["base"])
+                and same(identity(treated[row["path"]]), row["treated"]), "private validation source cohort drift")
     require(source_patch(base, treated) == patch, "private proposal changed")
     for name, expected in closure["files"].items():
         local = output / "private-ubt/source" / name

@@ -222,7 +222,14 @@ class Fixture:
             return value
         def build(out, **kwargs):
             self.build_options = kwargs
+            if "group_state" in kwargs:
+                kwargs["group_state"].update(status="ABSENT", synthetic_fixture_only=True)
             return self.build(out, mode)
+        real_identity = task.file_identity
+        def identity(path, *args, **kwargs):
+            if profile == task.COMPILE_LINK_PROFILE and path == task.DOTNET:
+                return {key: fake_tools()["dotnet"][key] for key in ("bytes", "sha256")}
+            return real_identity(path, *args, **kwargs)
         builtin_loader = mock.patch.object(
             task, "load_image_builtins",
             side_effect=lambda **kwargs: task.image_builtin_inputs(
@@ -249,6 +256,7 @@ class Fixture:
                 mock.patch.object(task, "HERE", output.parent / "input"), \
                 builtin_loader, \
                 archive_loader, \
+                mock.patch.object(task, "file_identity", side_effect=identity), \
                 mock.patch.object(task.resource, "setrlimit"), \
                 mock.patch.object(task.resource, "getrlimit", return_value=(task.process_fsize(profile),) * 2), \
                 mock.patch.object(task.shutil, "disk_usage", return_value=FREE_SPACE):
@@ -391,7 +399,11 @@ class FakeDocker:
         if self.timeout:
             self.running = True
             raise subprocess.TimeoutExpired("fake attached build", task.MAX_SECONDS)
-        result, self.exit = self.fixture.task_run(self.attempt / "output", self.mode, self.profile)
+        if self.profile == task.COMPILE_LINK_PROFILE:
+            with mock.patch.object(task.sys, "stdout", SimpleNamespace(buffer=stdout)):
+                result, self.exit = self.fixture.task_run(self.attempt / "output", self.mode, self.profile)
+        else:
+            result, self.exit = self.fixture.task_run(self.attempt / "output", self.mode, self.profile)
         if self.result_mutation:
             self.result_mutation(result, self)
             (self.attempt / "output/task-result.json").write_text(json.dumps(result))

@@ -553,7 +553,10 @@ def run_link(context, command):
             [command[0], "@" + str(output / "link/final.rsp")],
             cwd=context.roots["ue"] / CWD, env=api.build_environment(),
             stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True)
+        group = None
+        context.group_absent = False
         try:
+            group = api.capture_process_group(process)
             with selectors.DefaultSelector() as selector:
                 selector.register(process.stdout, selectors.EVENT_READ, stdout)
                 selector.register(process.stderr, selectors.EVENT_READ, stderr)
@@ -571,18 +574,15 @@ def run_link(context, command):
         except (OSError, ValueError, subprocess.SubprocessError) as error:
             failure = error
         finally:
-            pid = process.pid
-            require(type(pid) is int and pid > 1 and pid not in (os.getpid(), os.getpgrp(), os.getsid(0)),
-                    "unsafe link process group PID")
-            try:
-                os.killpg(pid, signal.SIGKILL)
-            except ProcessLookupError:
-                pass
-            process.wait(timeout=10)
-            raw_exit = process.returncode
+            if group is not None:
+                api.finish_process_group(process, group, deadline=context.deadline)
+                context.group_absent = group["status"] == "ABSENT"
+            raw_exit = process.returncode if type(process.returncode) is int else None
             process.stdout.close()
             process.stderr.close()
             api.write_json(output / "link/exit.json", {"kind": "final-link", "exit": raw_exit})
+            require(context.group_absent, str(failure or "") + "; link process group absence unproven; "
+                    "no mutation before removed-container host fallback")
     if failure is not None:
         raise failure
     require(raw_exit == 0, "real final-link exit " + str(raw_exit))
@@ -695,6 +695,12 @@ def collect_final_link_evidence(roots, output, before, after, *, deadline, initi
                                      deadline=deadline)
         return descriptor
     except (OSError, ValueError, subprocess.SubprocessError) as error:
+        if getattr(context, "group_absent", True) is not True \
+                or getattr(task_api, "unproven_selected_groups", False):
+            task_api.write_json(context.output / "link/link-incomplete.json", {
+                "status": "FINAL_LINK_INCOMPLETE", "reason": str(error)[:4096],
+                "retention": "DEFERRED_TO_REMOVED_CONTAINER_HOST"})
+            raise ValueError(str(error) + "; FINAL_LINK_FAILURE_RETENTION_INCOMPLETE: writer group unconfirmed") from error
         with task_api.directory_fd(context.output / "link") as directory:
             try:
                 os.unlink("link-evidence.json", dir_fd=directory)
