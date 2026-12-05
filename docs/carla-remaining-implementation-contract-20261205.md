@@ -1094,6 +1094,26 @@ Makefile44441B/eed2f314f8f690d763093838de02fb5082abc72debf05bbabd895360ef51b9f0�
 此前待组合独审的一批本地实现/记录现在可推送；没有新的生产运行权限，
 实际daemon语义fixture计划与Device/context源码续查继续，16项主验收不变。
 
+作者Device续报告ea48a52以f15ea18保存，17960B/
+914ab970e2ddad3ebfb48d7b542849034c64ace3281651e4f45db3bb68c73ead。
+Device getter、独立/别名compute与worker创建/删除次序已定位，context先于Device尾部删除，
+仅Device存活不能认证context返回尾部；没有因此确认UAF或实施新API。
+Context头15355B/4885b50ff1226fa96965266dc05d2105b10d08339af65fc797cbb23fe796ca26
+与固定UE blob319c3369ed59794963763ff2a5f30dd347dae3a2一致，三源首末身份不变。
+作者累计ORIGINAL4911350B、Git独立15355B、engine正文395050B，
+含repo checker/文档验证的更宽正文上界876278B<1MiB，25文本检查仅作来源辅助。
+ctx_82433206f412/task_1727402df30a独审64bc/ea48两报告，
+固定六源总390625B一次；当前dispatch原源<=1MiB、其他repo/cache<=2MiB，
+前两次独审1072197+458394B历史分开保留，无新目录或include扫描。
+
+作者收束任务ctx_6d0bc25b85e5/task_ba65fb6bec40只追加
+RHI/Public/RHIContext.h34123B，先nofollow/stat与原metadata匹配，
+首末两读加68246B后ORIGINAL最多4979596B，仍<=5MiB；Git同路径一次34123B另记，
+当前dispatch全部正文<=1MiB/旧cache<=384KiB，unique59到61/unique4MiB不变。
+只核对实际setter/command-list保存清除/breadcrumb及已缓存执行尾部，
+最后交局部验收表与最多三条具体实施/验证TODO，缺真实caller/寿命证据不扩API。
+无native/UE/Docker/SDK/GPU或14/41/82/38生产预算变化，主16项仍开放。
+
 各作者提交窄实现、测试、实际不足和关联源码身份，协调者安排独立审查。
 T5 完成必须是本轮实际阻塞已修复并验证；单纯记录失败只完成一次实验记录，
 不能勾选“问题已解决”或“全部能力完成”。

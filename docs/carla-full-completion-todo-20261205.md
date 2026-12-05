@@ -101,7 +101,7 @@ flowchart TD
 | 角色 | 当前实际任务与状态 | 文件边界 |
 | --- | --- | --- |
 | A：元数据修正/复审 | 离线实现/独审 `b61e53b` / `a0ac91e` 已合入；夹具计划 `ctx_3401819d7650` | 主线16方法通过/4.572秒，仅PARSED_ONLY；生产cohort/capture不改 |
-| B：入口/初始化 | 两续报告独审 `4c74484`；Bypass/default getter报告 `d9a15ad`，Device续查 `ctx_ee00be0ddcfb` | 已知default getter到Device immediate context；成员/返回寿命和parallel getter仍开放，最新报告待独审 |
+| B：入口/初始化 | Device报告 `f15ea18`；两新报告独审 `ctx_82433206f412`，接口收束 `ctx_6d0bc25b85e5` | 已定位context先于Device删除的源级次序，待独审；返回尾部/parallel getter/compute仍开放 |
 | C：跨模块与回调前提 | 最终实现 `98a2e31`、复审 `bd0abd4` 已合入 | W/唯一CPP新pin接线已完成；UE统一宏/安装/ABI仍开放 |
 | D：默认关闭验收入口 | 产品实现/独审、测试隔离 `31db8af` 与组合独审 `98f33ce` 已合入 | 主线独立入口29方法/3.617秒通过；产品五触发与测试污染触发关闭，真实server/地图/cohort未绑定 |
 | 协调者 | 总清单、接口决定、独审派发、合并、Makefile、学习记录、最终输入冻结 | 不覆盖作者分支或既有使用输入；继续安排传递callback与后续依赖任务 |
@@ -195,6 +195,13 @@ root最终29方法/0skip/3.617秒/exit0，不与先前28相加。
 组合独审 `1709cb0` 以 `98f33ce` 合入，无新具体发现，共享污染触发关闭；
 12独立无进程方法/0skip/0.061秒/exit0，不与root29/16或内层plan调用相加。
 未执行完整test-local，只验证了针对共享loader资源不变的回归。
+
+Device/context续报告作者 `ea48a52` 以 `f15ea18` 保存，新增观察是：
+getter直接借用Device持有的ImmediateContext，正常Destroy先删除context再继续Device尾部。
+所以Device仍存活不单独证明借出context仍有效；这不是已确认UAF或生产API修正。
+`64bcf68` 与 `ea48a52` 正在一起独审。
+下一轮仅补固定RHIContext.h34123B，核对setter/command-list保存与清除contract，
+并收束这条局部分支的已证/未知及最多三项具体下一TODO，不自动扩Construction。
 
 ## 保全与记录
 

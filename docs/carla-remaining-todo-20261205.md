@@ -7,7 +7,8 @@
 最新：A最终metadata实现/复审以 `6c3c2ed` / `9734c3e` 合入；
 C最终W/provider实现/复审以 `98a2e31` / `bd0abd4` 合入；
 B PARTIAL Ready与各调用图已保存，两续报告独审以 `4c74484` 合入；
-Bypass/default getter报告 `d9a15ad` 待独审，Device/context寿命任务 `ctx_ee00be0ddcfb` 继续。
+Bypass/Device报告 `d9a15ad` / `f15ea18` 由 `ctx_82433206f412` 独审；
+公共context接口收束任务 `ctx_6d0bc25b85e5` 继续，未修改生产API。
 D准备实现 `a723703`、最终独审 `828409e` 已合入，五个具体触发复审闭环；
 测试隔离 `31db8af` 与固定入口组合独审 `98f33ce` 已闭环，
 主目录最终29项/3.617秒通过；没有执行完整test-local或真实CARLA。
@@ -424,3 +425,4 @@ OOMKilled=false、RestartCount=0、Pid=0、Running=false。
 - [context两续报告独立局部审查](carla-command-list-callgraphs-independent-review-20261206.md)
 - [Bypass与Vulkan default getter续查](carla-bypass-context-getters-callgraph-20261205.md)
 - [固定CPU入口与共享loader组合独审](carla-cpu-suite-entry-independent-review-20261206.md)
+- [Device context成员与初始化/销毁尾部](carla-device-context-lifetime-callgraph-20261205.md)

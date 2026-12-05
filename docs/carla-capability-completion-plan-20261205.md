@@ -40,7 +40,7 @@ T9准备代码集成后，新独立入口28项通过、无skip、3.622秒，不�
 | T7 工具/链接与独审修正 | 离线profile实现/独审 `b61e53b` / `a0ac91e` 已合入，夹具计划 `ctx_3401819d7650` | 主线16项通过，仅未验证解析；生产parser未改，真实daemon/闭包/工具/链接未完成 |
 | T5 实际 callback 转换错误 | 实现 `1b0f429`，独审 `1c46440` | StringCast 修正及 setup 回归已合入；最终新 cohort 实际编译仍待完成 |
 | T8.4 InitGPU/bootstrap/分阶段清理 | 最终实现 `0453bfb`，复审 `e2d0b3d` | 首批生命周期代码已合入，原P2独立复审关闭；整项T8.4及最终引擎验证仍开放 |
-| T8入口/bootstrap | 两续报告独审 `4c74484`，最新报告 `d9a15ad`，Device续查 `ctx_ee00be0ddcfb` | 默认getter已到Device，实际返回/销毁尾部、parallel getter/compute/registry仍开放 |
+| T8入口/bootstrap | Device报告 `f15ea18`，独审 `ctx_82433206f412`，公共接口收束 `ctx_6d0bc25b85e5` | 已定位context先于Device删除；返回尾部/parallel getter/compute/registry仍开放，最新报告待审 |
 | T8跨模块/回调前提 | C实现 `98a2e31`、复审 `bd0abd4` | 模式P2关闭，主线host组合492通过；最终UE安装/宏/ABI仍未通过 |
 | T9.1默认关闭验收入口 | 产品实现/独审与测试隔离组合独审 `98f33ce` 已合入 | 产品五触发/测试污染触发关闭，独立入口29项通过；真实版本/地图/服务端/cohort未绑定 |
 

@@ -376,6 +376,13 @@ PARSED_ONLY/SEMANTICS_UNVERIFIED，三个执行授权都为false。
 这也解释了为什么测试限制应放在独立入口：测试保护本次任务时，
 不能意外改变随后其他本地测试可用的资源。
 
+最新[Device/context续查](carla-device-context-lifetime-callgraph-20261205.md)正在独审：
+Device拥有ImmediateContext，但正常销毁会先删除context，之后Device还继续清理其他成员。
+因此，使用getter借来的context指针，需要保护到最后一次使用结束；
+只看到Device指针非空或对象仍存活不能证明这段使用有效。
+这是已定位的源级次序与待验证的保护要求，尚未确认实际悬空访问，也未修改API。
+下一步核对公共context接口如何保存、清除命令列表引用，再收束这条局部分支的具体TODO。
+
 ## InitGPU 新入口怎么看
 
 ```sh
