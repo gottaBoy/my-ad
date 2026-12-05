@@ -6,11 +6,12 @@ GPU/CARLA 实际运行沿用现有暂停状态；可以准备其代码、测试�
 
 ## 并行工作与冻结输入
 
-E5 `ctx_999b3dc6b05b` 正在执行真实新副本准备。
-最近被动进度 `2026-12-05T09:38:27.009Z` 为同一进程 50m03s，
-读 I/O 641002266940 B、写 I/O 225300601192 B；
-该计数不是复制百分比，不证明完整 prepared，UBT 尚未启动。
-后续只有实际 receipt/执行报告才能推进 T1 至 T4 的验收状态。
+E5 `ctx_999b3dc6b05b` 已完成真实新副本准备，4895 秒 / 原始退出 0。
+actual run 为 `baseline-20261205T084812Z-d4702f2c765e4af3bfa6652e1752a46e`，
+schema 2 / `ISOLATED_BASELINE_PREPARED` / errors 为空。
+来源、独立 inode 和完整 hash 验证为 true，atomic snapshot 仍 false。
+协调者独立核对小 receipt/overlay SHA 和四个封存文件大小；
+Agent 继续固定 runner，T2 至 T4 仍需各自实际执行结果。
 
 E5 继续使用 [执行前记录](carla-ue-compile-execution-preflight-20261205.md)
 中的六份固定执行文件及其 catalog/Git 输入。
@@ -168,6 +169,49 @@ T7 assets 初步读取为 328125 B /
 问题 `msg_436163e03bdc` 已授权继续有界读取八份引用项目/assets/import，
 冻结真实传递 union、父边、框架/RID/角色和缺失/逃逸诊断。
 实际 package 内容/提取/可读性尚未认证；未知 import 或额外依赖不能被省略成通过。
+
+传递声明实现随后以 `4adbf27` 提交于作者分支。
+独立声明报告 `config/carla/private-link-ubt-assets-20261205.json` 为
+824466 B / `35ad8f17e6367c4c482382e0f7ddaeae1624ee811504345ad511de733ac7e082`；
+它不是执行输入权威，状态 `DECLARED_ASSET_UNION_INCOMPLETE`：
+11 projects、123 package/version、4094 listed paths、1139 role records、75 parent edges，
+仍有 14 个未读 package import、139 runtime-target roles 及未知属性/SDK 求值。
+
+问题 `msg_530c5a459792` 已固定 14 个 metadata 路径的实现 API。
+路径只能从该报告的精确集合按严格整数 index 0..13 取得，
+移除 `/root/.nuget/packages/` 后映射到
+`attempt/input/private-ubt-package-metadata/<ID>/<version>/<relative>`，
+task 只读 `/task` 副本，不读取宿主或容器 `/root`，不提升 UID/caps/权限。
+每文件 64 KiB、合计 1 MiB、14 个文件；取证与此前各 image stream
+共享原 raw/metadata/payload/count/120s/磁盘预算，不新增通用 executor。
+
+portable manifest 的严格字段为：
+`schema_version=1,profile,status=METADATA_COPIED_UNEVALUATED,declaration,image_id,
+container_id,source_root,inspections,files,parent_evidence`。
+declaration 为上述完整报告 identity，source_root 为精确 `/root/.nuget/packages`，
+inspections 的 before/after 是保存的原始 bounded inspect JSON identity。
+files 按完整 source_path 排序，行只含 `source_path,relative_path,bytes,sha256`，
+要求精确 whitelist/path/整数/完整文件集；不序列化任意本地根目录。
+parent_evidence 绑定下一段固定 HEAD 取证的 exact schema/文件 identity，
+host 重新解析 raw 字节及所有派生字段，task 仅复核传入的只读 seal。
+只复制元数据不表示完整 closure，也不允许直接执行 XML targets。
+DTD/entities/property functions、UsingTask/Exec、未知 imports/properties/任意 targets
+均拒绝；新 import 需要更新精确 cohort 与审查。
+
+问题 `msg_695ba28bfbce` 另允许实现固定只读 Docker archive HEAD：
+只通过已有 `unix:///var/run/docker.sock`、受控 full container ID，
+对 14 路径导出的精确祖先集合逐项 before/after 查询。
+无请求体、不跟随 redirect，不开放其他 socket/HTTP endpoint/CLI。
+每个 path 必须规范且无尾随 slash 或 `/.`，检查每个祖先作为最终叶节点的
+directory/symlink/linkTarget/name/mode；Go FileMode 高位不能当作 POSIX mode 解析。
+raw HTTP header 16 KiB、decoded stat JSON 8 KiB、严格字段与重复键/base64/状态码检查，
+最多两倍固定祖先数请求；请求、raw response 与保留 metadata 仍计入原共享预算。
+保留 exact raw HEAD 字节、路径、parsed stat 与完整容器前后身份，host 独立复核。
+该 stat 不含 inode/dev/ctime，不宣称原子目录快照，也不防御外部特权 Docker 篡改。
+必须记录实际服务端 API/build 信息和支持语义，未知/不支持时保持未完成。
+源码语义核对限于公开 Docker API 与 Moby v27.5.1 `containerFSView.Stat` 的 Lstat 行为，
+没有用它证明本机 daemon 一定是该版本。
+当前只实现/fixture，没有实际 Docker metadata 请求、package 提取或工具 bootstrap。
 
 T7 作者须交付可运行代码及聚焦测试，不能仅交付本节的另一份计划。
 最终 canonical 更新导致 catalog 改版时，由协调者串接冻结与执行，

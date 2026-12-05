@@ -1,12 +1,11 @@
 # CARLA 剩余待办
 
 更新日期：2026-12-05。当前执行 Agent 为 `ctx_999b3dc6b05b`，
-复用 `carla-ue-compile-plan` 工作区。最近被动进度
-`2026-12-05T10:03:56.044Z` 为同一准备进程 1h15m31s，
-读字符 I/O 1091384128950 B、写字符 I/O 225419432892 B，stderr 0 B；
-这是持续读取验证的过程计数，不是完成百分比或 prepared 证明。
-前一资源观察 disk available 786313613312 B、RAM available 104463732736 B。
-尚未收到完整副本准备或真实编译的交付结果，UBT/容器/编译器未启动。
+复用 `carla-ue-compile-plan` 工作区。真实新副本准备已通过：
+`2026-12-05T18:09:47+08:00` 退出 0，耗时 4895 秒，
+actual run 为 `baseline-20261205T084812Z-d4702f2c765e4af3bfa6652e1752a46e`。
+准备 receipt/overlay 及文件大小已由协调者独立核对，完整 hash/source 校验由准备器完成。
+Agent 正继续该目录的固定 runner plan/execute；真实编译结果尚未交付。
 本清单随实际结果更新，不用任务启动回执代替通过证据。
 用户已要求全部实现；具体文件归属、固定链接接口和运行前提见
 [剩余实现契约](carla-remaining-implementation-contract-20261205.md)。
@@ -27,14 +26,14 @@
 
 | 编号 | 待办 | 状态 | 完成证据 |
 | --- | --- | --- | --- |
-| T1 | 从固定 ORIGINAL 准备全新副本，保留原始与处理后两份清单 | 执行任务进行中，结果待回报 | 新目录真实 receipt 为 schema 2 / `ISOLATED_BASELINE_PREPARED`，来源、独立 inode、完整哈希及 overlay 校验通过 |
-| T2 | 核验固定隔离容器及真实镜像 builtin 头来源 | 待 T1 | 固定镜像和容器配置匹配；有界 tar 提取、host 副本 seal、task 实际镜像树复核通过 |
+| T1 | 从固定 ORIGINAL 准备全新副本，保留原始与处理后两份清单 | 已通过，4895 秒 / exit 0 | schema 2 / `ISOLATED_BASELINE_PREPARED`，来源、独立 inode、完整哈希及 overlay 通过；不宣称 atomic snapshot |
+| T2 | 核验固定隔离容器及真实镜像 builtin 头来源 | Agent 继续固定 runner，结果待回报 | 固定镜像和容器配置匹配；有界 tar 提取、host 副本 seal、task 实际镜像树复核通过 |
 | T3 | 执行 CarlaUnreal / LinuxArm64 / Development 的 CPU `-NoLink` 构建 | 待 T1/T2 | 原始 UBT/container 退出码、日志、动作与资源监测记录；不能只凭日志标签判成功 |
 | T4 | 对六个实际 TU 及其 PCH producer 取得编译、宏和 include 证据 | 待 T3 成功 | 真实 rsp/工具/输入/输出身份、producer 重放、五宏一致和 canonical/Vulkan 头来源齐全，host 独立复核通过 |
 | T5 | 根据真实首个诊断做必要修正并复审 | 有具体失败时执行 | 明确错误、窄修正、对应回归及独审；变更执行字节后重新冻结，不沿用已构建副本冒充新输入 |
 | T6 | 归档结果和学习说明，提交并推送 | 随阶段推进，最终收尾待结果 | 可定位的新 baseline/attempt、命令/退出、资源与原始输入保全结论、通过范围和剩余限制 |
 
-- [ ] T1 完整新副本准备通过。
+- [x] T1 完整新副本准备通过。
 - [ ] T2 真实镜像 builtin 来源校验通过。
 - [ ] T3 真实 UBT NoLink 构建通过。
 - [ ] T4 六 TU/PCH 证据及 host 复核通过。
@@ -97,6 +96,12 @@ T8 下一实际代码任务针对 compute 资源最后引用与 cache drain/Devi
 resource lease/wake 与 RHI Release 的接口方向已批准进入隔离实现，
 并明确延迟删除队列推进、先取 epoch 再等待、扩展寿命门槛与 raw map 非拥有关系；
 接口决定没有关闭 T8.2/T8.3/T8.6 的代码或真实验证项。
+
+T7 新的传递声明报告 `4adbf27` 在作者分支，824466 B，
+列出 11 projects、123 package/version、4094 路径和 1139 角色；
+状态仍为 `DECLARED_ASSET_UNION_INCOMPLETE`，不是离线依赖已可用。
+固定 14 个 package import 元数据的有界复制/封存代码已批准实现，
+实际提取和私有工具 bootstrap 尚待独审与最终输入冻结。
 
 ## 查阅入口
 

@@ -94,3 +94,37 @@ CPU 编译的通过状态最多为 `COMPILE_ONLY_PASS_PARTIAL`，
 复用 `/home/my/orca/workspaces/my-ad/carla-ue-compile-plan`，
 回执 `ready`。这仅确认任务交付；实际 prepared 目录、复制结果、容器/UBT 启动
 和编译结果须等执行报告，不以回执替代。
+
+## 实际准备阶段通过
+
+E5 阶段消息 `msg_e7e74cfb28ef` 报告：
+自 `2026-12-05T16:48:12+08:00` 至 `18:09:47+08:00`，
+耗时 4895 秒，原始退出 0。实际新目录为：
+
+```text
+/home/my/workspace/autodrive/my-ad/artifacts/carla-isolated-baseline/baseline-20261205T084812Z-d4702f2c765e4af3bfa6652e1752a46e
+```
+
+状态为 schema 2 / 固定 compile-only profile /
+`ISOLATED_BASELINE_PREPARED` / `errors=[]`。
+`originals_unchanged`、`independent_inodes`、`full_snapshot_hashes` 为 true，
+`atomic_source_snapshot` 仍 false，全部 runtime scope 为 false。
+选集计数与此前计划相同，不是使用计划里的候选空目录。
+
+| 真实封存文件 | Bytes / entries | SHA256 |
+| --- | --- | --- |
+| `preparation.json` | 9171 B | `3f3cc6704f672a1e74e3a68ea0ae03655deefed8b6dfaa60ea92b079e2db739e` |
+| `snapshot-manifest.jsonl` | 142470455 B / 457685 entries | `e278a2cb40026c8c93d09e8c2c5f92ff98c20c28228374760d84907e56e4360c` |
+| `compile-input-manifest.jsonl` | 114641262 B / 457691 entries | `691308160f4aa758be28abce411a96bda34a081e3b1cc70d4ca687d8e5656317` |
+| `compile-overlay.json` | 7827 B | `1b499adcc8077b907af093e28e6e43a2fdb3b86c1d9b63d1f44d1708bd5d5d06` |
+
+协调者独立读取小型 receipt/overlay、复核其 SHA256 与全部四个文件大小，
+字段与阶段报告相符；没有重复扫描/哈希两份大清单或执行 pristine validator。
+完整来源/副本校验由准备器已经执行，runner 使用前仍自行验证。
+原始 CLI 输出保留在
+`artifacts/carla-isolated-baseline/e5-execution-20261205T0849Z-A01jFQDX`，
+本阶段 stderr 为 0 B，六个主目录执行文件 hash 仍匹配。
+
+执行 Agent 在 `18:10:22+08:00` 观察 disk available 785200427008 B、
+RAM available 104258527232 B，随后继续该精确目录的固定 runner plan/execute。
+这次只提升 T1；真实 image 提取、UBT、TU/PCH 取证与编译结果还未交付。
