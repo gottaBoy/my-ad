@@ -43,6 +43,13 @@ def tokens(text):
     return [match.group() for match in re.finditer(pattern, text, re.S)
             if not match.group().startswith(("//", "/*"))]
 
+def check_first_include(text, expected):
+    # UBT's metadata check sees textual includes, including #if 0 branches.
+    uncommented = re.sub(r"//[^\n]*|/\*.*?\*/", "", text, flags=re.S)
+    first = re.search(r'^\s*#\s*include\s*[<"]([^>"\n]+)[>"]', uncommented, re.M)
+    require(first is not None and first.group(1) == expected,
+            f"first textual include must be {expected}")
+
 
 def read_sources(root):
     result, identities = {}, {}
@@ -171,8 +178,9 @@ def propose(original):
 
     psc = result[PSC]
     psc = replace(psc, '#include "PipelineStateCache.h"',
+        '#include "PipelineStateCache.h"\n' +
         f"#ifndef {MACRO}\n#define {MACRO} 0\n#endif\n" +
-        guard('#include "DynamicRHI.h"') + '#include "PipelineStateCache.h"')
+        guard('#include "DynamicRHI.h"'))
     psc = add_parameter(psc,
         "FPSOPrecacheRequestResult TryAddNewState(const TPrecachedPSOInitializer& Initializer, const FString& PSOCompilationEventName, bool bDoAsyncCompile)",
         "CarlaParent", default=True)
@@ -300,6 +308,8 @@ def branch(text, enabled):
 
 def check_hooks(original, patched):
     require(set(original) == set(patched) == set(IDENTITIES), "patch file set differs")
+    check_first_include(patched[PSC], "PipelineStateCache.h")
+    check_first_include(patched[DYNAMIC], "DynamicRHI.h")
     expected = propose(original)
     for name in original:
         require(tokens(branch(patched[name], False)) == tokens(original[name]),

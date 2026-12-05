@@ -224,6 +224,24 @@ class ParentAdmissionPatchTest(unittest.TestCase):
             self.assertEqual(check.tokens(self.original[name]),
                              check.tokens(check.branch(self.patched[name], False)))
 
+    def test_actual_cpp_primary_header_precedes_even_disabled_includes(self):
+        for name, primary in ((check.PSC, "PipelineStateCache.h"),
+                              (check.DYNAMIC, "DynamicRHI.h")):
+            with self.subTest(source=name):
+                text = self.patched[name]
+                check.check_first_include(text, primary)
+                changed = text.replace(
+                    '#include "' + primary + '"',
+                    '#if CARLA_RHI_PARENT_ADMISSION\n#include "Foreign.h"\n#endif\n'
+                    '#include "' + primary + '"', 1)
+                self.assertNotEqual(text, changed)
+                with self.assertRaisesRegex(check.CheckError, "first textual include"):
+                    check.check_first_include(changed, primary)
+                mutated = dict(self.patched)
+                mutated[name] = changed
+                with self.assertRaisesRegex(check.CheckError, "first textual include"):
+                    check.check_hooks(self.original, mutated)
+
     def test_selected_compute_fragments_compile_with_fake_task_types_only(self):
         source = self.directory / "selected_fake_ue.cpp"
         source.write_text(selected_program(self.patched), encoding="utf-8")

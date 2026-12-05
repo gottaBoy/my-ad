@@ -193,39 +193,39 @@
 
  #if RHI_ENABLE_RESOURCE_INFO
 diff --git a/Engine/Source/Runtime/RHI/Private/PipelineStateCache.cpp b/Engine/Source/Runtime/RHI/Private/PipelineStateCache.cpp
-index 229afea1812a47370ed5b97615f7f9690b175493..9a949bd537bf74b084cfd59ad91d69beb92b990c 100644
+index 229afea1812a47370ed5b97615f7f9690b175493..c20ba9e32620916b8a84a0d4bace3fd4daaecba2 100644
 --- a/Engine/Source/Runtime/RHI/Private/PipelineStateCache.cpp
 +++ b/Engine/Source/Runtime/RHI/Private/PipelineStateCache.cpp
 GIT binary patch
-delta 3384
-zcmcIm-ES0C6wkSa);r}vx}}ueF1>aW=)kgD8$P>=ZrZXeVB1V7CJI@HnY(nz>`a}H
-z2U$%M`eb5aLL>J<qxMyl5WXe`iTncuc{C;%A8dk}@L;UI;mmGlGi{bm-EH^n&fa^@
-zx##>o?&UfB`!#&M17?bvOp9bFE1b+0gk$-_cvcu0JypmKznPzy$d8S33HN_RqpNHo
-z{ak`-vQp#{%IcvMO;T-{lHTF>HL;{f!m+k|YN~hX`0N&Nwg4=)o(T(-B$BR~7CAa3
-z8mc&?m!@rtj*AA>tevFtt-2tuk@AOraXg319L96=dm`+QIC_a0JrHGuI2>o6V)*t<
-zNb%VHx!3Cpgy%^)m~HP7O}7fBG(}}wrE(viA%1d}<zR8cGi-Op+CXUCAKt#eCH(d{
-z^X+i?kPv=$ZLRmi@)=eXAk7v!P>x+a0h8nFo#D<&7-(JhsLsFyT#U|yfg+tI!&FjT
-z=*gt07^amZ234tOx@%SRmSWMO22nJ{Qbbj`NR6~PCCct6Q_`m?k=)IiJ)Pok9Way5
-zz@RdIOF0+AA4Qz|CD@E+n(Ag=3&dYW7L56@$QTcjp{Pf|D%tv$MdOp~kq(`k5>z!Q
-zd!R$Kr79B6f)01v4}>+gKHJ#*C3xqRB-tIPyFxRMon9v5Q8YJcD%$x`TUA{}^GNC)
-zJDYIXSld=6rX>#!isy90@`>sd`uQc0mI`IRehhES{jjIi8JUH%9j8Jo4pRq@IChEp
-z={&`B<{7-(wf^9R>#zwmrUR_y20Yu>$Yt5+KhVW`ZbB+ucS5Vo$3NNsa%D)BozEN5
-z!@pq{`!a?)Sx+2o=J*;f7|cSBv77MShRlkM-GUo5tTFXi9003JvdU^iGjvs5=3Fi=
-ze1_k-4XKvK#^<E&LO%-Ct(91<dZYLC+*_h~RJS#GE$)VK;BI@5EP0=zZ989(Tvt}9
-z<-wi9H6I*nLx-I!_u#_%`@oe5dhhM9@ibxK(-CxVBjfk)K-<{82zuPu;Mr##=;w(r
-z(O&Dz$wwm3mDw+U!fEH>R`fkO7#===hgysbd-NMboUgi24jR1N<EQX7TlfoN?3*Zh
-z(40K=vfDAVy<v^29FP4Ep&IZF<;NH*O*W0tIyS<wSG&;{p`>q4o3LnGdR4syYTByh
-zYFTdFppxjmcs(U!PrH#ICxcI7kNYd7X62)~CK}5$!}9@yTDGADQ+f*N*>rg~>SNCq
-u;YEhyDC76{^=`C-ebA1ub0LnNpj<dwpZ}Jvf!8I#PyfPU=M#cn;Qs@$G&W=a
+delta 3385
+zcmcIm-)kI29OpaI#M$OSaxqQsa?O|n&9>LOBvfm2T0N5VdRmjPX%w{O-0sdbTlRM2
+z{&=vb1ezy75E|?}C~98)MQLppsYU;RQu`u^Q1QWlROo|PeXBcn-D4B3*?5=i+sw{<
+zzcb(O=f|91#&^EP7Z1Q<*-&YjjOV3e`I2<BSenU8lT*h_`H5GGv$MtNDIw+m*9^MB
+z5;82LsG(|QA*F2`N;4GQRVf*qc-xRGnj#(TDrV*fgY8Qr;Ee$M)OjK*Qkp2HVLRl=
+zxNPb2xLH|n9Xcah)Nr08wYmC$JWs0c2H`~kR|SlhSN6r&og{jUSpyJfr6jz>KE&|V
+ziHOr<|MTxR6bdhrYB<~e!-naUY-OIRu1?h<F-L;rEHA*lZO^dVo8Adh=hM;U3tb{8
+zkGIkd=bx3L_inEAL0B=z$`WMRY7Z)~FJ6YZnXS%n^%#tHZh2I1bQaFW7o$Lt&5{YK
+z=sxsRQr0ZnNfV3eRJQ%GF7u&WcBn-(Lvu7)*UnNaYtPH7KV>WC0ws#S*l-sz0&W6k
+z(i>`2E-0zsWB9$8_d^A`&|+KFEE=KsYsiAJ7!?`gF)|+K1gw*7XiYRR&2E{{yCX$)
+zo3a}w#5?LL;jNl*t^1j%!Zv3cTR8`BjHJol(79_g<Lu;_2&ZUa&en|6Q?9Q2lEz8O
+zx1CJ+Y-}v665CP7#^h6`<pf0K2mSaQC=U+GetREYT>gGvr#HC-Cwq=Zo;XS!IC0zx
+z4bpMR^i~+W*|+uJg^REQwWb5C;}YCI(8^`m)IZS21};M;+q6R)^e5Ok{6wuuwUrNR
+z(apc%DfVds^|FB^>Jr2TFBmLAfw9Z*?Y8uaO@9NIXjEaEu{Z=)pJcVsq+yx5zQ(zH
+zTm%fidId5at+mg~T!Ud0saxx@TK7gid+IgWK4Q9tx*2!FICQuDhaY&KX6!m$QhZm|
+zsl(we;D!%Q??i{Z3)kVy*89MP7<%jVsP?pB;R`Wza697<??JoR^%%O{TI1PAJ?NL&
+zDAC^R%PByjC{)?6f5NNY&BxJq=wNjC5FQ#aa_rXc5c59kLj`E@a<}io=WO*aNU$&C
+z=tg_;G{~+b(C(Hss<u7xKZI&DFq9t?s4~|!LYvr#z@F<zpG1<rJ#E6W>zH-*lBn(K
+zj<02f8H*~i|KjCJ#_skbNlk~J#GL!<rDpx3xgi>BG=uwqMIF~N!YR2za+|L1MMLcV
+vJ$RJiB+3Q#eW4%iVefP!?43!XKTshWtq*_8Ho)r>;OBqgkoN&WkBI*PvY9rp
 
-delta 419
-zcmX|+Pe{`N9L0Ix!G8XJE-3eFtsk5H)b!^RilT$D62rqTm7?y_K?#yTN?RI4u|o*r
-zDQbhgLkR8=hKKbB+BZg>hF$U?UPOeoqu3$HhIO&FLtP&4@!sL{_6lYuYre5DpNHmw
-zeS^=6FeoM*wJbQ`lV;Q!64q}4j2L>~My5|<ac+&_EPuC3g6r3i)YNsHH*`OVM~)%|
-zS9t3S`t{@-*kTOM+`ac;Zj#mK2<J-ZWPA~hm?rZjB=qGXZrD1ugo!X`Yj~&cix>qj
-zf50EUIz$&;PeQE5B*5>77+|G@vfoTwY0F~U0#0x^EOvG&-;o_&Zq8P(USaMdj&Us{
-zj(VRE^fP)?Onq2}C+xPRPp3a)D(Q<^k8>s>OhjaaYrSH#DJty^7vhVkR9I-09o;@9
-z$9*eP2LM+T?JWF63%?$bCQh6dm&IRL<#?y;a;St$eC<huo1WbH2bgjZ<Um9WPM)h*
-j8{Kk~?gjDqv_}SgjSK%5TI-P?(!k<d$VI(<rXKzR$A60&
+delta 417
+zcmXwzOGwmV6va7raE9+Q(CVN38OLcb%XxsJNch4Gp;m>Ivk7EYN+dFt<HE;)*hbu>
+z<Kk>8Xwz#^>cT5h2qTP0xN;)}g*!nPCR)-$n-Sa`?&19Iy=V86$;_I$20YI~v%sd$
+z8?k288qVB?!||Aus$+2xoG8XoL0sLtfCoMubdYJ3NDH^RP|JToxyy}vi0iZasQ2k%
+z93y^}rw9pqzM)P1De#i7BiTPNl<ML33|yA1!!R_7n{3bE7Jn_n>f1>?ay0%5374rO
+zEa>7Q9)fL4IOT^E+$it?u4Lim{t4O(ORHki>~^Gf_Vt@<Ost`b$uDSPu1x$I{))?9
+z21~{0@G7c>5l0#|nZuK~Ct^nllRsB%^F^j(QpbsaxXi`Gp{bC{!c@kW74nmxgYrYa
+zUzIDKcYS{WzE@Q8PL(uMkMWU->$1bnWwdgxS^}J(LOqMZ((E;9o3@s}4gBn_%SU77
+g(tY+h)F5HLh)Rd&9MC^eIgqn(+m$ALT$4Bd0pn1LXaE2J
 
 # End of selected CARLA RHI parent admission proposal.
