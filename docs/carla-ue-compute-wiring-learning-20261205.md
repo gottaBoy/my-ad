@@ -447,6 +447,11 @@ make test-carla-daemon-semantics-fixture
 和[B传输独审](carla-daemon-fixture-transport-independent-review-20261205.md)。
 主验收仍是5项关闭、16项开放，真实运行继续暂停。
 
+父限额检查已有修正候选`c831125`：9项纯mock回归通过，原审查者正在复核。
+mock把“父进程限额”替换成不同的内存数值，检查不合格时是否在创建目录前拒绝；
+合格时也只到模拟目录调用就停止。因此无需为这个小修正重新读取引擎源码或编译C++。
+这9项与之前7项源码组合测试验证的事情不同，要分开记录，不能合称一次16项native通过。
+
 ## InitGPU 新入口怎么看
 
 ```sh

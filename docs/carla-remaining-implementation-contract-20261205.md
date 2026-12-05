@@ -1315,6 +1315,22 @@ P3：environment在完整序列化之后才检查64KiB，不能限制之前的�
 两路修正均待独立复审，不合入候选，不执行真实P/F或production，
 5关闭/16开放与GPU/runtime PAUSED及14/41/82/38/120s保持。
 
+收到`msg_483c4df66b43`，native父gate作者修正
+`c8311259b55fd6a69ab308018d111b16ed0eaffa`已交付。
+仅改test19496B/0ab93d2ad2ff33d35a6cce2aec38e6e964150260962a4fba1aabe6ce790f6ead，
+新增report8862B/4e337727bde3dd066c4cc80ccf0cffcec6bc600547f47fddf8d19ef944eaf12c。
+setUpClass在目录创建前只读检查非空至多2CPU，以及AS/CORE/CPU/FSIZE全部有限
+soft/hard上界和更紧继承，不设置共享资源/环境。新增独立纯mock类首轮9方法/
+0failure/error/skip/raw0；unittest0.091秒，含载入0.150050523秒、
+supervisor至回收0.202246818秒，分别记录不混用。
+外层wall20s/CPU10s/AS1GiB/两CPU/core0/file16MiB；
+回归内部禁止Popen/socket/source读取或资源环境写，合法输入只到mock目录哨兵。
+14个旧helpers/native methods/main与所有冻结文件未变，唯一固定测试子进程已回收。
+新增ORIGINAL0B，监督累计7865762B与旧UNKNOWN保持；未重跑native7方法或checker，
+不将9mock与旧7native加成新完整运行。原审查者续任务
+`ctx_7b57e00039fa`/`task_6b4dde6bb47b`仅定点复审与9mock测试，ORIGINAL额度0B，
+候选仍未合入，P3仍待独立关闭。
+
 各作者提交窄实现、测试、实际不足和关联源码身份，协调者安排独立审查。
 T5 完成必须是本轮实际阻塞已修复并验证；单纯记录失败只完成一次实验记录，
 不能勾选“问题已解决”或“全部能力完成”。
