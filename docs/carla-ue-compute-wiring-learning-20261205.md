@@ -320,6 +320,13 @@ W/CPP已在检查器中固定精确身份，未来UE所有consumer/provider仍�
 同样，“外层捕获了停服异常”只说明编排能继续，不证明内部已经终止并回收子进程。
 这两个相邻问题已交作者窄修正，原来三个具体触发的修复结论保留。
 
+元数据的下一步是单独实现已独审的离线版本profile：
+profile像一份明确的解析契约，分别说明请求发什么版本、响应声明什么版本、字段如何核对。
+旧证据仍按旧契约读取，不能套上新契约就把旧失败改成成功。
+新解析器即使通过合成数据测试，也只证明“能按格式读懂”，实际daemon语义还需另行验证。
+[设计独审](carla-metadata-first-failure-compatibility-independent-review-20261206.md)和
+[context续查](carla-immediate-contexts-callgraph-20261205.md)分别保留了当前可证明与未知范围。
+
 ## InitGPU 新入口怎么看
 
 ```sh

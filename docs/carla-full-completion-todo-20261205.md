@@ -100,8 +100,8 @@ flowchart TD
 
 | 角色 | 当前实际任务与状态 | 文件边界 |
 | --- | --- | --- |
-| A：元数据修正/复审 | 只读方案报告 `c694ddf`；独审 `ctx_6f32e5255737` / `task_6b275162ea54` | 仅方案待审；不修改白名单、不重试，离线profile成功也不认证真实daemon |
-| B：入口/初始化 | 调用图/独审以 `ad5402e` / `1d53c91` 合入；续任务 `ctx_6860c6d1868f` | 正常首次成功创建链的postpublication顺序有局部证明；继续唯一InitializeImmediateContexts边 |
+| A：元数据修正/复审 | 设计独审 `747fc9e` 已合入；离线实现 `ctx_7256c49f8bb7` / `task_b380d3d339ea` | 新增独立profile/parser/tests，旧生产cohort/schema/capture不改，不重试 |
+| B：入口/初始化 | context续报告 `c63f70e`；header续任务 `ctx_1bc4bbd62fce` / `task_f8ff24e95824` | 已到context getter但未到compute factory；继续inline/线程/初态边，续报告未独审 |
 | C：跨模块与回调前提 | 最终实现 `98a2e31`、复审 `bd0abd4` 已合入 | W/唯一CPP新pin接线已完成；UE统一宏/安装/ABI仍开放 |
 | D：默认关闭验收入口 | 新两个P2修正 `ctx_e98a417a2d77` / `task_3477c6c98c07` | 原三个触发复审关闭；停服内部回收尾部与未知退出保全待修，真实server/地图/cohort未绑定 |
 | 协调者 | 总清单、接口决定、独审派发、合并、Makefile、学习记录、最终输入冻结 | 不覆盖作者分支或既有使用输入；继续安排传递callback与后续依赖任务 |
@@ -166,6 +166,14 @@ T9修正的[独立复审](carla-runtime-acceptance-independent-rereview-20261206
 以及外部reap后Popen的ECHILD回退可能将未知退出写成0。
 独审完整26方法通过/3.427秒与无进程9方法/0.519秒分别记账，重叠不相加；
 后者成功复现缺陷，不是新问题已经修正。原作者继续两个窄修正，主验收计数不变。
+
+metadata设计独审 `6bc144d` 以 `747fc9e` 合入，未发现具体取证错误；
+可以实施单独的离线profile/parser/tests，但不修改现有生产入口或重解释旧raw。
+实现任务 `ctx_7256c49f8bb7` 的最高成功含义仍是PARSED_ONLY/SEMANTICS_UNVERIFIED，
+不授权真实daemon、新capture或构建。来源/live语义前提仍开放。
+context续报告 `5e1e9fc` 以 `c63f70e` 保存，明确当前只能证明到context取得和设置路径。
+下一固定header197847B追加两读后，B已知ORIGINAL累计将为4525794B；
+root明确将该累计上限从4MiB扩大到5MiB，仅为此头，旧账不重置、其他源不自动授权。
 
 ## 保全与记录
 

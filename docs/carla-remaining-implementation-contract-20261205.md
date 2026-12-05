@@ -960,6 +960,34 @@ KeyboardInterrupt/信号错误跳过终止回收尾部，以及ECHILD经真实Po
 14/41/82/38预算保持，无新third_party/Docker/UE/GPU。
 修正交付后仍须独审，完整T9.1/T9.2/T7/T8与16项主验收均不因原三触发关闭而勾选。
 
+metadata设计独审 `6bc144d` 以 `747fc9e` 合入，无具体事实错误。
+独审仅读三固定attempt叶并复核官方固定源码/Swagger，实际本地来源payload1119556B、
+保守上界1381700B<2MiB；没有daemon/生产执行。
+root据已审设计明确批准新任务 `ctx_7256c49f8bb7` / `task_b380d3d339ea`：
+仅新增metadata_parent_profile.py、聚焦tests与中文报告，必要小raw fixture总<=64KiB。
+可用旧无import-time I/O纯helper，不能import inventory/runner/task或修改旧生产文件；
+legacy builder/parser/schema1原样，新candidate显式独立profile/schema、固定/v1.53，
+requested/advertised分开、完整raw/parsed/计数绑定，最高只PARSED_ONLY/
+SEMANTICS_UNVERIFIED，capture/build/production_authorized均false。
+禁止自动升级降级/按header选profile/重试，旧unversioned29 raw不能被新规范请求接受。
+测试先覆盖真实失败重放、synthetic候选、混配/注入/严格类型/边界/前后漂移；
+无Popen/socket外部效果，纯CPU父<=2affinityCPU/AS1GiB/CPU10s/core0/file16MiB/wall20s，
+更紧继承保留。旧生产cohort、14/41/82/38、120秒、全部预算不变；
+实际daemon来源/live语义fixture/新capture未授权，交付独审前不合入实现。
+
+B续报告 `5e1e9fc` 以 `c63f70e` 保存，生产/API/冻结输出未改；
+已知ORIGINAL累计4130100B，10项缓存文本断言仅局部验证，首轮LF表示失败保留。
+尚未证明inline/线程/真实getter定义与返回寿命/compute factory，续报告仍待独审。
+root明确追加任务 `ctx_1bc4bbd62fce` / `task_f8ff24e95824`，
+只读固定RHI/Public/RHICommandList.h197847B，先nofollow/stat<=256KiB；
+ORIGINAL最多首末两读，旧累计4130100+395694=4525794B，
+已知ORIGINAL累计上限明确由4MiB到5MiB，仅为此header，不重置旧账。
+额外固定UE5502950同路径Gitblob最多197847B另记，当前dispatch总正文<=768KiB；
+unique cap53到55（header+新报告）、unique文本4MiB不变。
+只从缓存分析EnqueueLambda/Bypass/IsTopOfPipe/AllowParallelTranslate/Get/构造/作用域，
+旧可信缓存可定点查Vulkan getter，不扫目录或读新来源/自动追include闭包。
+遇下一未知边保留frontier，不改Construction/Parent或假称bootstrap成功，无编译/GPU。
+
 各作者提交窄实现、测试、实际不足和关联源码身份，协调者安排独立审查。
 T5 完成必须是本轮实际阻塞已修复并验证；单纯记录失败只完成一次实验记录，
 不能勾选“问题已解决”或“全部能力完成”。

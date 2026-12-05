@@ -6,12 +6,12 @@
 
 最新：A最终metadata实现/复审以 `6c3c2ed` / `9734c3e` 合入；
 C最终W/provider实现/复审以 `98a2e31` / `bd0abd4` 合入；
-B PARTIAL Ready实现/独审已合入；callgraph/独审以 `ad5402e` / `1d53c91` 合入，
-唯一InitializeImmediateContexts边续任务 `ctx_6860c6d1868f` 继续。
+B PARTIAL Ready与首份callgraph/独审已合入；context续报告 `c63f70e` 待独审，
+唯一RHICommandList.h的inline/初态边 `ctx_1bc4bbd62fce` 继续。
 D PARTIAL `b3746a0` 的原三个触发已独审关闭；复审报告以 `0ede196` 合入。
 新增停服内部回收尾部/ECHILD未知退出两个P2，作者 `ctx_e98a417a2d77` 修正，候选未合入。
 首次metadata采集exit1：未审Docker29.2.1/API1.53语义阻断；
-只读方案报告以 `c694ddf` 保存，独审 `ctx_6f32e5255737` 继续，生产兼容未修改。
+只读方案的独审以 `747fc9e` 合入；离线实现 `ctx_7256c49f8bb7` 继续，生产兼容未修改。
 这些是任务状态，不是通过证据；21项仍关闭5项、开放16项。
 B已提出实际callee和getter阶段缺口，获准定点读取及新overlay的Ready检查。
 C已在host共享库复现backend marker分离和六guard绕过，唯一provider/W窄修正获准实施；
@@ -409,3 +409,5 @@ OOMKilled=false、RestartCount=0、Pid=0、Running=false。
 - [调用图独立局部审查](carla-compute-bootstrap-callgraph-independent-review-20261206.md)
 - [metadata首次失败只读取证及待审兼容方案](carla-metadata-first-failure-compatibility-20261206.md)
 - [T9原三项关闭与新增两项进程失败路径P2](carla-runtime-acceptance-independent-rereview-20261206.md)
+- [metadata兼容设计独立审查](carla-metadata-first-failure-compatibility-independent-review-20261206.md)
+- [publication前context路径续查](carla-immediate-contexts-callgraph-20261205.md)
