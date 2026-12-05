@@ -12,8 +12,9 @@ import struct
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
-from contextlib import redirect_stderr, redirect_stdout
+from contextlib import ExitStack, redirect_stderr, redirect_stdout
 from types import SimpleNamespace as NS
 from unittest import mock
 
@@ -684,6 +685,191 @@ class RuntimeAcceptanceTest(unittest.TestCase):
         self.assertTrue(all(limits == (0, 0) for _, limits in recorded))
         with self.assertRaisesRegex(ValueError, "unsupported"):
             supervisor._CPUFixtureSupervisor("/bin/sh")
+
+    def test_review_p2_cleanup_interrupts_preserve_all_independent_tails(self):
+        stages = ("stop", "destroy", "timeout", "restore", "restore-verify", "actors",
+                  "cleanup-tail", "server-stop", "raw-exit", "evidence")
+        for stage in stages:
+            with self.subTest(stage=stage), ExitStack() as stack:
+                stack.enter_context(mock.patch.object(subprocess, "Popen", side_effect=AssertionError("no process")))
+                value = fixture_plan()
+                api, calls = API(value), []
+                server = Server(api)
+
+                def interrupt_after(function):
+                    def call(*args, **kwargs):
+                        result = function(*args, **kwargs)
+                        calls.append(stage)
+                        raise KeyboardInterrupt("review " + stage)
+                    return call
+
+                if stage == "stop":
+                    stack.enter_context(mock.patch.object(Actor, "stop", side_effect=KeyboardInterrupt("review stop")))
+                elif stage == "destroy":
+                    stack.enter_context(mock.patch.object(Actor, "destroy", autospec=True,
+                                                          side_effect=interrupt_after(Actor.destroy)))
+                elif stage == "timeout":
+                    original = api.set_timeout
+                    count = 0
+
+                    def timeout(seconds):
+                        nonlocal count
+                        count += 1
+                        if count > 1:
+                            raise KeyboardInterrupt("review timeout")
+                        return original(seconds)
+                    stack.enter_context(mock.patch.object(api, "set_timeout", side_effect=timeout))
+                elif stage == "restore":
+                    original = World.apply_settings
+
+                    def restore(world, settings, seconds):
+                        result = original(world, settings, seconds)
+                        if len(world.settings_applied) > 1:
+                            raise KeyboardInterrupt("review restore")
+                        return result
+                    stack.enter_context(mock.patch.object(World, "apply_settings", restore))
+                elif stage == "restore-verify":
+                    original = World.get_settings
+                    count = 0
+
+                    def settings(world):
+                        nonlocal count
+                        count += 1
+                        if count == 4:
+                            raise KeyboardInterrupt("review restore-verify")
+                        return original(world)
+                    stack.enter_context(mock.patch.object(World, "get_settings", settings))
+                elif stage == "actors":
+                    stack.enter_context(mock.patch.object(World, "get_actors",
+                                                          side_effect=KeyboardInterrupt("review actors")))
+                elif stage == "cleanup-tail":
+                    stack.enter_context(mock.patch.object(t9._CarlaAPIAdapter, "cleanup", autospec=True,
+                                                          side_effect=interrupt_after(t9._CarlaAPIAdapter.cleanup)))
+                elif stage == "server-stop":
+                    stack.enter_context(mock.patch.object(server, "stop", side_effect=interrupt_after(server.stop)))
+                elif stage == "raw-exit":
+                    stack.enter_context(mock.patch.object(server, "raw_exit", side_effect=[
+                        KeyboardInterrupt("review raw-exit"), -11]))
+                else:
+                    stack.enter_context(mock.patch.object(server, "evidence",
+                                                          side_effect=KeyboardInterrupt("review evidence")))
+                raw = stack.enter_context(mock.patch.object(server, "raw_exit", wraps=server.raw_exit))
+                evidence = stack.enter_context(mock.patch.object(server, "evidence", wraps=server.evidence))
+                result, payloads = t9._run_fixture_aba(api, server, value)
+                self.assertEqual([row["status"] for row in result["legs"]], ["FAIL", "NOT_RUN", "NOT_RUN"])
+                self.assertIn(("stop", "control"), server.events)
+                raw.assert_called()
+                evidence.assert_called_once()
+                self.assertEqual(vars(api.world.settings), vars(api.world.original))
+                self.assertTrue(all(actor.destroyed for actor in api.world.actors))
+                checked = self.validate(result, payloads, value)
+                self.assertEqual(checked["observed_outcome"], "HARNESS_FAIL")
+                self.assertTrue(any(error["type"] == "KeyboardInterrupt" for error in checked["errors"]))
+                if stage == "server-stop":
+                    self.assertIsNone(result["legs"][0]["exits"]["stop"])
+                if stage == "raw-exit":
+                    self.assertIsNone(result["legs"][0]["exits"]["server"])
+                    self.assertEqual(result["legs"][0]["supervision"]["server_exit"], -11)
+                if stage == "evidence":
+                    self.assertIsNone(result["legs"][0]["supervision"])
+
+    def test_review_p2_settings_semantic_reseal_and_legal_none(self):
+        with mock.patch.object(subprocess, "Popen", side_effect=AssertionError("no process")):
+            result, payloads, value, _, _ = self.run_fixture()
+        self.assertIsNone(result["legs"][0]["original_settings"]["fixed_delta_seconds"])
+        self.assertIsNone(result["legs"][0]["restored_settings"]["fixed_delta_seconds"])
+        self.assertEqual(self.validate(result, payloads, value)["observed_outcome"], "HARNESS_PASS")
+        for field, invalid in (("max_substeps", True), ("substepping", "not-a-bool"),
+                               ("max_substep_delta_time", None), ("max_culling_distance", True),
+                               ("deterministic_ragdolls", 0), ("max_substeps", 0)):
+            for names in (("original_settings", "applied_settings", "restored_settings"),
+                          ("original_settings",), ("applied_settings",), ("restored_settings",)):
+                with self.subTest(field=field, names=names):
+                    changed = copy.deepcopy(result)
+                    for name in names:
+                        changed["legs"][0][name][field] = invalid
+                    with self.assertRaises(ValueError):
+                        self.validate(changed, payloads, value)
+        original = result["legs"][0]["original_settings"]
+        for field, invalid in (("max_substep_delta_time", math.nan), ("tile_stream_distance", math.inf),
+                               ("fixed_delta_seconds", -0.1), ("max_substeps", 1.0)):
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                t9._settings_map(original | {field: invalid})
+        for changed in (dict(original, unexpected=True),
+                        {key: item for key, item in original.items() if key != "spectator_as_ego"}):
+            with self.assertRaises(ValueError):
+                t9._settings_map(changed)
+        for name in ("original_settings", "applied_settings", "restored_settings"):
+            changed = copy.deepcopy(result)
+            changed["legs"][0][name]["fixed_delta_seconds"] = 1.0
+            with self.subTest(name=name), self.assertRaises(ValueError):
+                self.validate(changed, payloads, value)
+
+    def test_review_p2_exited_leader_group_cleanup_ownership_and_deadline(self):
+        for owned, expired, exit_code in ((True, False, 7), (True, False, 0),
+                                         (False, False, 7), (True, True, 7)):
+            with self.subTest(owned=owned, expired=expired, exit_code=exit_code):
+                process = supervisor._CPUFixtureSupervisor("descendant")
+                process.started = 0.0
+                process.process = NS(pid=123456789, returncode=None,
+                                     stdout=io.BytesIO(), stderr=io.BytesIO())
+
+                def reap():
+                    process.process.returncode = exit_code
+                    return exit_code
+
+                process.process.poll = reap
+                process.selector = mock.Mock()
+                process.selector.select.return_value = []
+                process.selector.get_map.return_value = {}
+                process.record["pid"] = process.record["process_group"] = process.process.pid
+                process.record["descendants"] = [987654321]
+                process._owned_session = (process.process.pid,) * 3 if owned else None
+                alive, signals = True, []
+                clock = iter(index / 100 for index in range(1000))
+
+                def signal_group(pid, number):
+                    nonlocal alive
+                    signals.append((pid, number))
+                    if number == supervisor.signal.SIGKILL:
+                        alive = False
+
+                with mock.patch.object(subprocess, "Popen", side_effect=AssertionError("no process")), \
+                        mock.patch.object(process, "_peek_exit", return_value=exit_code), \
+                        mock.patch.object(process, "_alive", side_effect=lambda: alive), \
+                        mock.patch.object(supervisor.os, "getpgid", return_value=process.process.pid), \
+                        mock.patch.object(supervisor.os, "getsid", return_value=process.process.pid), \
+                        mock.patch.object(supervisor.time, "monotonic", side_effect=lambda: next(clock)), \
+                        mock.patch.object(supervisor.os, "killpg", side_effect=signal_group):
+                    code = process.stop(0.0 if expired else 0.75)
+                self.assertEqual(code, 124)
+                self.assertEqual(process.record["server_exit"], exit_code)
+                self.assertTrue(process.record["reaped"])
+                if owned and not expired:
+                    self.assertEqual(signals, [(process.process.pid, supervisor.signal.SIGTERM),
+                                               (process.process.pid, supervisor.signal.SIGKILL)])
+                    self.assertTrue(process.record["group_absent"])
+                else:
+                    self.assertEqual(signals, [])
+                    self.assertFalse(process.record["group_absent"])
+
+    def test_fixed_descendant_is_independently_bounded_and_parent_reaps_it(self):
+        process = supervisor._CPUFixtureSupervisor("descendant")
+        process.start()
+        try:
+            process.wait_ready(time.monotonic() + supervisor.READY_SECONDS)
+            time.sleep(supervisor.DESCENDANT_SECONDS + 0.1)
+        finally:
+            process.stop(time.monotonic() + supervisor.STOP_SECONDS)
+        self.assertEqual(process.raw_exit(), 0)
+        self.assertTrue(process.record["reaped"])
+        self.assertTrue(process.record["group_absent"])
+        self.assertFalse(process._alive())
+        lines = bytes.fromhex(process.record["stdout_hex"]).splitlines()
+        reaped = [json.loads(line) for line in lines if b"T9_CPU_DESCENDANT_REAPED" in line]
+        self.assertEqual(len(reaped), 1)
+        self.assertEqual(reaped[0]["pid"], process.record["descendants"][0])
+        self.assertEqual(reaped[0]["status"], 0)
 
 
 if __name__ == "__main__":

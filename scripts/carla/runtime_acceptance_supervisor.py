@@ -23,6 +23,7 @@ MODES = ("normal", "no-ready", "bad-ready", "exit7", "crash", "ignore-term",
          "log-overflow", "descendant")
 READY_SECONDS, GRACE_SECONDS, STOP_SECONDS = 0.75, 0.15, 0.75
 LOG_BYTES = 8192
+DESCENDANT_SECONDS = 0.2
 LIMITS = {"affinity_cpus": 2, "address_space_bytes": 1024**3, "core_bytes": 0,
           "cpu_seconds": 5, "file_bytes": 4 * 1024**2}
 
@@ -55,6 +56,7 @@ class _CPUFixtureSupervisor:
             raise ValueError("unsupported fixed CPU fixture mode")
         self.mode, self.process, self.selector, self.started = mode, None, None, None
         self.logs = {"stdout": bytearray(), "stderr": bytearray()}
+        self._owned_session = None
         self.record = {
             "schema_version": 1, "kind": "CPU_PROCESS_FIXTURE", "mode": mode,
             "pid": None, "process_group": None, "descendants": [],
@@ -85,6 +87,10 @@ class _CPUFixtureSupervisor:
                 stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                 start_new_session=True, close_fds=True, preexec_fn=_cpu_limits)
             self.record["pid"] = self.record["process_group"] = self.process.pid
+            identity = (self.process.pid, os.getpgid(self.process.pid), os.getsid(self.process.pid))
+            if identity != (self.process.pid,) * 3:
+                raise ValueError("fixed child did not establish the owned session/group")
+            self._owned_session = identity
             self.record["events"].append("spawn")
             self.selector = selectors.DefaultSelector()
             for name in ("stdout", "stderr"):
@@ -122,6 +128,31 @@ class _CPUFixtureSupervisor:
             os.killpg(self.process.pid, 0)
             return True
         except ProcessLookupError:
+            return False
+
+    def _peek_exit(self):
+        # WNOWAIT keeps the actual Popen child, including a dead leader, as the
+        # kernel identity anchor until all group signals have been attempted.
+        if self.process.returncode is not None:
+            self._owned_session = None
+            return self.process.returncode
+        try:
+            value = os.waitid(os.P_PID, self.process.pid, os.WEXITED | os.WNOHANG | os.WNOWAIT)
+        except ChildProcessError as error:
+            self._owned_session = None
+            self._error("group-ownership", error)
+            return None
+        if value is None:
+            return None
+        return value.si_status if value.si_code == os.CLD_EXITED else -value.si_status
+
+    def _owns_group(self):
+        pid = self.process.pid
+        if self._owned_session != (pid,) * 3:
+            return False
+        try:
+            return os.getpgid(pid) == pid and os.getsid(pid) == pid
+        except OSError:
             return False
 
     def _readiness(self):
@@ -166,8 +197,9 @@ class _CPUFixtureSupervisor:
                     raise ValueError("CPU fixture log failure")
                 if self._readiness():
                     return
-                if self.process.poll() is not None:
-                    raise ValueError("CPU fixture exited before readiness: " + str(self.process.returncode))
+                observed_exit = self._peek_exit()
+                if observed_exit is not None:
+                    raise ValueError("CPU fixture exited before readiness: " + str(observed_exit))
             self.record["timed_out"] = True
             raise TimeoutError("fixed CPU fixture readiness deadline")
         except Exception as error:
@@ -175,11 +207,15 @@ class _CPUFixtureSupervisor:
             raise
 
     def _signal(self, number):
+        if not self._owns_group():
+            self._error("group-ownership", ValueError("owned session/group identity unconfirmed; no signal sent"))
+            return False
         try:
             os.killpg(self.process.pid, number)
             self.record["events"].append("term" if number == signal.SIGTERM else "kill")
+            return True
         except ProcessLookupError:
-            pass
+            return False
 
     def stop(self, deadline):
         if self.record["stop_exit"] is not None:
@@ -189,17 +225,29 @@ class _CPUFixtureSupervisor:
         deadline = min(deadline, time.monotonic() + STOP_SECONDS)
         grace = min(deadline, time.monotonic() + GRACE_SECONDS)
         try:
-            if self.process.poll() is None:
+            observed_exit = self._peek_exit()
+            exited_before_stop = observed_exit is not None
+            if time.monotonic() < deadline and self._alive():
                 self._signal(signal.SIGTERM)
-            while time.monotonic() < grace and (self.process.poll() is None or self._alive()):
+            while time.monotonic() < grace:
+                observed_exit = self._peek_exit()
+                if observed_exit == 0 and not exited_before_stop:
+                    break
+                if observed_exit is not None and self.mode != "descendant":
+                    break
                 self._drain(min(0.02, grace - time.monotonic()))
-            if self.process.poll() is None:
+            observed_exit = self._peek_exit()
+            # Only this fixed mode can have a child. Normal exit 0 follows its
+            # waitpid; an abnormal/exited leader still anchors the owned group.
+            survivors_possible = observed_exit is None or (
+                self.mode == "descendant" and (exited_before_stop or observed_exit != 0))
+            if time.monotonic() < deadline and survivors_possible and self._alive():
                 self.record["timed_out"] = self.record["forced_kill"] = True
                 self._error("stop-timeout", TimeoutError("graceful CPU fixture stop deadline"))
                 self._signal(signal.SIGKILL)
             while time.monotonic() < deadline:
                 self._drain(min(0.02, deadline - time.monotonic()))
-                if self.process.poll() is not None and not self._alive():
+                if self._peek_exit() is not None:
                     break
             self.record["server_exit"] = self.process.poll()
             self.record["reaped"] = self.process.returncode is not None
@@ -223,7 +271,9 @@ class _CPUFixtureSupervisor:
             self.selector.close()
 
     def raw_exit(self):
-        return None if self.process is None else self.process.poll()
+        if self.process is None:
+            return None
+        return self.process.returncode if self.process.returncode is not None else self._peek_exit()
 
     def evidence(self):
         return copy.deepcopy(self.record)
@@ -237,12 +287,17 @@ def _cpu_fixture_child(mode):
     if mode == "descendant":
         child = os.fork()
         if child == 0:
-            while True:
-                signal.pause()
+            # alarm timers are not inherited across fork; bound this branch
+            # independently and exit while the fixed parent remains its reaper.
+            signal.alarm(1)
+            time.sleep(DESCENDANT_SECONDS)
+            os._exit(0)
 
     def finish(signum, frame):
         if child is not None:
-            os.waitpid(child, 0)
+            waited, status = os.waitpid(child, 0)
+            os.write(1, (json.dumps({"kind": "T9_CPU_DESCENDANT_REAPED", "pid": waited,
+                                     "status": status}, sort_keys=True) + "\n").encode())
         raise SystemExit(0)
 
     signal.signal(signal.SIGTERM, signal.SIG_IGN if mode == "ignore-term" else finish)

@@ -344,3 +344,155 @@ Docker、socket、driver、GPU、安装或系统配置改变。
 完整 T9.1 仍为 PARTIAL；缺少精确实际版本/地图/资源/位姿/新 cohort/
 真实 supervisor 和预算，T7/T8 旧开放项继续保留。
 `--execute` 无条件 PAUSED 拒绝，T9.2 与完整 GPU/function matrix 没有执行。
+
+## 追加：独审后三个 P2 窄修正
+
+本轮任务 `task_05d5c34c22a1` / `ctx_acbf7816e207`，沿用本机同一工作区。
+开始状态干净，HEAD 为作者 `f0bf47d8a3140d56939722998a713e1a2914df92`。
+只 cherry-pick 独审报告提交
+`eff4853c188331cdf82930fd5276e2919e395e93` 为本地 `e241f76`，
+没有合入 main 或覆盖两个候选。报告文件
+`docs/carla-runtime-acceptance-independent-review-20261206.md`
+相对精确审查提交的 `git diff --exit-code` 为 0，原三项 P2 和历史命令未改。
+独审原文 SHA256 保持
+`c2dbafecf807850bf42f828c424fcba92f150e2bb15d666ae3f4c0812f6e8b5e`。
+
+### P2-1：清理中断保留失败并继续独立尾部
+
+原 stop/destroy/restore helper 和 cleanup timeout/restore verify/get_actors
+现在分别捕获 Exception 与 KeyboardInterrupt，记录原类型、stage、message。
+最外层也隔离 adapter.cleanup；server.stop、raw_exit、evidence 各自独立尝试，
+其中任一中断不会跳过其后的阶段。中断不是正常返回，不填零退出，不开启后续 B/A2。
+
+新无进程测试覆盖十个注入点：两个 sensor 的 stop、owned destroy、
+cleanup timeout、恢复调用、恢复核对、remaining actors、cleanup 返回尾部、
+server stop、raw exit、supervision。测试禁止所有 Popen。
+每种情形均得到 A1 FAIL、B/A2 NOT_RUN；所有独立 actor/settings 清理、
+stop、原始退出尝试和 evidence 尾部仍执行，实际 fake actors 已销毁且 settings 恢复。
+其中 destroy/restore/cleanup-tail/stop 的中断注入在原动作之后，
+明确区分动作已发生与调用没有正常返回；没有把这种未知返回重写成成功。
+
+若 raw_exit 调用中断，保留该字段 None 和 `server-raw-exit` 原异常，
+独立 supervision 中观察到的 -11 仍按原值保留。
+若 evidence 自身中断，保留 supervision=None 和 `server-supervision` 原异常。
+validator 仅对 CPU_FIXTURE 的明确失败记录允许这种带对应失败事实的缺失，
+完整成功仍要求原来的全部退出/监督证据；这些记录不能成为 CARLA_RECORDED。
+
+### P2-2：纯 settings-map 语义校验
+
+提取 `_settings_map`，采集时的 `_settings` 和 recorded validator 共用同一函数，
+不需要任何 CARLA 对象。original/applied/restored 各自验证精确 11 个键、
+五个严格 bool、有限非负数值和正整数 max_substeps。
+只有 fixed_delta_seconds 可为 None；非空时须为正数，开启 substepping 时
+还要满足 max_substep_delta_time * max_substeps >= fixed_delta_seconds。
+随后才比较恢复关系和固定同步字段关系。
+
+独审的两条 coherent reseal 负例现在均抛出 ValueError：
+三份 settings 同时写 max_substeps=True，或 substepping="not-a-bool"。
+测试仍显式更新测试用外部 result descriptor，证明修复的是语义检查。
+逐独立快照的相同错误、缺键/多键、非法 None、bool 冒充数值、
+float 冒充整数、NaN/Infinity、负 delta、substep 不足也拒绝。
+合法 original/restored fixed_delta_seconds=None 回归继续 HARNESS_PASS，
+应用后的 delta 仍必须为固定 STEP；不把 None 正常化为伪造的数字。
+
+### P2-3：有限 descendant 和未回收组长身份锚点
+
+固定 descendant 在 fork 后显式重置自身 alarm=1 秒，
+sleep 0.2 秒后 `_exit(0)`；fork 不继承父 alarm 的旧缺口已去除。
+固定父进程仍在正常 finish 中 waitpid 回收它，并保留
+`T9_CPU_DESCENDANT_REAPED` 的 pid/status 原始输出。
+实际新测试让 benign child 自行结束，再要求仍存活的父方完成 waitpid；
+没有制造真实组长意外退出、孤儿或无限后代来复现审查分支。
+
+start 用实际 Popen.pid 及 getpgid/getsid 验证新 session/group 三者相等，
+保存内部 ownership。wait_ready/raw observation/stop 的前段改用
+waitid(WEXITED|WNOHANG|WNOWAIT)，在发送组清理信号期间不回收组长；
+即使组长已经退出，它仍作为 kernel 中未回收的身份锚点。
+每次非零组信号前再检查实际 PGID/SID 与该 Popen 身份及内部 ownership；
+readiness pid/child 从不赋予 kill 权限。
+外部提前回收、身份无法确认或期限已过均不授予信号权限，保留失败。
+最终 signals 完成后才 Popen.poll 回收组长并核对 group absence。
+
+已意外退出且可能还有固定 descendant 的组长，stop 仍先发 TERM，
+原 grace 后在原 stop deadline 内对同一已证明 owned group 发 KILL。
+预先意外退出 0 和 7 都覆盖；不能把前者误认作对本次 TERM 的正常响应。
+raw server exit 保持 0/7，强制清理保持 stop124/失败，即使最后确认 group 已消失。
+正常收到 TERM 后退出 0 的固定父方，源码先 waitpid 后退出；
+仍走原正常回收，不把 CPU supervisor 扩展为通用进程树执行器。
+
+先运行无进程控制流测试：模拟的未回收组长已退出，owned group 仍在，
+真实 killpg 仅由 mock 记录，绝不委托系统。
+有 proof 且有原期限时观察到 TERM→KILL，原退出保留、group 清理确认、stop124；
+缺 proof 或 deadline 已过时信号列表为空、group 不确定保持失败。
+测试故意在监督记录中放入另一个 descendant 数字，信号目标始终只取 Popen group。
+这是控制流证据，不是一次真实孤儿进程实验。
+
+### 本轮实际命令与回收观察
+
+先执行无进程三项回归：
+
+```sh
+timeout 20s env -u LD_LIBRARY_PATH -u LD_DEBUG -u LD_DEBUG_OUTPUT -u LD_AUDIT -u LD_PRELOAD PYTHONDONTWRITEBYTECODE=1 python3 -B -m unittest discover -s tests -p test_carla_runtime_acceptance_plan.py -k review_p2 -v
+```
+
+第一次 3 methods、0 skip、0 failure/error、0.365s、exit0。
+补充预先退出 0 的无进程分支后，最终同命令为
+3 methods、0 skip、0 failure/error、0.362s、exit0。
+这两次有重叠，不相加；每次均在实际 CPU process 验证之前运行。
+
+最终完整模块用以下实际命令，观察器委托真实 Popen，不替换 child 行为；
+测试内的无进程回归仍显式禁止 Popen：
+
+```sh
+timeout 45s env -u LD_LIBRARY_PATH -u LD_DEBUG -u LD_DEBUG_OUTPUT -u LD_AUDIT -u LD_PRELOAD PYTHONDONTWRITEBYTECODE=1 python3 -I -B -S -c 'import importlib.util,os,subprocess,sys,unittest; path="/home/my/orca/workspaces/my-ad/carla-ue-compute-context/tests/test_carla_runtime_acceptance_plan.py"; spec=importlib.util.spec_from_file_location("t9_p2_validation",path); module=importlib.util.module_from_spec(spec); spec.loader.exec_module(module); observed=[]; original=subprocess.Popen
+def record(*args,**kwargs):
+ child=original(*args,**kwargs); observed.append((child,kwargs.get("start_new_session",False))); return child
+subprocess.Popen=record
+result=unittest.TextTestRunner(verbosity=2).run(unittest.defaultTestLoader.loadTestsFromModule(module)); assert all(child.returncode is not None for child,_ in observed),"unreaped owned Popen"; groups=0
+for child,session in observed:
+ if session:
+  try: os.killpg(child.pid,0)
+  except ProcessLookupError: groups+=1
+  else: raise AssertionError("owned group remains")
+print("OWNED_POPEN_REAPED="+str(len(observed))+" OWNED_GROUPS_ABSENT="+str(groups)); print("RAW_CPU_EXITS="+repr([child.returncode for child,session in observed if session])); sys.exit(not result.wasSuccessful())'
+```
+
+最终：26 methods、0 skipped、0 failure/error、2.786s、exit0。
+较早完整 26 方法/2.881s 也通过，但尚未包含“预先退出 0”补充，单独保留，
+不与最终 suite 相加。上文作者旧 22 方法及独审负例历史一律不改写。
+
+最终观察器实际输出：
+
+```text
+OWNED_POPEN_REAPED=16 OWNED_GROUPS_ABSENT=13
+RAW_CPU_EXITS=[0, 0, 0, 0, 0, 0, 0, 0, 7, -9, -9, 0, 0]
+```
+
+即 13 个固定 CPU 直接 child、3 个固定 CLI child 均取得非空 returncode；
+13 个由 supervisor 创建的 group 全部不存在。
+另有四个固定 descendant：完整 A/B/A 中三个、自然有限退出测试中一个，
+均由仍存活的固定父进程 waitpid 回收，父 group 消失。
+natural-exit 测试的 descendant raw wait status=0，父 raw exit=0。
+没有真实启动异常死组长分支，没有制造孤儿，没有留下本任务所需运行 session。
+错误模式仍保留 exit7、crash -9、ignore-term -9/stop124，
+从未成为 PASS 或 GPU 结果。
+
+测试父方保持至多2 affinity CPU、AS1GiB、CPU20s、core0、file16MiB，
+外层 wall45s；CPU child 仍为至多2 affinity CPU、AS1GiB、CPU5s、
+core0、fsize4MiB，均取更紧继承值。readiness/grace/stop 的旧有限预算不扩展。
+本轮没有源码外部重读、CARLA import/RPC/server/GPU、Docker、
+SDK/NuGet/.NET/UBT/compiler/link、网络安装、系统修改或生产 evaluation；
+14/41/82 和 38 次生产调用边界没有变化。
+
+本轮最终代码身份：
+
+| 文件 | Bytes | SHA256 |
+| --- | ---: | --- |
+| runtime_acceptance_plan.py | 55385 | `63850e67f0bf35ffdd4a4d2961d369671ce9afb5c491e08943c68be4850d75fb` |
+| runtime_acceptance_supervisor.py | 14752 | `8f5abb22ccc4f329f58ea51488d06b1da2f5bc330f05fb9d518159d3a2886281` |
+| test_carla_runtime_acceptance_plan.py | 45231 | `75400e9ab771af72e6c3e2ae593fe5f29dbe4a7bb41315bc8bd1cbc628499bb0` |
+
+三个作者修正交付待另一位 reviewer 复核，不自动关闭独审 P2 或合入 root。
+PLAN_ONLY、--execute 无条件 PAUSED、RECORDED_REVIEW=None 和 CPU-only kind 保持。
+真实 API/wire/layout/map/vehicle/pose、新 source/tool/ELF/ABI/DSO/data cohort、
+真实 server argv/watchdog/预算、T7/T8 全前提及 T9.2 完整功能矩阵仍 OPEN。

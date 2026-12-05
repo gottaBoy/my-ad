@@ -296,15 +296,25 @@ def _api_transform(api, value):
 
 
 def _settings(value):
-    result = {name: getattr(value, name) for name in SETTINGS}
+    return _settings_map({name: getattr(value, name) for name in SETTINGS})
+
+
+def _settings_map(result):
+    _fields(result, SETTINGS, "settings")
     for name in ("synchronous_mode", "no_rendering_mode", "substepping",
                  "deterministic_ragdolls", "spectator_as_ego"):
         require(type(result[name]) is bool, "settings " + name)
     for name in ("fixed_delta_seconds", "max_substep_delta_time", "max_culling_distance",
                  "tile_stream_distance", "actor_active_distance"):
-        if result[name] is not None:
+        if name != "fixed_delta_seconds" or result[name] is not None:
             _number(result[name], "settings " + name, 0)
     _integer(result["max_substeps"], "max_substeps", 1)
+    delta = result["fixed_delta_seconds"]
+    if delta is not None:
+        require(delta > 0, "fixed_delta_seconds must be positive or None")
+        require(not result["substepping"]
+                or result["max_substep_delta_time"] * result["max_substeps"] >= delta,
+                "settings physics substep capacity")
     return result
 
 
@@ -506,7 +516,7 @@ class _CarlaAPIAdapter:
         if self.client is not None:
             try:
                 self.client.set_timeout(max(0.001, min(RPC_SECONDS, deadline - self.clock())))
-            except Exception as error:
+            except (Exception, KeyboardInterrupt) as error:
                 record["errors"].append(_error("cleanup-timeout", error))
         for actor in reversed(self.owned):
             if actor in self.owned[1:]:
@@ -518,7 +528,7 @@ class _CarlaAPIAdapter:
             try:
                 record["restored_settings"] = _settings(self.world.get_settings())
                 require(same(record["restored_settings"], record["original_settings"]), "restore mismatch")
-            except Exception as error:
+            except (Exception, KeyboardInterrupt) as error:
                 record["errors"].append(_error("restore-verify", error))
         if self.world is not None:
             try:
@@ -526,7 +536,7 @@ class _CarlaAPIAdapter:
                     actor.id for actor in self.world.get_actors()
                     if actor.id in record["owned_ids"]]
                 require(not record["remaining_owned_ids"], "owned actors remain")
-            except Exception as error:
+            except (Exception, KeyboardInterrupt) as error:
                 record["errors"].append(_error("cleanup-actors", error))
         if self.clock() > deadline:
             record["errors"].append(_error("cleanup-deadline", TimeoutError("cleanup deadline")))
@@ -543,7 +553,7 @@ def _cleanup_call(record, action, actor_id, function, truth=False):
         value = function()
         require(not truth or value is True, action + " did not confirm success")
         event["ok"] = True
-    except Exception as error:
+    except (Exception, KeyboardInterrupt) as error:
         event["error"] = _error(action, error)
         record["errors"].append(event["error"])
 
@@ -608,21 +618,24 @@ def _run_fixture_aba(api, server, bound_plan, *, clock=time.monotonic):
             record["exits"]["client"] = 130 if isinstance(error, KeyboardInterrupt) else 1
             record["errors"].append(_error("client-or-start", error))
         finally:
-            adapter.cleanup(record, min(start + TOTAL_SECONDS, clock() + 2.0))
+            try:
+                adapter.cleanup(record, min(start + TOTAL_SECONDS, clock() + 2.0))
+            except (Exception, KeyboardInterrupt) as error:
+                record["errors"].append(_error("client-cleanup", error))
             if start_attempted:
                 try:
                     record["exits"]["stop"] = server.stop(min(start + TOTAL_SECONDS, clock() + 2.0))
-                except Exception as error:
+                except (Exception, KeyboardInterrupt) as error:
                     record["errors"].append(_error("server-stop", error))
                 try:
                     record["exits"]["server"] = server.raw_exit()
-                except Exception as error:
+                except (Exception, KeyboardInterrupt) as error:
                     record["errors"].append(_error("server-raw-exit", error))
                 try:
                     record["supervision"] = server.evidence()
                     for error in record["supervision"].get("errors", []):
                         record["errors"].append(error)
-                except Exception as error:
+                except (Exception, KeyboardInterrupt) as error:
                     record["errors"].append(_error("server-supervision", error))
             for name, value in record["exits"].items():
                 if type(value) is not int or value != 0:
@@ -691,6 +704,9 @@ def validate_result(data, payloads, bound_plan, expected_identity, *, expected_o
         _number(record["wall_seconds"], "leg wall", 0)
         require(record["wall_seconds"] <= TOTAL_SECONDS, "leg outer wall")
         _validate_supervision(record, expected_origin)
+        for name in ("original_settings", "applied_settings", "restored_settings"):
+            if record[name] is not None:
+                _settings_map(record[name])
         # Partial failures retain and validate every frame/payload actually present.
         _validate_frames(record, bound_plan["scenario"], payloads, used)
         all_zero = all(type(value) is int and value == 0 for value in record["exits"].values())
@@ -718,8 +734,9 @@ def validate_result(data, payloads, bound_plan, expected_identity, *, expected_o
                 and all(event["ok"] is True and event["error"] is None for event in record["cleanup"]),
                 "cleanup order/confirmation")
         require(same(record["restored_settings"], record["original_settings"]), "settings restoration")
-        desired = copy.deepcopy(record["original_settings"])
-        _fields(desired, SETTINGS, "original settings")
+        desired = copy.deepcopy(_settings_map(record["original_settings"]))
+        _settings_map(record["applied_settings"])
+        _settings_map(record["restored_settings"])
         desired.update(synchronous_mode=True, fixed_delta_seconds=STEP, no_rendering_mode=False)
         require(same(desired, record["applied_settings"]), "fixed synchronous settings")
         _pose(record["initial_pose"])
@@ -744,11 +761,16 @@ def validate_result(data, payloads, bound_plan, expected_identity, *, expected_o
 
 def _validate_supervision(record, origin):
     value = record["supervision"]
+    failed_stages = {error["stage"] for error in record["errors"]} if record["status"] == "FAIL" else set()
+    if value is None:
+        require(origin == "CPU_FIXTURE" and "server-supervision" in failed_stages,
+                "missing process supervision facts")
+        return
     require(type(value) is dict, "missing process supervision facts")
     if value.get("kind") == "IN_MEMORY_CPU_FIXTURE":
         _fields(value, ("kind", "server_exit"), "in-memory fixture supervision")
-        require(origin == "CPU_FIXTURE"
-                and same(value["server_exit"], record["exits"]["server"]),
+        require(origin == "CPU_FIXTURE" and (same(value["server_exit"], record["exits"]["server"])
+                or record["exits"]["server"] is None and "server-raw-exit" in failed_stages),
                 "in-memory fixtures cannot become real process evidence")
         return
     _fields(value, ("schema_version", "kind", "mode", "pid", "process_group", "descendants",
@@ -762,7 +784,9 @@ def _validate_supervision(record, origin):
     require(value["mode"] in ("normal", "no-ready", "bad-ready", "exit7", "crash",
                               "ignore-term", "log-overflow", "descendant"), "fixed CPU process mode")
     for name in ("start", "stop", "server"):
-        require(same(value[name + "_exit"], record["exits"][name]), "supervisor raw exit mismatch")
+        stage = {"start": "client-or-start", "stop": "server-stop", "server": "server-raw-exit"}[name]
+        require(same(value[name + "_exit"], record["exits"][name])
+                or record["exits"][name] is None and stage in failed_stages, "supervisor raw exit mismatch")
     if value["pid"] is not None:
         _integer(value["pid"], "owned process PID", 1)
         require(type(value["process_group"]) is int and value["process_group"] == value["pid"],
