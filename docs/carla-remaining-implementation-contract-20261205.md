@@ -218,6 +218,28 @@ T7 作者须交付可运行代码及聚焦测试，不能仅交付本节的另�
 最终 canonical 更新导致 catalog 改版时，由协调者串接冻结与执行，
 不在作者分支猜测尚未交付的新哈希。
 
+### 异常终止后的宿主失败保留
+
+问题 `msg_2a33c5833b58` 已通过回复 `msg_2c17c5f4f95f` 批准隔离实现与 fixture。
+OOM/host monitor kill 可能阻止 task 执行失败清理；宿主只能在同一固定 attempt
+的 ancestry/ownership pins 保持，并且精确 owned container 的
+`cleanup_container.stopped=true`、`removed=true` 后处理三个固定派生目录。
+停止、移除或路径身份不确定时仅记录 INCOMPLETE，不执行文件修改。
+
+沿用共享 16 GiB、已有 I/O/count/time 限额和一次有界清理；
+已经完成的 task 清理只需核验及只读重计，不逐阶段续开预算。
+无法重新验证的 private proof 原始字节保存到固定
+`failed-private-ubt-provenance.json`，宿主失败报告另记 verification=INCOMPLETE、
+原因与原 descriptor；不能保留仍像成功的旧 seal，也不能覆盖已有 backup。
+先以 no-follow/exclusive 方式完成备份并复核身份，才移除旧成功名称。
+proof 的路径 map 须符合固定 source/bin/generated 范围，既有来源与输出字节保持；
+必要证据自身超容量时显式报告不可能满足，不以截断必要证据伪造总量合格。
+原始子进程退出缺失时记 UNKNOWN，保留实际 attach/container/OOM/stopped 证据。
+
+该分支只能保留失败，不能授予 LINK_PASS、改写原始退出或重签副本。
+具体 OOM/kill、停止失败、路径漂移、proof 漂移/损坏、backup 冲突、重复清理、
+必要证据超限及重计不符的回归须由作者交付，再独审；当前未完成验收。
+
 ## T8 运行前提分项
 
 | 编号 | 必须解决的具体问题 | 验收 |

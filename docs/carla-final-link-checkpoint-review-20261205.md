@@ -64,6 +64,22 @@ REPRO: retained 1331 > 1024 bytes after link cleanup; private tool contribution 
 T7 的 168 项作者组合结果是此发现之前的覆盖，不能关闭该新复现。
 作者修正、聚焦回归和后续独立审查均待交付。
 
+## 作者修正进展与异常终止分支
+
+作者消息 `msg_2a33c5833b58` 报告已实现 task 层三目录统一失败保留：
+子进程收回后清理、保留 raw exits 和已验证 private provenance、
+移除未验证成功 seal、裁减未验收 bulk，并显式报告必要证据无法容纳。
+作者报告本协调者缩小预算复现及 bootstrap/E3/link 组合场景已通过，
+但尚未交付该修正的精确 commit 和完整测试报告，P2 不提前关闭。
+
+作者同时提出 OOM/host-monitor kill 导致 task 清理未执行时的宿主补救。
+协调者读了当前分支的统一 helper、task 失败出口、host cleanup 与 finally 接线，
+通过 `msg_2c17c5f4f95f` 批准窄实现，具体边界已写入
+[剩余实现契约](carla-remaining-implementation-contract-20261205.md)。
+必须先证明精确容器已停止且移除、路径 pins 保持，再处理固定派生目录；
+未验证旧 private proof 原始字节仅能进入固定失败备份和 INCOMPLETE 报告。
+该授权不是代码通过、实际 OOM 实验或真实链接验收。
+
 ## 其他检查及边界
 
 本次读了精确 private helper、final-link helper 和 task/runner 的定向接合段，
