@@ -899,3 +899,6 @@ metadata 复审 `46dd896` 已以 `5dd8839` 合入：上述原两项P2对 `f9b312
 以及P3：两个inspection hash实际使用8GiB默认上限，与每段4MiB预留说明不一致。
 已派 `ctx_dbd13380d363`，要求候选身份绑定/不覆盖发布及显式JSON限额回归。
 当前未合入metadata代码、未更新pair、未实际采集，完整T7.5等边界不变。
+匿名inode+内部FD固定link的窄方案现已批准实现/fixture，使用真实不覆盖发布，
+任何unsupported/冲突/验证失败均保留INCOMPLETE及有界失败事实；
+不增加OS绑定、能力或实际采集权限，仍待交付和精确复审。

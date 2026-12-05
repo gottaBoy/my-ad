@@ -405,6 +405,32 @@ task保持69241 B /
 执行框架。如需要新OS绑定或共享API，须先给协调者具体FD/flags/错误保留方案。
 无实际Docker/SDK/.NET/UE/GPU权限变化；原三个触发和57项结果不能替代新发布修正复审。
 
+### 匿名候选发布的具体边界
+
+作者提出去掉可替换的命名pending候选，协调者以 `msg_7e02105e760d` 批准
+以下窄实现和有界临时fixture验证；这不是实际capture许可。
+本机Python 3.12.3暴露所需常量及link参数，文件系统是否支持仍须实际fixture证明。
+
+- 只在持有的owned attempt目录FD下，以 `O_TMPFILE|O_RDWR|O_CLOEXEC`、
+  mode0600打开 `"."` 的匿名普通文件，保留FD，写入/核对最多MAX_JSON字节。
+  发布前核对内容和稳定fstat/type/owner/mode/dev/inode/size/mtime、nlink为0。
+- 只以 `os.link("/proc/self/fd/<内部持有FD>", "inventory-result.json", ...)`
+  配合相同held parent的dst_dir_fd及follow_symlinks=True发布；
+  不允许外部FD/任意路径、proc扫描、命名candidate/rename fallback、ctypes或新权限。
+  final须no-follow核验与原FD的相同普通inode/内容，nlink只从0变1；
+  实际link的EEXIST须保留原final文件或symlink及目标，不覆盖或盲删。
+- 固定pending名在staging前后都必须不存在；出现任何叶节点都拒绝成功且不触碰。
+  不支持O_TMPFILE/proc/link语义、错误或原deadline到期均为INCOMPLETE，不扩时限。
+- final冲突或发布后验证失败时，可用固定 `inventory-result.failure.json`
+  exclusive/no-follow保留有界失败事实；任何failure marker都否决整体成功。
+  不能只凭final内部status接受结果。两处报告目标都冲突时保留现有字节，
+  返回有界内存失败，不写第三份报告；未发布匿名candidate先关闭，仍守两JSON inode预算。
+
+合法发布、真实不覆盖、候选inode绑定、pending/final替换、发布后失败标记、
+unsupported与deadline路径都须实际有界测试，不能仅断言mock调用。
+原I/O/hash/report headroom和14/41/82不变，不声称原子时钟/崩溃持久化或
+对无界并发命名空间修改的防护。标准API方案获准不代表该版本已经正确或可以采集。
+
 ## T8 运行前提分项
 
 | 编号 | 必须解决的具体问题 | 验收 |

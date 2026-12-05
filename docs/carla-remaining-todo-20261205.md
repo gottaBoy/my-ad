@@ -215,6 +215,10 @@ metadata修正 `f9b312d7c88176bc8c05eac468bf0d1971b0f698` 已交付四文件，
 已派修正 `ctx_dbd13380d363` / `task_5bbfbc62a687`；
 必须保留已有final字节/inode、拒绝pending替换、绑定候选并不覆盖发布，
 显式限制JSON序列化/hash，不扩预算。候选代码和实际采集继续等待修正复审。
+作者匿名候选方案已由 `msg_7e02105e760d` 批准进入窄实现/fixture：
+持有O_TMPFILE对象FD，再以真实不覆盖link发布，拒绝替换与冲突，
+失败marker否决整体成功；unsupported时保留INCOMPLETE，不退回rename。
+仅确认本机Python API可用，尚未取得最终代码/文件系统测试/独审结论。
 
 T8.4 九文件候选 `1190c022` 由作者报告六源码 checker 和11项 native 方法通过，
 无 skip，14.851 秒。协调者实际默认 `git show --format= --check 1190c022`
