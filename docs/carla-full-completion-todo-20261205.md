@@ -101,7 +101,7 @@ flowchart TD
 | 角色 | 当前实际任务与状态 | 文件边界 |
 | --- | --- | --- |
 | A：元数据修正/复审 | B独审 `e7dabf5` 已保存；原作者修正 `ctx_d532b1307fbd` / `task_f2439259ccad` | 两P2与一P3未关闭，候选未合入；真实adapter/来源/CLI仍未验证，P/F未执行或获准 |
-| B：入口/初始化 | 父gate修正 `c831125` 已交付；复审 `ctx_7b57e00039fa` / `task_6b4dde6bb47b` | 作者9项纯mock通过，P3待独立关闭；原正式7方法证据保留，候选未合入 |
+| B：入口/初始化 | native `7e70edc`、父gate修正 `ae7f863`、复审 `678ef8d` 已合入 | 原P3独立关闭，主目录9项mock通过；SOURCE_NATIVE_PARTIAL，UE/ABI/传递consumer仍开放 |
 | C：跨模块与回调前提 | 最终实现 `98a2e31`、复审 `bd0abd4` 已合入 | W/唯一CPP新pin接线已完成；UE统一宏/安装/ABI仍开放 |
 | D：默认关闭验收入口 | 产品实现/独审、测试隔离 `31db8af` 与组合独审 `98f33ce` 已合入 | 主线独立入口29方法/3.617秒通过；产品五触发与测试污染触发关闭，真实server/地图/cohort未绑定 |
 | 协调者 | 总清单、接口决定、独审派发、合并、Makefile、学习记录、最终输入冻结 | 不覆盖作者分支或既有使用输入；继续安排传递callback与后续依赖任务 |
@@ -276,8 +276,19 @@ native父gate修正`c831125`已交付，仅改测试文件并新增修正报告�
 作者9项纯mock方法/0skip/0failure/error/raw0，unittest0.091秒。
 全部soft/hard与affinity在目录创建前只读核对，新增ORIGINAL读取0B、
 无native重跑；旧正式7方法不能合成“16项native通过”。
-原审查者复审任务`ctx_7b57e00039fa`进行中，P3仍待独立关闭。
+该交付时P3待独立关闭，现有结论见下一段。
 B传输两P2/一P3继续由`ctx_d532b1307fbd`修正，主验收计数不变。
+
+原审查者[定点复审](carla-context-replay-parent-gate-independent-rereview-20261205.md)
+`529d3ec`已确认原P3 CLOSED、无新具体发现；固定9方法与独立两触发分别通过，
+不相加。native初始候选、父gate修正和复审分别以`7e70edc`/`ae7f863`/`678ef8d`
+合入，最终各文件与已审身份相同。
+root新增固定suite `context-replay-parent-gate`，只加载mock类；
+`make test-carla-context-replay-parent-gate`实际9方法/0skip/0.092秒/exit0。
+另两个独立入口是`test-carla-context-replay-binding`与
+`carla-context-replay-binding-check`，本轮只`make -n`检查命令，未执行。
+本轮新增ORIGINAL0B，未重跑native或完整test-local。整体仍5关闭/16开放，
+当前传输两P2/一P3保持待修；未解除P/F、production、UE或GPU执行前提。
 
 ## 保全与记录
 

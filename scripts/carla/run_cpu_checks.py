@@ -13,6 +13,8 @@ SUITES = {
     "runtime-acceptance": ("tests.test_carla_runtime_acceptance_plan", 20),
     "metadata-parent-profile": ("tests.test_carla_metadata_parent_profile", 10),
     "daemon-semantics-fixture": ("tests.test_carla_daemon_semantics_fixture", 10),
+    "context-replay-parent-gate": (
+        "tests.test_carla_context_replay_binding.ContextReplayParentGateTest", 10),
 }
 
 

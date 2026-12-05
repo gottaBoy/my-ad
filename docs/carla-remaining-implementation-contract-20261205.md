@@ -1331,6 +1331,31 @@ supervisor至回收0.202246818秒，分别记录不混用。
 `ctx_7b57e00039fa`/`task_6b4dde6bb47b`仅定点复审与9mock测试，ORIGINAL额度0B，
 候选仍未合入，P3仍待独立关闭。
 
+收到`msg_55dd80e779ec`，父gate精确独立复审
+`529d3eca5b51b4b474be2acd4072d085d84ccc1c`确认原P3 CLOSED、无新具体P1/P2/P3；
+报告6928B/a91d4581a94b64a78a0bd09311913807ce976dff98128e3476df50359ef8cef7。
+固定9mock方法/0skip/0failure/error/0.089秒，独立原两触发2方法/
+0skip/0failure/error/0.001秒，专用进程raw0、含import脚本0.123137548秒分别记账。
+父状态/patch/LAST_AUDIT恢复，14旧定义/main和冻结文件不变；
+本轮ORIGINAL/package正文0B、无native执行，旧完整7方法不冒充新版重跑。
+root依次cherry-pick初始native、gate修正、复审，
+本地为`7e70edc`/`ae7f863`/`678ef8d`，未merge作者分支或修改ORIGINAL。
+最终checker/fixture/test/三报告身份与已审candidate逐一匹配。
+
+root只在固定CPU runner增加第四个精确suite `context-replay-parent-gate`，
+映射到`tests.test_carla_context_replay_binding.ContextReplayParentGateTest`/CPU10s；
+前三个映射/限额保持，不开放任意模块或native类，wrapper仍两CPU/AS1GiB/
+core0/file16MiB、wall20s，保留更紧继承。
+新增Makefile入口`test-carla-context-replay-parent-gate`实际9方法/
+0skip/0failure/error/0.092秒/exit0；这次运行验证接线，不与作者/复审或旧native相加。
+另两个固定入口`test-carla-context-replay-binding`与
+`carla-context-replay-binding-check`只`make -n`/exit0，不实际读取原源或native执行；
+前者走原专用main，后者只package，均不是UE/driver/GPU入口。
+本轮root新增ORIGINAL0B，监督累计7865762B/8MiB、余522846B和旧UNKNOWN不变；
+没有重跑完整test-local/compat、默认checker或native7方法。
+父gateP3关闭仅支持SOURCE_NATIVE_PARTIAL合入，B传输两P2/一P3仍待作者修正，
+21项5关闭/16开放、production14/41/82/38/120s与所有PAUSED前提保持。
+
 各作者提交窄实现、测试、实际不足和关联源码身份，协调者安排独立审查。
 T5 完成必须是本轮实际阻塞已修复并验证；单纯记录失败只完成一次实验记录，
 不能勾选“问题已解决”或“全部能力完成”。

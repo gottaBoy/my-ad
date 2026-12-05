@@ -12,7 +12,9 @@ Bypass/Device报告独审以 `6d3c118` 合入，无具体发现；
 作者已核对固定七源ORIGINAL身份并交付native CPU组合 `a29fe15`，
 最终7方法/0skip/3.382609804秒通过；独审报告以`3ccc6b0`保存；
 父限额门槛修正`c831125`已交付，作者9项纯mock通过，
-原审查者复审`ctx_7b57e00039fa`待完成，P3未独立关闭，候选未合入。
+原审查者复审`529d3ec`确认P3 CLOSED；
+native/修正/复审以`7e70edc`/`ae7f863`/`678ef8d`合入，主目录mock入口9项/
+0skip/0.092秒通过，未重跑native。
 独审正式7方法也通过；这是SOURCE_NATIVE_PARTIAL，不执行UE目标或GPU，也未确认UAF。
 D准备实现 `a723703`、最终独审 `828409e` 已合入，五个具体触发复审闭环；
 测试隔离 `31db8af` 与固定入口组合独审 `98f33ce` 已闭环，
@@ -448,3 +450,6 @@ OOMKilled=false、RestartCount=0、Pid=0、Running=false。
 - [daemon fixture三项计划修订独立复审](carla-daemon-semantics-fixture-plan-independent-rereview-20261206.md)
 - [native组合独审与父进程限额P3](carla-context-replay-binding-independent-review-20261205.md)
 - [B假传输独审与失败证据/总预算/输入分配发现](carla-daemon-fixture-transport-independent-review-20261205.md)
+- [context replay源码组合实现与typed leaves边界](carla-context-replay-binding-implementation-20261205.md)
+- [父进程限额检查窄修正与纯mock说明](carla-context-replay-parent-gate-fix-20261205.md)
+- [父进程限额P3定点复审关闭](carla-context-replay-parent-gate-independent-rereview-20261205.md)

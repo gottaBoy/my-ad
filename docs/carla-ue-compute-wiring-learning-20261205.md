@@ -418,7 +418,8 @@ make test-carla-daemon-semantics-fixture
 验证原始事实与状态机；默认入口仍只PLAN_ONLY，执行入口仍PAUSED。
 “计划文字正确”“假传输流程通过”“真实来源与HEAD通过”要分别记录，不能互相代替。
 
-两路新代码已交付、首轮独审已完成，仍待修正，尚未加入主目录的Makefile入口：
+两路新代码的首轮独审已完成；native父限额P3已修正复审并合入，
+B传输仍有两P2/一P3待修：
 
 | 候选 | 文件怎么产生、有什么用 | 作者实际结果与边界 |
 | --- | --- | --- |
@@ -447,10 +448,28 @@ make test-carla-daemon-semantics-fixture
 和[B传输独审](carla-daemon-fixture-transport-independent-review-20261205.md)。
 主验收仍是5项关闭、16项开放，真实运行继续暂停。
 
-父限额检查已有修正候选`c831125`：9项纯mock回归通过，原审查者正在复核。
+父限额检查修正`c831125`已通过原审查者复核，P3 CLOSED并合入。
 mock把“父进程限额”替换成不同的内存数值，检查不合格时是否在创建目录前拒绝；
 合格时也只到模拟目录调用就停止。因此无需为这个小修正重新读取引擎源码或编译C++。
 这9项与之前7项源码组合测试验证的事情不同，要分开记录，不能合称一次16项native通过。
+
+现在可用这个独立入口学习并验证父限额检查：
+
+```sh
+make test-carla-context-replay-parent-gate
+```
+
+主目录实际9项通过、0skip、0.092秒。它使用`run_cpu_checks.py`中的固定mock类，
+在专用Python进程设置两CPU/AS1GiB/CPU10s/core0/file16MiB，外层20秒；
+不会创建native测试包或读取引擎源码。
+新增`test-carla-context-replay-binding`和`carla-context-replay-binding-check`
+分别用于源码组合CPU编译运行、源码核对与临时打包；本轮只检查了命令，
+没有重新执行，它们会额外读取固定七源，不能当作上面mock入口的同义命令。
+文件来源与用途见[组合实现](carla-context-replay-binding-implementation-20261205.md)、
+[父gate修正](carla-context-replay-parent-gate-fix-20261205.md)和
+[独立复审](carla-context-replay-parent-gate-independent-rereview-20261205.md)。
+修改门槛后的完整native套件未重跑，完整test-local也未运行；原源码组合、
+真实宏/ABI/调度/传递consumer的PARTIAL边界保持。
 
 ## InitGPU 新入口怎么看
 
