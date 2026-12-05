@@ -8,6 +8,10 @@ dispatch `ctx_d31b7bd35bbe`。本次实际目录是
 `27b0c410b0382ce7790399dca8ed6b39d73f46d7`。没有创建 worktree/worker，
 没有修改 main、合并未来 main 或 push。
 
+下文首版身份、ELF 和执行记录属于 `564cc7b` 的历史交付。
+独审随后发现模式输入校验 P2；本次修正和新的准确身份见文末，旧通过记录不能
+证明当时对 ON/TYPO 的处理安全，也不替代修正后的复审。
+
 先读本仓库完整 TODO/当前契约、最终 lifecycle 实现与 P2 独立复审、G/W/owner、
 原双 TU fixture，以及小型 `bridge-target-compile-audit-20261203.json`。
 该元数据的 target compile profile/binary binding 仍 UNKNOWN，未提供本次所需的
@@ -262,3 +266,96 @@ used snapshot 或 receipt；没有新引擎/SDK/对象/PCH 内容读取。
 网络安装或系统配置。自建 host dlopen 与链接仅限本报告的 fixture。
 proposal/bridge 仍 UNAPPLIED/NOT_IMPLEMENTED，UE UNBUILT，
 所有 UE profile/runtime/GPU/product flags false，运行阶段仍 PAUSED，TSAN NOT_RUN。
+
+## P2：拒绝错误拼写的模式输入
+
+本次后续任务 `task_f50a4c1b37fd` / dispatch `ctx_fc77207e6fc8`，
+在干净的 `564cc7ba7097211e3e0f6fc20cab18f87c6e2d9f` 上修正；
+没有 merge main 或改 provider/G/H/owner/API/旧 checker pin。
+
+独审 `0a8f4a0df0c0f59a5d825132df12b93a864b09b7` 发现了真实缺口：
+原 `#if MODE != 0 && MODE != 1` 把未定义的 ON/TYPO 当成零，因此错误配置
+能产生旧 TLS 的 consumer，而不要求 provider。
+reviewer 的正确模式标准 7 方法 / 68.694s、两项默认回归 / 14.894s、
+非法模式复现两方法 / 7.916s 是三个分开的历史运行。
+其中复现的 local/global raw exit3、六项 Construction bypass 保持为失败事实，
+不是本次修正通过记录。本次没有覆盖或改写原独审。
+
+新模式契约是：**宏展开后的最终内容必须只有一个 token `0` 或 `1`**。
+不写宏时仍定义为 0；明确的 0/1 和展开为 0/1 的已定义宏 alias 都有效。
+不接受其他数字拼写或表达式，包括 `1u`、`01`、`0x1`、`0+1`、`(1)`、
+`true`、`false`。这些输入即使可解释成同一个数值，也不属于本接口。
+
+W 在存储选择块之前以两个私有 stringify helper 展开并字符串化输入，
+再用 C++ `static_assert` 要求字符串长度为 2（一个字符加 NUL），且字符是
+`'0'` 或 `'1'`，随后立即 undef helper。这样 C++ 校验接受的内容与后面的
+`#if` 选择只能同为精确 0/1。未知 identifier 会使断言失败，而不是依靠
+`-Wundef` 或 `-Werror`；空值、其他数值或不完整表达式也不能产出 object。
+这里没有宣称改变了预处理器把未知 identifier 当零的语义：改变的是整个 C++
+编译必须拒绝这种输入，不能再留下可运行的 legacy-TLS 构建。
+没有新增运行时检查、符号、TLS、registry 或 fallback。
+
+新增的 `BackendModeValidationTest` 使用实际 canonical W：
+
+- 16 个值 `ON`、`TYPO`、空值、`2`、`-1`、`0+1`、`1+0`、`(1)`、`0,1`、
+  `1u`、`01`、`0x1`、`true`、`false`、`"1"`、`(1` 均真实 `-c` 编译失败，
+  没有产生 object。ON/TYPO 等另外核对 static assertion 的诊断。
+  此处是 compile-only，不需要 provider，也不存在因缺 provider 才链接失败的混淆。
+- 默认、literal0、literal1、alias0、alias1 共五个 consumer 真正构建为 strict
+  hidden/no-GNU-unique/symbolic DSO，再检查实际 ELF。
+  默认/0/alias0 只有原 LOCAL size1 TLS，没有 provider import；
+  1/alias1 只有既有 v1 import、固定 provider DT_NEEDED 和 `$ORIGIN`，
+  没有 consumer 内的旧/新 marker storage。
+
+上述 16 个拒绝与五个 control 的编译命令有意从 BUILD_FLAGS 去掉
+`-Wall -Wextra -Werror`，没有任何 `-W...`；其基础准确为
+`-std=c++17 -O2 -g -DNDEBUG -pthread -fno-exceptions -fno-rtti`。
+拒绝用 `-c`；DSO controls 加原 strict flags、`-fPIC -shared --no-undefined`，
+模式 1 control 才链接真实 provider。
+control 所用 provider 仍按既有 compile_fixed 的完整 BUILD_FLAGS 构建一次。
+原完整矩阵的所有 flags、native helper 和资源上限均未改变。
+
+本次实际执行，均 exit0 / 0 skip：
+
+```text
+python3 -B -m unittest -v tests.test_carla_backend_dso.BackendModeValidationTest
+  2 methods PASS / 6.953s，先行聚焦检查
+python3 -B -m unittest -v tests.test_carla_backend_dso
+  9 methods PASS / 67.567s，最终完整固定 DSO+模式套件
+python3 -B -m unittest -v \
+  tests.test_carla_compute_worker_start.ComputeWorkerStartTest.test_real_start_join_once_tls_recursion_cancel_and_accepted_drain \
+  tests.test_carla_initgpu_construction.ConstructionTest.test_same_generation_publication_resources_thread_rejection_and_replacement
+  2 methods PASS / 9.604s，默认行为相邻回归
+git diff --check
+git diff --cached --check
+  默认规则 PASS，无 waiver
+```
+
+最终九方法包含原 15 build/30 host/120 route 矩阵，统一模式 1 的两 compiler
+配置、strict/local/global、真实 worker/caller fallback 均继续六项拒绝；
+原五个 legacy 与两个 mixed loader bypass 仍明确 raw exit3/UNSUPPORTED，
+没有被修正为所谓新的安全 pass。缺 provider、重复定义、错误 v2 的真实严格
+链接负例仍失败；其他原 compile negatives 仍失败。
+该最终命令共 62 次成功 GCC 调用、22 次预期 compiler/linker 失败；
+不将先行两方法、reviewer 历史执行或相邻回归累计为一个更大的套件。
+这次没有额外的未预期编译失败、setup error 或 skip。
+
+本次精确 W 变化只有输入验证块。实际字节脚本确认，从原第一处
+`#if CARLA_COMPUTE_SHARED_BACKEND_MARKER` / Linux/provider 分支到 W 末尾
+与 `564cc7b` 相同，所以有效 0/1 的存储选择、provider ABI、queue/Permit/
+owner/commit/returned/join 代码均未改。新身份：
+
+| 文件 | Bytes | SHA256 |
+| --- | ---: | --- |
+| W（修正后） | 21699 | `8a7dad2dc6b06675e5041a1430ff335f238c4d9c3347b5d5658728b1e9463933` |
+| provider CPP（完整字节未变） | 464 | `ef8d2c38646120e1b368bba54632d3e32f1c15c00cd124657163049f8186349e` |
+| DSO/mode tests（修正后） | 16805 | `e2c38c58a06eded98f12bae111b12a682aafdaf09f52138725d8a11f415743e1` |
+
+上文旧 W 21097 B / `1a75c598...` 和旧 ELF 表保留为历史身份，
+不能当成本次新 W 的编译结果。除了 W、该 test 和本报告，所有
+`564cc7b` 的 provider、fixture/checker、其他 canonical/patch 字节均未修改。
+root 仍须在独立复审后协调旧 lifecycle pin、新 W/CPP/macro 安装闭包；
+本任务没有擅改这些冻结输入或读任何新增引擎/SDK/PCH/object。
+一 provider、UE ABI/导出/有效宏、完整 callback 等待图、同版 UE compile/link
+和所有完整 T8 验收仍开放。UNAPPLIED/UNBUILT/NOT_IMPLEMENTED、
+所有 UE profile/runtime/GPU/product false、TSAN NOT_RUN 和 PAUSED 边界不变。

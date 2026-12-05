@@ -21,9 +21,17 @@
 #ifndef CARLA_COMPUTE_SHARED_BACKEND_MARKER
 #define CARLA_COMPUTE_SHARED_BACKEND_MARKER 0
 #endif
-#if CARLA_COMPUTE_SHARED_BACKEND_MARKER != 0 && CARLA_COMPUTE_SHARED_BACKEND_MARKER != 1
-#error CARLA compute backend marker mode must be 0 or 1
-#endif
+// Only a single expanded token 0 or 1 is valid. #if alone treats an unknown
+// identifier as zero, which would silently select separate legacy TLS.
+#define CARLA_COMPUTE_DETAIL_MODE_STRING_IMPL(value) #value
+#define CARLA_COMPUTE_DETAIL_MODE_STRING(value) CARLA_COMPUTE_DETAIL_MODE_STRING_IMPL(value)
+static_assert(
+    sizeof(CARLA_COMPUTE_DETAIL_MODE_STRING(CARLA_COMPUTE_SHARED_BACKEND_MARKER)) == 2 &&
+        (CARLA_COMPUTE_DETAIL_MODE_STRING(CARLA_COMPUTE_SHARED_BACKEND_MARKER)[0] == '0' ||
+         CARLA_COMPUTE_DETAIL_MODE_STRING(CARLA_COMPUTE_SHARED_BACKEND_MARKER)[0] == '1'),
+    "CARLA compute backend marker mode must be 0 or 1 after macro expansion");
+#undef CARLA_COMPUTE_DETAIL_MODE_STRING
+#undef CARLA_COMPUTE_DETAIL_MODE_STRING_IMPL
 #if CARLA_COMPUTE_SHARED_BACKEND_MARKER
 #if !defined(__linux__)
 #error CARLA shared compute backend marker requires reviewed Linux linkage

@@ -233,3 +233,78 @@ class BackendDsoTest(unittest.TestCase):
             result = native_command([str(host), *arguments])
             self.assertEqual(2, result.returncode)
             self.assertEqual("", result.stdout + result.stderr)
+
+
+class BackendModeValidationTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        if not NATIVE or not shutil.which("readelf"):
+            raise AssertionError("Linux GCC/readelf required; no skipped mode controls")
+        cls.temp = tempfile.TemporaryDirectory(prefix="carla-backend-mode-")
+        cls.addClassCleanup(cls.temp.cleanup)
+        cls.directory = Path(cls.temp.name)
+        cls.source = cls.directory / "consumer.cpp"
+        cls.source.write_text(
+            '#include "carla_compute_worker.h"\n'
+            'extern "C" __attribute__((visibility("default"))) bool* mode_probe() {\n'
+            '  return &carla_compute::detail::in_backend();\n}\n')
+        # Deliberately omit warning flags: invalid values must be language errors,
+        # not warnings promoted by -Werror or an optional -Wundef.
+        cls.common = [GXX, *(flag for flag in BUILD_FLAGS
+                            if flag not in ("-Wall", "-Wextra", "-Werror")),
+                      "-fno-exceptions", "-fno-rtti", "-I", str(ROOT / "scripts/carla")]
+
+    def test_undefined_identifiers_and_malformed_modes_are_compile_errors_without_warnings(self):
+        values = ("ON", "TYPO", "", "2", "-1", "0+1", "1+0", "(1)", "0,1",
+                  "1u", "01", "0x1", "true", "false", '"1"', "(1")
+        for index, value in enumerate(values):
+            with self.subTest(mode=value):
+                output = self.directory / ("invalid_" + str(index) + ".o")
+                arguments = [
+                    *self.common, "-DCARLA_COMPUTE_SHARED_BACKEND_MARKER=" + value,
+                    "-c", str(self.source), "-o", str(output)]
+                self.assertFalse(any(flag.startswith("-W") for flag in arguments))
+                run = native_command(arguments, compile=True)
+                self.assertNotEqual(0, run.returncode)
+                self.assertFalse(output.exists())
+                if value in ("ON", "TYPO", "", "2", "1u", "01", "0x1", "true", "false"):
+                    self.assertIn("mode must be 0 or 1 after macro expansion", run.stderr)
+                    self.assertIn("static assertion failed", run.stderr)
+
+    def test_valid_default_literal_and_expanded_alias_controls_have_correct_elf_storage(self):
+        provider = self.directory / check.PROVIDER
+        compile_fixed(
+            self.directory, provider, ROOT / "scripts/carla/carla_compute_backend_marker.cpp",
+            SHARED["strict"], MODES["noexceptions"], shared=True, provider=True)
+        macro = "-DCARLA_COMPUTE_SHARED_BACKEND_MARKER="
+        controls = (
+            ("default", [], False),
+            ("zero", [macro + "0"], False),
+            ("one", [macro + "1"], True),
+            ("alias_zero", [macro + "CARLA_TEST_MODE", "-DCARLA_TEST_MODE=0"], False),
+            ("alias_one", [macro + "CARLA_TEST_MODE", "-DCARLA_TEST_MODE=1"], True),
+        )
+        for name, flags, shared in controls:
+            with self.subTest(mode=name):
+                output = self.directory / (name + ".so")
+                arguments = [*self.common, "-fPIC", "-shared", *SHARED["strict"], *flags,
+                             str(self.source), "-Wl,--no-undefined"]
+                if shared:
+                    arguments.extend(["-L", str(self.directory), "-l:" + check.PROVIDER,
+                                      "-Wl,-rpath,$ORIGIN"])
+                arguments.extend(["-o", str(output)])
+                self.assertFalse("-Wundef" in arguments or "-Werror" in arguments)
+                run = native_command(arguments, compile=True)
+                self.assertEqual(0, run.returncode, run.stderr)
+                observed = []
+                for options in (["-d", "--wide"], ["--dyn-syms", "--wide"], ["-s", "--wide"]):
+                    run = native_command(["readelf", *options, str(output)])
+                    self.assertEqual(0, run.returncode, run.stderr)
+                    observed.append(run.stdout)
+                result = check.inspect(*observed, provider=False, shared=shared)
+                if not shared:
+                    markers = result["marker_storage"]
+                    self.assertEqual(1, len(markers))
+                    self.assertEqual(check.LEGACY_MARKER, markers[0]["name"])
+                    self.assertEqual(("TLS", "LOCAL", "1"),
+                                     tuple(markers[0][key] for key in ("type", "binding", "size")))
