@@ -1497,6 +1497,26 @@ held-fd内容绑定留L1/L3，验收覆盖同ref不同正文X/Y与全I/O哨兵�
 修订后交原审查者定点复审，未独立关闭前不派发L0，
 P/F/runtime/production及14/41/82/38/120s和16OPEN保持。
 
+收到`msg_94c556a55627`，作者计划窄修订
+`2e9fef8aedec3f0a9a05ee139d0969f56ff4e830`单文件+178/-15，
+45671B/356f546c0baee1e4aa12fa0414ab64066a83b098ac06150c83cb31c6b357f67d，
+root以`ce33b73`保存待审版本。初版fbeea37与独审19a9bc9仍可追溯，旧发现不回填。
+新L0四输入签名明确精确bytes/ref tuple/dict[str,bytes]/profile enum，
+先每份/聚合/固定键/缺多/类型再decode/hash；X/Y正文和所有计数/原exit/授权绑定。
+无Path/fd/callable/plugin/fallback，inode/ownership只描述，L1/L3负责实际来源。
+双device按st_dev去重，available=f_bavail*f_frsize checked-multiply，
+各自reserve256GiB，正loss checked-add共用P8MiB/F64MiB；
+增空闲不抵消，缺样本/未知/漂移失败，尾样本仍收费原entry/byte。
+作者仅6链接/固定19命令/损失拒绝与合法边界算术、默认/staged空白exit0，
+原计划+独审47224B，含重复预留保守833656B<2MiB；
+原源/系统来源0B，无tests/checkers/helper import/fstatvfs/实际采集。
+root派原审查者续任务`ctx_c4f520149dbd`/`task_51d02804458e`，
+仅静态定点复核两项契约及L0能否独立实施，只新增复审报告，
+新repo2MiB/原源0B，不运行任何阶段代码。
+P2/P3仍待独立关闭；192KiB/P8-F16/64KiB failure最坏schema仍须后续L0交付独审，
+L0尚未派发，所有L1-L3/真实来源/CLI/held-fd exec/packet消费/发布磁盘未知保持，
+未打开pin或授权P/F/production/runtime，不改16OPEN或原限额。
+
 各作者提交窄实现、测试、实际不足和关联源码身份，协调者安排独立审查。
 T5 完成必须是本轮实际阻塞已修复并验证；单纯记录失败只完成一次实验记录，
 不能勾选“问题已解决”或“全部能力完成”。
