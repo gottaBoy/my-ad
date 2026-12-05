@@ -32,11 +32,11 @@ InitGPU 首批代码复审合入后，最新 `make test-carla-compat` 实际
 
 | 工作 | 当前任务 | 状态 |
 | --- | --- | --- |
-| T7 工具/链接与独审修正 | 已合入 `881e7cf` / `145a9fb`；metadata复审 `118fd0a`，修正 `ctx_62cbcacfd0e7` | 原marker/期限关闭，final叶身份P2待修；候选未合入，实际采集/工具/链接仍待完成 |
+| T7 工具/链接与独审修正 | 已合入 `881e7cf` / `145a9fb`；metadata final叶修正 `8876d30`，复审 `ctx_678234262654` | final叶P2修正已交付待审；候选未合入，实际采集/工具/链接仍待完成 |
 | T5 实际 callback 转换错误 | 实现 `1b0f429`，独审 `1c46440` | StringCast 修正及 setup 回归已合入；最终新 cohort 实际编译仍待完成 |
 | T8.4 InitGPU/bootstrap/分阶段清理 | 最终实现 `0453bfb`，复审 `e2d0b3d` | 首批生命周期代码已合入，原P2独立复审关闭；整项T8.4及最终引擎验证仍开放 |
 | T8入口/bootstrap | B交付 `505c929` PARTIAL | 选定getter Ready修正6项通过，待独审；bootstrap/其他raw入口仍开放 |
-| T8跨模块/回调前提 | 独审 `6bd554a`；C修正 `ctx_fc77207e6fc8` | 非法模式静默legacy TLS的P2待修；最终UE安装/宏/ABI仍未通过 |
+| T8跨模块/回调前提 | C模式校验 `ee87e2f`；复审 `ctx_62c6551885c3` | 非法模式P2修正已交付待审；最终UE安装/宏/ABI仍未通过 |
 | T9.1默认关闭验收入口 | D `ctx_c7e70942328c` / `task_ef752638ab2a` | 已ready实施，只做默认关闭入口/CPU测试，不执行GPU |
 
 完整初始化、真实 callback/extended-scope、未知 producer/getter/graphics、

@@ -805,6 +805,25 @@ carla-ue-compute-context启动；补充 `msg_2d6ec7c690a2` 明确候选带问题
 D只实施默认关闭编排/适配/CPU测试，实际执行必须PAUSED拒绝；
 不能将任务succeeded、config/environment/JSON字段当成新运行许可。
 
+A以 `8876d30b610cd11906ce76181e5e14f0f0ab0b85` 交付3行final叶复绑定，
+entry40264 B /
+`691c9681b534dae9147d106face4a171813ac08a427c8d1fd42f6ae641b8fe8d`，
+tests65777 B /
+`b5bad3f0c2e0950d66392dc1f431bcc74d02c772ce7407ab583bb3e33723a8e1`。
+root读精确diff并复核默认空白检查通过；作者24方法通过、无skip、41.385秒，
+精确复审 `ctx_678234262654` / `task_6493ab2452e7` 已ready。
+
+C以 `ee87e2f5fbca9587782aa7dd04289e18fc5c07e6` 交付单展开token0/1的
+私有stringify/static_assert校验，helper立即undef，有效0/1分支和provider ABI不变。
+W21699 B /
+`8a7dad2dc6b06675e5041a1430ff335f238c4d9c3347b5d5658728b1e9463933`，
+provider CPP仍464 B /
+`ef8d2c38646120e1b368bba54632d3e32f1c15c00cd124657163049f8186349e`。
+root读精确diff/报告并复核默认空白检查通过；作者最终9方法通过、无skip、67.567秒，
+精确复审 `ctx_62c6551885c3` / `task_b6b5a9b48fb3` 已ready。
+旧W pin、CPP/consumer统一宏闭包和B入口checker须独审后统一，不接受任意hash或混合模式。
+两项P2及所有完整T7/T8/真实运行验收不因作者交付自动关闭。
+
 各作者提交窄实现、测试、实际不足和关联源码身份，协调者安排独立审查。
 T5 完成必须是本轮实际阻塞已修复并验证；单纯记录失败只完成一次实验记录，
 不能勾选“问题已解决”或“全部能力完成”。

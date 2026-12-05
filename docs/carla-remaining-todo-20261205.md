@@ -4,8 +4,8 @@
 [完整实现与验收清单](carla-full-completion-todo-20261205.md)；
 本页继续保留原21项验收计数及逐次证据历史。
 
-本轮实际并行：A `ctx_62cbcacfd0e7` 修metadata final叶身份P2；
-C `ctx_fc77207e6fc8` 修W非法模式P2；
+本轮实际并行：A `8876d30` 已交付，复审 `ctx_678234262654`；
+C `ee87e2f` 已交付，复审 `ctx_62c6551885c3`；
 D `ctx_c7e70942328c` 实施默认关闭验收入口，三路ready。
 B `505c929` 已交付PARTIAL getter Ready修正及producer图，待独审/依赖协调。
 这些是任务状态，不是通过证据；21项仍关闭5项、开放16项。
@@ -262,6 +262,12 @@ B当前 `505c929` 六文件、6方法通过/无skip/8.958秒，当前是选定ge
 bootstrap eager caller/raw getter/library具体实现仍开放；三种ENOENT及实际ledger保留。
 D待办依赖已满足交付条件，`ctx_c7e70942328c` 已在干净旧compute-context工作区启动，
 只写默认关闭编排/适配/CPU测试；已明确所有未审候选不提供runtime许可。
+A final叶完整状态修正 `8876d30` 已交付3行生产增量，作者24方法通过、
+无skip/失败/错误、41.385秒；复审 `ctx_678234262654` / `task_6493ab2452e7` ready。
+C模式校验修正 `ee87e2f` 已交付，作者最终9方法通过、无skip、67.567秒，
+包含16个移除全部warning后的非法token编译拒绝与有效0/1/alias的ELF对照；
+复审 `ctx_62c6551885c3` / `task_b6b5a9b48fb3` ready。
+两项P2先保留待精确复审结论，代码/主线pin/运行输入不提前更新。
 
 T8.4 九文件候选 `1190c022` 由作者报告六源码 checker 和11项 native 方法通过，
 无 skip，14.851 秒。协调者实际默认 `git show --format= --check 1190c022`
