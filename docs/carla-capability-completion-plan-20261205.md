@@ -38,7 +38,7 @@ T9准备代码集成后，新独立入口28项通过、无skip、3.622秒，不�
 
 | 工作 | 当前任务 | 状态 |
 | --- | --- | --- |
-| T7 工具/链接与独审修正 | L0候选 `dd7fc38`，codec/预算独审 `ctx_7583e18fa7f4` / `ctx_58c79d73067a` | 作者42项纯内存通过、待双路独审，候选未合入；L1-L3及真实P/F/production未获准 |
+| T7 工具/链接与独审修正 | L0双路独审 `3f063b5`/`7ad6b38`，作者修正 `ctx_cd4ceb947664` | 新实现4P2/1P3待修，候选未合入；B/计划既有关闭保持，L1-L3及真实P/F/production未获准 |
 | T5 实际 callback 转换错误 | 实现 `1b0f429`，独审 `1c46440` | StringCast 修正及 setup 回归已合入；最终新 cohort 实际编译仍待完成 |
 | T8.4 InitGPU/bootstrap/分阶段清理 | 最终实现 `0453bfb`，复审 `e2d0b3d` | 首批生命周期代码已合入，原P2独立复审关闭；整项T8.4及最终引擎验证仍开放 |
 | T8入口/bootstrap | native `7e70edc`、修正 `ae7f863`、复审 `678ef8d` 已合入 | P3独立关闭，主目录9项mock通过；SOURCE_NATIVE_PARTIAL，原7方法证据保留，真实UE/consumer仍开放 |

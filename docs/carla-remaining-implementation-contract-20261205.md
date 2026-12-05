@@ -1571,6 +1571,49 @@ root同时派两路独审，均只新增自己的报告、从固定候选Git最�
 root本轮只记录身份、不重复测试，L1-L3/真实P/F/production及runtime继续未授权，
 16OPEN、生产14/41/82/38/120s保持。
 
+收到`msg_346146a7b390`，L0 codec独审
+`d88a02db4f7e48541d3c1836035d8b66d5491ac2`以`3f063b5`保存，
+report13208B/68955cdf9c96fa40dab1c72e428c81a76bfdcc4745f71064bf58051da8a15757。
+两P2/一P3：已fail的before/after合法HEAD目录size1/2漂移仍使encode/reparse抛错，
+CONTROLLER重复PID/原exit不绑定P5/F14主体，SOURCE=DRIFT不独立派生INCOMPLETE。
+固定42/0skip/PASS，unittest0.087秒、suite0.086608秒、wrapper0.159433秒/raw0；
+独立6/0skip为3PASS/2FAIL/1ERROR，suite0.014600秒/wrapper0.051774秒/raw1。
+这三个不通过是新缺陷复现，原完整42不能作为修复或关闭证据。
+独审输入保守1292464B<2MiB，自检另列512KiB，原源/宿主来源0B，冻结未改。
+
+root派原作者修正`ctx_cd4ceb947664`/`task_1072ba83d59d`：
+仅改L0 module/tests及新codec-fix报告，先引入该精确独审。
+HEAD必须从原before/after正文重算漂移并可封装完整失败账，不删after/复制before；
+CONTROLLER明确末槽归属、绑定原PID/rc/exception，未知与未执行不能伪造一致；
+明确DRIFT等失败tail纳入独立不完整规则，不能靠调用者记得额外fail。
+若schema变化重新给最坏byte-entry证明，不改原实施/审查报告或放宽预算。
+
+随后收到`msg_11e5d2b0d54c`，预算专项独审
+`bc4a1040ccb430cac5f683f208cd194222010b93`以`7ad6b38`保存，
+report14126B/6d4ecc96006618c9acf8c352470f0e9d7e70f2ca4c22dc5f7a5f83f83d5658e6。
+两相关P2：B1 257+256源行raw已接纳（27182B/normal64454B），
+encode及fail后仍shared-manifest-lines而无可重放失败packet；
+B2 单份512源行+503永久entries后，receipt entries504+manifest512+1ERROR仍被接受，
+源行未入normal<=504/496及共同512的账。没有要求物理文件记录，是纯内存协议计数缺口。
+13定点/0skip/0failure/error/0.033秒/raw0含9独立与4必要作者方法，
+两发现方法OK是成功复现，未重复完整42；后包络单方法最后0.003秒/raw0另记。
+首wrapper被unittest自身clock哨兵阻断exit1、初schema包络59852不足均在原报告保留；
+最终封闭旧schema保守receipt P16520/F59930B、复杂实际F46388B，
+tail最大975B，probe pending/原deadline/六device/no-I/O正向有证据，
+这些正向不关闭B1/B2或自动支持修正后新schema。
+独审输入1352582B<2MiB，自检另列512KiB，原源/宿主来源0B，
+旧native7865762B/UNKNOWN保持，不读旧package或原源。
+
+root通过同一active dispatch追加`msg_79b7825de0c3`，不是另起冲突实现任务：
+将B1/B2纳入现有module/tests/同一新修正报告，独审新增报告在安全阶段只cherry-pick，
+不得覆盖正在进行的dirty修正。有效源行必须逐行与事件/永久容量共同扣账；
+已传入/commit超额正文保留真实bytes/总行数，可用明确rejected/partial失败域，
+不能把所有有效源行改算1stream、clamp512、删raw或扩额度。
+新回归覆盖两清单共享513、512+容量、P/F边界、增量未完整末行及可重放失败，
+需要更新精确schema/最坏表。五发现由两原审查者分别复核，不能作者自宣闭环。
+当前L0不合入，L1-L3/P/F/production/runtime未推进，
+4P2/1P3是新L0问题，不重开既有B/计划已关闭项，16OPEN与原预算保持。
+
 各作者提交窄实现、测试、实际不足和关联源码身份，协调者安排独立审查。
 T5 完成必须是本轮实际阻塞已修复并验证；单纯记录失败只完成一次实验记录，
 不能勾选“问题已解决”或“全部能力完成”。

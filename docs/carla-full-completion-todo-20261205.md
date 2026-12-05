@@ -100,7 +100,7 @@ flowchart TD
 
 | 角色 | 当前实际任务与状态 | 文件边界 |
 | --- | --- | --- |
-| A：元数据修正/复审 | L0候选 `dd7fc38` 已交付；codec独审 `ctx_7583e18fa7f4`，预算独审 `ctx_58c79d73067a` | 作者最终42项纯内存通过，双路独审待完成、候选未合入；L1-L3及真实来源/P/F未交付或获准 |
+| A：元数据修正/复审 | L0双路独审 `3f063b5` / `7ad6b38` 已保存；作者修正 `ctx_cd4ceb947664` / `task_1072ba83d59d` | 新实现4项P2/1项P3待修，候选未合入；L1-L3及真实来源/P/F未交付或获准 |
 | B：入口/初始化 | native `7e70edc`、父gate修正 `ae7f863`、复审 `678ef8d` 已合入 | 原P3独立关闭，主目录9项mock通过；SOURCE_NATIVE_PARTIAL，UE/ABI/传递consumer仍开放 |
 | C：跨模块与回调前提 | 最终实现 `98a2e31`、复审 `bd0abd4` 已合入 | W/唯一CPP新pin接线已完成；UE统一宏/安装/ABI仍开放 |
 | D：默认关闭验收入口 | 产品实现/独审、测试隔离 `31db8af` 与组合独审 `98f33ce` 已合入 | 主线独立入口29方法/3.617秒通过；产品五触发与测试污染触发关闭，真实server/地图/cohort未绑定 |
@@ -381,6 +381,22 @@ root派两路独审：`ctx_7583e18fa7f4`/`task_6fdd54f37b63`核codec/正文重�
 并只跑一次完整42；`ctx_58c79d73067a`/`task_ac8fd2d88fd6`核预算/
 probe/tail/deadline/device/no-I/O，只做独立窄反例，不重复完整套件。
 两路各交独立报告，候选暂不合入，L1-L3与实际P/F/production/runtime仍未授权。
+
+L0两路独审现已完成，均不建议原候选合入，合计四P2/一P3：
+
+- [codec独审](carla-daemon-local-records-independent-review-20261205.md)
+  `d88a02d`以`3f063b5`保存：P2-1已明确fail的HEAD漂移仍不能编码失败packet；
+  P2-2 CONTROLLER尾部可与同包P5原PID/退出矛盾；P3 SOURCE=DRIFT仍返回UNVERIFIED。
+  完整42方法通过，但独立6反例为3PASS/2FAIL/1ERROR、exit1，失败原样保留。
+- [预算独审](carla-daemon-local-records-budget-independent-review-20261205.md)
+  `bc4a104`以`7ad6b38`保存：P2-B1两份单独合法的manifest共513行后无法封装失败；
+  P2-B2有效源行未加入共同normal/logical额度，512源行加504正常记录仍被接受。
+  定点13方法通过包含两缺陷的成功复现，不是修正已通过，未重跑完整42。
+
+原作者修正任务`ctx_cd4ceb947664`已收到两路发现，限定L0 module/tests与新修正报告；
+必须保留已commit原始bytes/真实计数、独立重放失败状态、绑定重复事实，
+统一有效源行与事件/永久容量/收尾额度，不能删数据或扩预算绕过。
+五发现待原审查者分别复核，未合入L0或推进L1-L3；主验收仍5关闭/16开放。
 
 ## 保全与记录
 

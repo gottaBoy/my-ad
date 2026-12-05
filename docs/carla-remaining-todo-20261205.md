@@ -32,8 +32,9 @@ D准备实现 `a723703`、最终独审 `828409e` 已合入，五个具体触发�
 独审`4e76d21`发现计划P2正文输入契约与P3双device共同限额，
 修订已以`ce33b73`保存，最终复审以`f3b0be1`保存，两发现在计划层面独立关闭；
 纯内存L0候选`dd7fc38`已交付，作者最终42方法/0skip/exit0，
-unittest0.087秒、wrapper0.161秒分别记录；codec独审`ctx_7583e18fa7f4`
-与预算独审`ctx_58c79d73067a`进行中，候选未合入。
+unittest0.087秒、wrapper0.161秒分别记录；codec/预算独审报告已以
+`3f063b5`/`7ad6b38`保存，发现4项P2/1项P3，原作者修正`ctx_cd4ceb947664`进行中，
+候选未合入；42项通过不关闭这些独立发现。
 L1-L3仍未实施，不运行真实来源/daemon。
 原30/41/50及各缺陷exit1历史分别保留。
 这些是任务状态，不是通过证据；21项仍关闭5项、开放16项。
@@ -469,3 +470,5 @@ OOMKilled=false、RestartCount=0、Pid=0、Running=false。
 - [实际adapter分阶段待审方案，L0-L3尚未实施](carla-daemon-local-adapter-plan-20261205.md)
 - [adapter计划静态独审与内存契约/双device限额发现](carla-daemon-local-adapter-plan-independent-review-20261205.md)
 - [adapter计划两项发现定点复审关闭，支持仅派发纯内存L0](carla-daemon-local-adapter-plan-independent-rereview-20261205.md)
+- [L0 codec独审：HEAD失败封存/CONTROLLER事实/SOURCE状态](carla-daemon-local-records-independent-review-20261205.md)
+- [L0预算独审：manifest共享失败封存与共同源行额度](carla-daemon-local-records-budget-independent-review-20261205.md)
