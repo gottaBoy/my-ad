@@ -204,6 +204,15 @@ def aggregate_p_script():
     return events, source, manifests
 
 
+def observed_total(events, stream, exclude=None):
+    total = 0
+    for key, event in events.items():
+        if key != exclude:
+            count = getattr(event, "observed_" + stream)
+            total += len(getattr(event, stream)) if count is None else count
+    return total
+
+
 class TransportTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -236,6 +245,20 @@ class TransportTests(unittest.TestCase):
             inherited=ENV, entry_as=ENTRY_AS,
             packet=self.packet if phase == "F" else None,
             provenance=self.binding if phase == "F" else None)
+
+    def reject_observed_before_dispatch(self, phase, events, stream):
+        adapter = synthetic(events)
+        with mock.patch.object(b.SyntheticIO, "exchange") as exchange:
+            with self.assertRaisesRegex(
+                    b.PreparationError, "phase " + stream + " observed counter before dispatch"):
+                if phase == "P":
+                    b.simulate_provenance(adapter, P_CONTEXT,
+                                         inherited=ENV, entry_as=ENTRY_AS)
+                else:
+                    b.simulate_fixture(adapter, F_CONTEXT, self.packet, self.binding,
+                                       inherited=ENV, entry_as=ENTRY_AS)
+            exchange.assert_not_called()
+        self.assertEqual(adapter.calls, [])
 
     def test_normal_P_fixed_sequence_and_no_automatic_F(self):
         evidence, receipt, io_adapter = self.p()
@@ -414,6 +437,125 @@ class TransportTests(unittest.TestCase):
                 evidence, receipt, _ = self.p(events=events)
                 self.assertEqual(receipt["status"], "INCOMPLETE")
                 self.assertEqual(self.replay(evidence, "P"), receipt)
+
+    def test_observed_stdout_independent_probe_refused_before_dispatch(self):
+        events = script("P")
+        events["C:P2"] = replace(events["C:P2"], returncode=-9,
+                                 observed_stdout=b.fixture.MAX_INT)
+        self.assertGreater(observed_total(events, "stdout"), b.fixture.MAX_INT)
+        self.reject_observed_before_dispatch("P", events, "stdout")
+        self.assertEqual(events["C:P2"].returncode, -9)
+        self.assertEqual(events["C:P2"].observed_stdout, b.fixture.MAX_INT)
+
+    def test_observed_stderr_overflow_in_final_source_tail_refused(self):
+        events = script("P")
+        events["C:P2"] = replace(events["C:P2"], returncode=-9,
+                                 observed_stderr=b.fixture.MAX_INT)
+        events["R:source_end"] = replace(events["R:source_end"], stderr=b"x")
+        self.assertEqual(observed_total(events, "stderr"), b.fixture.MAX_INT + 1)
+        self.reject_observed_before_dispatch("P", events, "stderr")
+        self.assertEqual(events["C:P2"].returncode, -9)
+
+    def test_observed_P_F_multi_event_sums_refused_before_dispatch(self):
+        for phase, keys in (("P", ("C:P2", "C:P5")),
+                            ("F", ("C:F7", "C:F14"))):
+            for stream in ("stdout", "stderr"):
+                events = script(phase, self.packet if phase == "F" else None)
+                for key in keys:
+                    events[key] = replace(events[key], **{
+                        "observed_" + stream: b.fixture.MAX_INT // 2 + 1})
+                with self.subTest(phase=phase, stream=stream):
+                    self.assertGreater(observed_total(events, stream), b.fixture.MAX_INT)
+                    self.reject_observed_before_dispatch(phase, events, stream)
+
+    def test_observed_P_exact_MAX_and_lower_totals_are_replayable(self):
+        for stream in ("stdout", "stderr"):
+            for target in (b.fixture.MAX_INT, b.fixture.MAX_INT - 1, 1000000):
+                events = script("P")
+                value = target - observed_total(events, stream, exclude="R:source_end")
+                events["R:source_end"] = replace(events["R:source_end"], **{
+                    "observed_" + stream: value})
+                with self.subTest(stream=stream, target=target):
+                    self.assertEqual(observed_total(events, stream), target)
+                    evidence, receipt, adapter = self.p(events=events)
+                    self.assertEqual(receipt["status"], "INCOMPLETE")
+                    self.assertEqual(receipt["counts"]["observed_" + stream + "_bytes"], target)
+                    self.assertEqual(len(adapter.calls), 10)
+                    row = json.loads(evidence.raw)["events"][-1]
+                    self.assertEqual(row["key"], "R:source_end")
+                    self.assertEqual(row["result"][stream]["observed_bytes"], value)
+                    self.assertIsNone(row["result"]["returncode"])
+                    self.assertEqual(self.replay(evidence, "P"), receipt)
+
+    def test_observed_F_exact_MAX_and_lower_totals_are_replayable(self):
+        for stream in ("stdout", "stderr"):
+            for target in (b.fixture.MAX_INT, b.fixture.MAX_INT - 1, 1000000):
+                events = script("F", self.packet)
+                value = target - observed_total(events, stream, exclude="R:source_end")
+                events["R:source_end"] = replace(events["R:source_end"], **{
+                    "observed_" + stream: value})
+                with self.subTest(stream=stream, target=target):
+                    self.assertEqual(observed_total(events, stream), target)
+                    evidence, receipt, adapter = self.f(events=events)
+                    self.assertEqual(receipt["status"], "INCOMPLETE")
+                    self.assertEqual(receipt["counts"]["observed_" + stream + "_bytes"], target)
+                    self.assertEqual(len(adapter.calls), 47)
+                    self.assertEqual(self.replay(evidence, "F"), receipt)
+
+    def test_observed_independent_stream_MAX_totals_remain_wire_values(self):
+        events = script("P")
+        values = {stream: b.fixture.MAX_INT - observed_total(
+            events, stream, exclude="R:source_end") for stream in ("stdout", "stderr")}
+        events["R:source_end"] = replace(events["R:source_end"],
+                                         observed_stdout=values["stdout"],
+                                         observed_stderr=values["stderr"])
+        evidence, receipt, _ = self.p(events=events)
+        self.assertEqual(receipt["status"], "INCOMPLETE")
+        self.assertEqual(receipt["counts"]["observed_stdout_bytes"], b.fixture.MAX_INT)
+        self.assertEqual(receipt["counts"]["observed_stderr_bytes"], b.fixture.MAX_INT)
+        self.assertEqual(self.replay(evidence, "P"), receipt)
+
+    def test_observed_admitted_failure_preserves_negative_rc_and_original_count(self):
+        events = script("P")
+        value = b.fixture.MAX_INT - observed_total(events, "stdout", exclude="C:P2")
+        events["C:P2"] = replace(events["C:P2"], returncode=-9, observed_stdout=value)
+        self.assertEqual(observed_total(events, "stdout"), b.fixture.MAX_INT)
+        evidence, receipt, adapter = self.p(events=events)
+        self.assertEqual(receipt["status"], "INCOMPLETE")
+        self.assertEqual(len(adapter.calls), 8)
+        row = next(row for row in json.loads(evidence.raw)["events"] if row["key"] == "C:P2")
+        self.assertEqual(row["result"]["returncode"], -9)
+        self.assertEqual(row["result"]["stdout"]["observed_bytes"], value)
+        self.assertLess(receipt["counts"]["observed_stdout_bytes"], b.fixture.MAX_INT)
+        self.assertEqual(self.replay(evidence, "P"), receipt)
+
+    def test_observed_missing_events_zero_and_cleanup_tail_reserved(self):
+        setup_event = replace(script("P")["R:setup"], observed_stdout=b.fixture.MAX_INT)
+        evidence, receipt, adapter = self.p(events={"R:setup": setup_event})
+        self.assertEqual(adapter.calls, ["R:setup"])
+        self.assertEqual(receipt["counts"]["observed_stdout_bytes"], b.fixture.MAX_INT)
+        self.assertIsNone(json.loads(evidence.raw)["events"][0]["result"]["returncode"])
+        self.assertEqual(self.replay(evidence, "P"), receipt)
+        events = {"R:setup": setup_event, "C:P5": script("P")["C:P5"]}
+        self.assertGreater(observed_total(events, "stdout"), b.fixture.MAX_INT)
+        self.reject_observed_before_dispatch("P", events, "stdout")
+
+    def test_observed_cleanup_exception_at_MAX_preserves_None_and_replays(self):
+        events = script("F", self.packet)
+        value = b.fixture.MAX_INT - observed_total(events, "stderr", exclude="C:F14")
+        events["C:F14"] = replace(events["C:F14"], returncode=None,
+                                  exception="KeyboardInterrupt", observed_stderr=value)
+        self.assertEqual(observed_total(events, "stderr"), b.fixture.MAX_INT)
+        evidence, receipt, adapter = self.f(events=events)
+        self.assertEqual(receipt["status"], "INCOMPLETE")
+        self.assertEqual(receipt["counts"]["observed_stderr_bytes"], b.fixture.MAX_INT)
+        row = json.loads(evidence.raw)["events"][-1]
+        self.assertEqual(row["key"], "C:F14")
+        self.assertIsNone(row["result"]["returncode"])
+        self.assertEqual(row["result"]["exception"], "KeyboardInterrupt")
+        self.assertEqual(row["result"]["stderr"]["observed_bytes"], value)
+        self.assertNotIn("R:source_end", adapter.calls)
+        self.assertEqual(self.replay(evidence, "F"), receipt)
 
     def test_P_aggregate_at_per_stream_caps_refused_without_dispatch(self):
         events, source, manifests = aggregate_p_script()

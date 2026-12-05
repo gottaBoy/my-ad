@@ -283,10 +283,16 @@ class SyntheticIO:
         wrapper = {"schema": "carla-daemon-synthetic-raw-v1", "origin": "SYNTHETIC",
                    "phase": phase, "run": context.run, "events": []}
         raw_bound = len(canonical(wrapper))
+        observed_totals = {"stdout": 0, "stderr": 0}
         for key in sorted(keys):
             event = self.events.get(key, Event(key, Result(
                 complete=False, exception="MissingEvidence", duration_ms=0)))
             record = _result_record(event.result, _cap(key))
+            for stream in observed_totals:
+                count = record[stream]["observed_bytes"]
+                need(count <= fixture.MAX_INT - observed_totals[stream],
+                     "phase " + stream + " observed counter before dispatch")
+                observed_totals[stream] += count
             row = {
                 "key": key, "request": _request_bound(context, phase, key),
                 "start_ms": fixture.MAX_INT, "deadline_ms": fixture.MAX_INT,
