@@ -1475,6 +1475,28 @@ L0-L3接口与真实来源/CLI未知门槛，不实施或执行它们。
 现只处于方案独审，L0未派发，P/F/production/UE/GPU运行未获准，
 16项OPEN及原生产14/41/82/38/120s保持。
 
+收到`msg_e1a07cc5828f`，adapter计划静态独审
+`19a9bc94a99d192f4220893a0d7a143e8adf9f90`以`4e76d21`保存，
+report13368B/89a6147bec45e9a9f9d1c09925d5f815fd7a9ef082bcbb09794110ec17f8ab09。
+计划P2：L0只内存但reparse只接receipt/ref/profile，没有显式正文bytes，
+不能独立核验真实正文或会夹带L1文件I/O。计划P3：双device各有baseline，
+但未规定共用P8MiB/F64MiB free-loss，逐device各给一份会放大额度。
+未发现其他具体P1/P2/P3；独审只链接/算术/文本，不跑tests/checkers。
+明确repo正文488279B，加重复检查保守1012567B<2MiB，
+原源/宿主来源0B；固定inventory本地ENOENT诊断保留，后从精确Git对象读文本，
+不将组命令最后exit0冒称各次sed成功。A/B/生产/旧报告与使用输入不改。
+
+root派原作者修订`ctx_11b6dceb1b12`/`task_8f43096e10db`，
+只cherry-pick本独审并修改原计划单文件：给L0显式有界精确dict[str,bytes]正文域
+或等价data-only签名，先len/聚合/固定键/缺多/类型检查再hash/decode，
+inode/ownership只作描述；缺正文拒绝，无filesystem/callable/fd/plugin fallback。
+held-fd内容绑定留L1/L3，验收覆盖同ref不同正文X/Y与全I/O哨兵。
+双device按st_dev去重，各自reserve256GiB；共同free-loss只累加各baseline到current
+非负损失，checked单位/乘法/加法，共用原P8MiB/F64MiB，不由另一device增空闲抵消。
+只静态算术/链接/空白检查，新repo2MiB/原源与宿主来源0B，无测试或实际采集。
+修订后交原审查者定点复审，未独立关闭前不派发L0，
+P/F/runtime/production及14/41/82/38/120s和16OPEN保持。
+
 各作者提交窄实现、测试、实际不足和关联源码身份，协调者安排独立审查。
 T5 完成必须是本轮实际阻塞已修复并验证；单纯记录失败只完成一次实验记录，
 不能勾选“问题已解决”或“全部能力完成”。

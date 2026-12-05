@@ -100,7 +100,7 @@ flowchart TD
 
 | 角色 | 当前实际任务与状态 | 文件边界 |
 | --- | --- | --- |
-| A：元数据修正/复审 | adapter待审计划 `c062000` 已保存；独审 `ctx_3e6420aaf70d` / `task_5eb9f00bb27f` | B三发现闭环；L0-L3计划待审，尚未实施，实际adapter/来源/P/F仍未交付或获准 |
+| A：元数据修正/复审 | adapter计划独审 `4e76d21` 已保存；作者修订 `ctx_11b6dceb1b12` / `task_8f43096e10db` | 计划P2内存正文契约/P3双device共同限额待修，L0未派发；真实adapter/来源/P/F仍未交付或获准 |
 | B：入口/初始化 | native `7e70edc`、父gate修正 `ae7f863`、复审 `678ef8d` 已合入 | 原P3独立关闭，主目录9项mock通过；SOURCE_NATIVE_PARTIAL，UE/ABI/传递consumer仍开放 |
 | C：跨模块与回调前提 | 最终实现 `98a2e31`、复审 `bd0abd4` 已合入 | W/唯一CPP新pin接线已完成；UE统一宏/安装/ABI仍开放 |
 | D：默认关闭验收入口 | 产品实现/独审、测试隔离 `31db8af` 与组合独审 `98f33ce` 已合入 | 主线独立入口29方法/3.617秒通过；产品五触发与测试污染触发关闭，真实server/地图/cohort未绑定 |
@@ -343,6 +343,14 @@ L2固定child/socket传输，L3流程接线；P/F各自仍是后续独立阶段�
 作者只做5本地链接/19commands/预算算术及空白检查，无测试或真实探测。
 原审查者任务`ctx_3e6420aaf70d`静态审查协议、预算与失败边界，
 只新增独审报告；当前L0也未派发，不将保存待审方案当作实施许可。
+
+计划[静态独审](carla-daemon-local-adapter-plan-independent-review-20261205.md)
+`19a9bc9`以`4e76d21`保存：P2是L0只内存却只有raw文件引用、没有显式正文输入，
+会导致无法独立重放或误入文件读取；P3是双device没有明确共用阶段free-loss额度。
+原作者任务`ctx_11b6dceb1b12`只修计划：补有界data-only正文mapping与无I/O校验，
+固定同device去重、不同device正损失checked-add共用P8MiB/F64MiB、
+各device独立满足reserve。未运行任何测试/checker或真实磁盘操作。
+两发现尚未独立关闭，L0-L3均未实施，主验收计数不变。
 
 ## 保全与记录
 
