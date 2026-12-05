@@ -1,16 +1,20 @@
 """Fixed source replay composition in a separately bounded native parent."""
 
 import argparse
+from contextlib import ExitStack
 import importlib.util
 import json
 import os
 from pathlib import Path
 import resource
 import signal
+import socket
+import subprocess
 import sys
 import tempfile
 import time
 import unittest
+from unittest import mock
 import uuid
 
 from tests.test_carla_bridge_cpu_native import (
@@ -101,11 +105,23 @@ class ContextReplayBindingTest(unittest.TestCase):
         global LAST_AUDIT
         if not NATIVE:
             raise AssertionError("existing bounded Linux host GCC is required")
-        if (len(os.sched_getaffinity(0)) > 2 or
-                resource.getrlimit(resource.RLIMIT_AS)[0] == resource.RLIM_INFINITY or
-                resource.getrlimit(resource.RLIMIT_AS)[0] > 1024**3 or
-                resource.getrlimit(resource.RLIMIT_CORE)[0] != 0):
-            raise AssertionError("run the fixed module entry in its bounded parent")
+        affinity = os.sched_getaffinity(0)
+        if not affinity or len(affinity) > 2:
+            raise AssertionError("bounded parent affinity must contain 1 or 2 CPUs")
+        for name, kind, maximum in (
+            ("AS", resource.RLIMIT_AS, 1024**3),
+            ("CORE", resource.RLIMIT_CORE, 0),
+            ("CPU", resource.RLIMIT_CPU, 35),
+            ("FSIZE", resource.RLIMIT_FSIZE, 64 * 1024**2),
+        ):
+            bounds = resource.getrlimit(kind)
+            if (not isinstance(bounds, tuple) or len(bounds) != 2 or
+                    any(not isinstance(value, int) or
+                        value == resource.RLIM_INFINITY or
+                        value < 0 or value > maximum for value in bounds) or
+                    bounds[0] > bounds[1]):
+                raise AssertionError("bounded parent RLIMIT_" + name +
+                                     " soft/hard limits are required")
         cls.directory = Path(tempfile.mkdtemp(prefix="carla-context-replay-test-"))
         LAST_AUDIT = cls.directory
         print("REPLAY_AUDIT " + str(cls.directory), file=sys.stderr, flush=True)
@@ -261,6 +277,122 @@ class ContextReplayBindingTest(unittest.TestCase):
             self.audit["runs"].append({"scenario": "checker-cli", **receipt})
             self.assertEqual(2, result.returncode)
             self.assertEqual("", result.stdout)
+
+
+class ContextReplayParentGateTest(unittest.TestCase):
+    """Only mocked parent facts reach the real setup's first directory call."""
+
+    LIMITS = (
+        (resource.RLIMIT_AS, 1024**3),
+        (resource.RLIMIT_CORE, 0),
+        (resource.RLIMIT_CPU, 35),
+        (resource.RLIMIT_FSIZE, 64 * 1024**2),
+    )
+
+    class Accepted(Exception):
+        pass
+
+    def invoke_setup(self, bounds, affinity, *, accepted=False):
+        previous_audit = LAST_AUDIT
+        with ExitStack() as patches:
+            patches.enter_context(mock.patch.object(sys.modules[__name__],
+                                                    "NATIVE", True))
+            patches.enter_context(mock.patch.object(
+                os, "sched_getaffinity", return_value=affinity))
+            patches.enter_context(mock.patch.object(
+                resource, "getrlimit", side_effect=bounds.get))
+            directory = patches.enter_context(mock.patch.object(
+                tempfile, "mkdtemp", side_effect=self.Accepted("directory sentinel")))
+            forbidden = []
+            for target, attribute in (
+                (C, "read_sources"), (C, "prepare"),
+                (sys.modules[__name__], "build_prepared"),
+                (os, "open"), (Path, "open"),
+                (subprocess, "Popen"), (socket, "socket"),
+                (resource, "setrlimit"), (resource, "prlimit"),
+                (os, "sched_setaffinity"), (os, "putenv"), (os, "unsetenv"),
+                (type(os.environ), "__setitem__"),
+                (type(os.environ), "__delitem__"),
+            ):
+                forbidden.append(patches.enter_context(mock.patch.object(
+                    target, attribute, side_effect=AssertionError(
+                        "forbidden gate side effect: " + attribute))))
+            forbidden.append(patches.enter_context(mock.patch(
+                "builtins.open", side_effect=AssertionError("forbidden file open"))))
+            if accepted:
+                with self.assertRaisesRegex(self.Accepted, "directory sentinel"):
+                    ContextReplayBindingTest.setUpClass()
+                directory.assert_called_once_with(prefix="carla-context-replay-test-")
+            else:
+                with self.assertRaisesRegex(AssertionError, "bounded parent"):
+                    ContextReplayBindingTest.setUpClass()
+                directory.assert_not_called()
+            for blocked in forbidden:
+                blocked.assert_not_called()
+        self.assertIs(previous_audit, LAST_AUDIT)
+
+    def bounded(self):
+        return {kind: (maximum, maximum) for kind, maximum in self.LIMITS}
+
+    def test_review_infinite_cpu_and_file_rejected_before_directory(self):
+        bounds = self.bounded()
+        for kind in (resource.RLIMIT_CPU, resource.RLIMIT_FSIZE):
+            bounds[kind] = (resource.RLIM_INFINITY, resource.RLIM_INFINITY)
+        self.invoke_setup(bounds, {0, 1})
+
+    def test_review_unbounded_hard_limits_rejected_before_directory(self):
+        bounds = {kind: (maximum, resource.RLIM_INFINITY)
+                  for kind, maximum in self.LIMITS}
+        self.invoke_setup(bounds, {0, 1})
+
+    def test_each_missing_infinite_negative_or_wide_soft_limit_rejected(self):
+        for kind, maximum in self.LIMITS:
+            for value in (None, resource.RLIM_INFINITY, -2, maximum + 1):
+                with self.subTest(kind=kind, value=value):
+                    bounds = self.bounded()
+                    bounds[kind] = (value, maximum)
+                    self.invoke_setup(bounds, {0, 1})
+
+    def test_each_missing_infinite_negative_or_wide_hard_limit_rejected(self):
+        for kind, maximum in self.LIMITS:
+            for value in (None, resource.RLIM_INFINITY, -2, maximum + 1):
+                with self.subTest(kind=kind, value=value):
+                    bounds = self.bounded()
+                    bounds[kind] = (0, value)
+                    self.invoke_setup(bounds, {0, 1})
+
+    def test_missing_or_incomplete_limit_pairs_rejected(self):
+        for kind, _ in self.LIMITS:
+            for value in (None, (), (0,), (0, 0, 0)):
+                with self.subTest(kind=kind, value=value):
+                    bounds = self.bounded()
+                    bounds[kind] = value
+                    self.invoke_setup(bounds, {0, 1})
+
+    def test_empty_missing_or_excess_affinity_rejected(self):
+        for affinity in (set(), None, {0, 1, 2}):
+            with self.subTest(affinity=affinity):
+                self.invoke_setup(self.bounded(), affinity)
+
+    def test_exact_limits_and_two_cpus_accepted_at_directory_sentinel(self):
+        self.invoke_setup(self.bounded(), {0, 1}, accepted=True)
+
+    def test_tighter_soft_hard_and_single_cpu_accepted_without_writes(self):
+        for bounds in (
+            {kind: (0, maximum) for kind, maximum in self.LIMITS},
+            {kind: (maximum // 2, maximum // 2)
+             for kind, maximum in self.LIMITS},
+        ):
+            with self.subTest(bounds=bounds):
+                self.invoke_setup(bounds, {1}, accepted=True)
+
+    def test_inverted_soft_hard_pair_rejected(self):
+        for kind, maximum in self.LIMITS:
+            if maximum:
+                with self.subTest(kind=kind):
+                    bounds = self.bounded()
+                    bounds[kind] = (maximum, maximum - 1)
+                    self.invoke_setup(bounds, {0, 1})
 
 
 def main(argv=None):
