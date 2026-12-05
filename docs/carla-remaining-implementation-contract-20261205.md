@@ -469,6 +469,20 @@ VulkanRHI/Private 的 VulkanShaders.cpp、VulkanResources.h、VulkanTexture.cpp�
 VulkanStates.cpp，以及 RenderCore/Private/RenderResource.cpp。
 总量最多 37 个去重文件，仍 4 MiB，不扩目录扫描、运行或系统权限。
 
+后续 `msg_9d7d500242c5` 修正不存在的 VulkanStates.cpp 为实际
+VulkanState.cpp，并允许三个固定 G/AH/resource compact artifact 与
+VulkanQueue.h/.cpp 的精确读取，用默认 git apply --include 组合六个选定路径。
+上限调整为 42 个去重实际文字文件，仍共 4 MiB；不暗含其他 header closure。
+须保留未找到旧路径的 stat 记录、三个完整 artifact identity、
+实际 include path 集与处理后输出 hash，不将忽略的路径说成重新应用通过。
+
+新增初始化虚入口可以接收 Construction&，但不把 stack capability 存入 RHI
+member 后由无参数 Init/InitInstance 隐式取回。启用分支应将真实 Init 完整正文
+及其 stereo/pool/memory/log 尾部因式化为显式 Construction& helper，
+再显式传至 InitInstance/Device stage；默认关闭签名/正文保持原始。
+新虚入口先验证 cap.access()==this，旧未保护的启用入口在执行前拒绝。
+这避免 member 暂存/重入授权，也不省略原 Init 尾部或伪造 bootstrap producer。
+
 ## T9 验收入口
 
 待实际 compile/link cohort 和 T8 前提明确后，补齐只读配置检查、固定场景、
