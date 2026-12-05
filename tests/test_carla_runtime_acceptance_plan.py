@@ -1,8 +1,11 @@
 """CPU fixtures only: no CARLA extension, sockets, server process or GPU."""
 
 import copy
+import errno
 import importlib.util
+import inspect
 import io
+import itertools
 import json
 import math
 import os
@@ -12,6 +15,7 @@ import struct
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from contextlib import ExitStack, redirect_stderr, redirect_stdout
@@ -28,6 +32,7 @@ SUPERVISOR_SPEC = importlib.util.spec_from_file_location(
     "t9_supervisor_fixture", ROOT / "scripts/carla/runtime_acceptance_supervisor.py")
 supervisor = importlib.util.module_from_spec(SUPERVISOR_SPEC)
 SUPERVISOR_SPEC.loader.exec_module(supervisor)
+REAL_POPEN = subprocess.Popen
 IMAGE = bytes(range(256)) * (t9.WIDTH * t9.HEIGHT * 4 // 256)
 LIDAR = struct.pack("<ffff", 1.0, 2.0, 3.0, 0.5)
 
@@ -269,6 +274,39 @@ class ProcessServer(Server):
 
     def evidence(self):
         return self.current.evidence()
+
+
+def no_process_supervisor(mode="ignore-term"):
+    value = supervisor._CPUFixtureSupervisor(mode)
+    value.started = 0.0
+    value.process = NS(pid=123456789, returncode=None, _waitpid_lock=threading.Lock(),
+                       stdout=io.BytesIO(), stderr=io.BytesIO())
+    value.selector = mock.Mock()
+    value.selector.select.return_value = []
+    value.selector.get_map.return_value = {}
+    value.record["pid"] = value.record["process_group"] = value.process.pid
+    value.record["start_exit"] = 0
+    value._owned_session = (value.process.pid,) * 3
+    return value
+
+
+def echild_popen(pid):
+    process = REAL_POPEN.__new__(REAL_POPEN)
+    process._child_created = False
+    process.pid, process.returncode, process.args = pid, None, ["CPU_NO_PROCESS"]
+    process._waitpid_lock = threading.Lock()
+    process.stdout, process.stderr = io.BytesIO(), io.BytesIO()
+
+    def absent(*args):
+        raise ChildProcessError(errno.ECHILD, "external reap fixture")
+
+    parameters = inspect.signature(REAL_POPEN._internal_poll).parameters
+    keywords = ({"_del_safe": NS(waitpid=absent, WNOHANG=os.WNOHANG, ECHILD=errno.ECHILD, OSError=OSError)}
+                if "_del_safe" in parameters else
+                {"_waitpid": absent, "_WNOHANG": os.WNOHANG, "_ECHILD": errno.ECHILD})
+    process.poll = mock.Mock(side_effect=lambda: REAL_POPEN._internal_poll(
+        process, **{key: value for key, value in keywords.items() if key in parameters}))
+    return process
 
 
 class RuntimeAcceptanceTest(unittest.TestCase):
@@ -811,14 +849,8 @@ class RuntimeAcceptanceTest(unittest.TestCase):
             with self.subTest(owned=owned, expired=expired, exit_code=exit_code):
                 process = supervisor._CPUFixtureSupervisor("descendant")
                 process.started = 0.0
-                process.process = NS(pid=123456789, returncode=None,
+                process.process = NS(pid=123456789, returncode=None, _waitpid_lock=threading.Lock(),
                                      stdout=io.BytesIO(), stderr=io.BytesIO())
-
-                def reap():
-                    process.process.returncode = exit_code
-                    return exit_code
-
-                process.process.poll = reap
                 process.selector = mock.Mock()
                 process.selector.select.return_value = []
                 process.selector.get_map.return_value = {}
@@ -839,6 +871,8 @@ class RuntimeAcceptanceTest(unittest.TestCase):
                         mock.patch.object(process, "_alive", side_effect=lambda: alive), \
                         mock.patch.object(supervisor.os, "getpgid", return_value=process.process.pid), \
                         mock.patch.object(supervisor.os, "getsid", return_value=process.process.pid), \
+                        mock.patch.object(supervisor.os, "waitpid",
+                                          return_value=(process.process.pid, exit_code << 8)), \
                         mock.patch.object(supervisor.time, "monotonic", side_effect=lambda: next(clock)), \
                         mock.patch.object(supervisor.os, "killpg", side_effect=signal_group):
                     code = process.stop(0.0 if expired else 0.75)
@@ -870,6 +904,164 @@ class RuntimeAcceptanceTest(unittest.TestCase):
         self.assertEqual(len(reaped), 1)
         self.assertEqual(reaped[0]["pid"], process.record["descendants"][0])
         self.assertEqual(reaped[0]["status"], 0)
+
+    def test_supervisor_r1_internal_drain_and_signal_failures_preserve_tails(self):
+        failures = ("drain", "signal", "wait", "final-wait", "reap", "group-final",
+                    "stdout-log", "stdout-close", "stderr-close", "selector-close",
+                    "kill-signal", "revoke-after-term", "late-drain")
+        for failure in failures:
+            with self.subTest(failure=failure):
+                value = no_process_supervisor()
+                value.logs["stdout"].extend(b"retained stdout\n")
+                value.logs["stderr"].extend(b"retained stderr\n")
+                state, signals = {"exit": None, "alive": True, "offset": 0.0,
+                                  "peeks": 0, "after_kill": 0}, []
+                clock = itertools.count(step=0.01)
+
+                def send(pid, number):
+                    signals.append((pid, number))
+                    if failure in ("signal", "revoke-after-term") and number == supervisor.signal.SIGTERM:
+                        if failure == "revoke-after-term":
+                            value._owned_session = None
+                        raise PermissionError(errno.EPERM, "inside stop TERM")
+                    if number == supervisor.signal.SIGKILL:
+                        if failure == "kill-signal":
+                            raise PermissionError(errno.EPERM, "inside stop KILL")
+                        state.update(exit=7 if failure == "wait" else -9, alive=False)
+
+                def peek():
+                    state["peeks"] += 1
+                    if failure == "wait" and state["peeks"] == 2:
+                        raise KeyboardInterrupt("inside stop wait")
+                    if state["exit"] is not None:
+                        state["after_kill"] += 1
+                        if failure == "final-wait" and state["after_kill"] == 2:
+                            raise KeyboardInterrupt("inside stop final wait")
+                        value._observe_wait(state["exit"])
+                    return state["exit"]
+
+                def drain(seconds):
+                    if failure in ("drain", "late-drain"):
+                        if failure == "late-drain":
+                            state["offset"] = 1.0
+                        raise KeyboardInterrupt("inside stop drain")
+
+                def waitpid(*args):
+                    if failure == "reap":
+                        raise PermissionError(errno.EPERM, "inside stop waitpid")
+                    if state["exit"] is None:
+                        return 0, 0
+                    return value.process.pid, 9 if state["exit"] < 0 else state["exit"] << 8
+
+                def alive():
+                    if failure == "group-final" and value.record["reaped"]:
+                        raise PermissionError(errno.EPERM, "inside stop final group probe")
+                    return state["alive"]
+
+                class FaultyStream(io.BytesIO):
+                    def close(self):
+                        raise KeyboardInterrupt("inside stop stream close")
+
+                class FaultyLog:
+                    def __bytes__(self):
+                        raise KeyboardInterrupt("inside stop log snapshot")
+
+                if failure in ("stdout-close", "stderr-close"):
+                    setattr(value.process, failure.split("-")[0], FaultyStream())
+                if failure == "stdout-log":
+                    value.logs["stdout"] = FaultyLog()
+                if failure == "selector-close":
+                    value.selector.close.side_effect = KeyboardInterrupt("inside stop selector close")
+                caught = None
+                with mock.patch.object(subprocess, "Popen", side_effect=AssertionError("no process")), \
+                        mock.patch.object(value, "_peek_exit", side_effect=peek), \
+                        mock.patch.object(value, "_alive", side_effect=alive) as group_probe, \
+                        mock.patch.object(value, "_drain", side_effect=drain) as drain_call, \
+                        mock.patch.object(supervisor.os, "getpgid", return_value=value.process.pid), \
+                        mock.patch.object(supervisor.os, "getsid", return_value=value.process.pid), \
+                        mock.patch.object(supervisor.os, "killpg", side_effect=send), \
+                        mock.patch.object(supervisor.os, "waitpid", side_effect=waitpid) as reap_call, \
+                        mock.patch.object(supervisor.time, "monotonic",
+                                          side_effect=lambda: next(clock) + state["offset"]), \
+                        mock.patch.object(supervisor.time, "sleep"):
+                    try:
+                        code = value.stop(0.75)
+                    except (Exception, KeyboardInterrupt) as error:
+                        caught = error
+                self.assertIsNone(caught, repr(caught))
+                self.assertEqual(code, 124)
+                expected = [(value.process.pid, supervisor.signal.SIGTERM)]
+                if failure not in ("revoke-after-term", "late-drain"):
+                    expected.append((value.process.pid, supervisor.signal.SIGKILL))
+                self.assertEqual(signals, expected)
+                self.assertEqual(value.record["server_exit"], state["exit"])
+                self.assertEqual(value.record["reaped"], state["exit"] is not None and failure != "reap")
+                self.assertEqual(value.record["group_absent"], not state["alive"] and failure != "group-final")
+                self.assertEqual(reap_call.call_count, 1)
+                self.assertGreaterEqual(group_probe.call_count, 3)
+                value.selector.close.assert_called_once()
+                self.assertTrue(value.record["errors"])
+                self.assertEqual(value.record["stderr_hex"], b"retained stderr\n".hex())
+                if failure != "stdout-log":
+                    self.assertEqual(value.record["stdout_hex"], b"retained stdout\n".hex())
+                for name in ("stdout", "stderr"):
+                    stream = getattr(value.process, name)
+                    self.assertEqual(stream.closed, failure != name + "-close")
+                    if not stream.closed:
+                        io.BytesIO.close(stream)
+                if failure in ("drain", "late-drain"):
+                    self.assertEqual(drain_call.call_count, 1)
+                if failure in ("kill-signal", "revoke-after-term", "late-drain"):
+                    self.assertFalse(value.record["forced_kill"])
+
+    def test_supervisor_r2_real_popen_echild_never_becomes_raw_zero(self):
+        with mock.patch.object(subprocess, "Popen", side_effect=AssertionError("no process")):
+            probe = echild_popen(123456789)
+            self.assertEqual(probe.poll(), 0)  # Actual stdlib ECHILD fallback, not a fake zero.
+            for observed in (None, 7, -9):
+                with self.subTest(observed=observed):
+                    value = no_process_supervisor("normal")
+                    value.process = echild_popen(value.process.pid)
+                    clock = itertools.count(step=0.01)
+                    if observed is not None:
+                        status = NS(si_status=abs(observed), si_code=(
+                            os.CLD_EXITED if observed >= 0 else os.CLD_KILLED))
+                        with mock.patch.object(supervisor.os, "waitid", return_value=status):
+                            self.assertEqual(value._peek_exit(), observed)
+                    with mock.patch.object(supervisor.os, "waitid", side_effect=ChildProcessError(
+                            errno.ECHILD, "external reap fixture")), \
+                            mock.patch.object(value, "_alive", return_value=False), \
+                            mock.patch.object(supervisor.os, "killpg") as send, \
+                            mock.patch.object(supervisor.time, "monotonic", side_effect=lambda: next(clock)), \
+                            mock.patch.object(supervisor.time, "sleep"):
+                        code = value.stop(0.75)
+                        self.assertEqual(value.raw_exit(), observed)
+                    send.assert_not_called()
+                    self.assertEqual(code, 124)
+                    self.assertEqual(value.record["server_exit"], observed)
+                    self.assertFalse(value.record["reaped"])
+                    self.assertTrue(value.record["group_absent"])
+                    self.assertTrue(value.record["wait_ownership_lost"])
+                    value.process.poll.assert_not_called()
+                    self.assertEqual(value.process.poll(), 0)
+                    self.assertEqual(value.raw_exit(), observed)
+                    self.assertEqual(value.record["server_exit"], observed)
+                    result, payloads, plan, _, _ = self.run_fixture()
+                    result["legs"][0].update(
+                        status="FAIL", supervision=value.evidence(), errors=copy.deepcopy(value.record["errors"]),
+                        exits={"start": 0, "stop": 124, "server": observed, "client": 0})
+                    result["legs"][1:] = [t9._leg_record(*row) for row in t9.ORDER[1:]]
+                    result["status"] = "HARNESS_FAIL"
+                    result["comparison"] = t9._comparison(result["legs"])
+                    payloads = {key: raw for key, raw in payloads.items() if key.startswith("A1.")}
+                    self.assertEqual(self.validate(result, payloads, plan)["observed_outcome"], "HARNESS_FAIL")
+                    for field, forged in (("reaped", True), ("stop_exit", 0)):
+                        changed = copy.deepcopy(result)
+                        changed["legs"][0]["supervision"][field] = forged
+                        if field == "stop_exit":
+                            changed["legs"][0]["exits"]["stop"] = 0
+                        with self.assertRaises(ValueError):
+                            self.validate(changed, payloads, plan)
 
 
 if __name__ == "__main__":

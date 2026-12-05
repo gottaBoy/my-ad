@@ -496,3 +496,180 @@ SDK/NuGet/.NET/UBT/compiler/link、网络安装、系统修改或生产 evaluati
 PLAN_ONLY、--execute 无条件 PAUSED、RECORDED_REVIEW=None 和 CPU-only kind 保持。
 真实 API/wire/layout/map/vehicle/pose、新 source/tool/ELF/ABI/DSO/data cohort、
 真实 server argv/watchdog/预算、T7/T8 全前提及 T9.2 完整功能矩阵仍 OPEN。
+
+## 追加：P2-R1/R2 的 stop 内部尾部及 UNKNOWN 修正
+
+任务 `task_3477c6c98c07` / `ctx_e98a417a2d77`，本机同一既有工作区。
+开始干净，基点为 `b3746a0ec796691b2982b2784383135cfb2488c5`；
+只 cherry-pick 新独审报告 `59408095a5cd8e17225aaf3c4cb042d22e11ef2b`
+为 `55a8e8a0499c6ff7a5206b10053525d28fe693b4`。
+该报告 SHA256 仍为
+`6b8eb83a8374c44f7fc8db0ad6ff9b560c8839ca74a5b5a54a132b31d8c8f10a`，
+相对精确提交 `git diff --exit-code` 为 0；原 eff4853 报告亦无差异。
+没有编辑 eff4853、42dfaac 或新报告，不把两个相邻问题改写为原修复失败。
+复审已关闭的原三个具体触发继续保持 CLOSED，本节只处理新增 P2-R1/R2。
+
+仅只读参考批准的两个固定 `/tmp` 脚本，没有修改或执行它们：
+
+| 脚本 | SHA256 |
+| --- | --- |
+| `/tmp/carla-t9-p2-rereview-taskb486-no-process.py` | `67b594882e588e9b1bee1777ef732124042ab968449743f446c7d454a7f78eab` |
+| `/tmp/carla-t9-p2-rereview-taskb486-process.py` | `d5a33c53a4358f443065b8ea18be7e87c7e5c0775061322a90552445096f2dba` |
+
+### 先留下修复前的无进程负例
+
+新增两个聚焦方法后，在尚未修改 b3746a0 生产代码时执行：
+
+```sh
+timeout 20s env -u LD_LIBRARY_PATH -u LD_DEBUG -u LD_DEBUG_OUTPUT -u LD_AUDIT -u LD_PRELOAD PYTHONDONTWRITEBYTECODE=1 python3 -B -m unittest discover -s tests -p test_carla_runtime_acceptance_plan.py -k supervisor_r -v
+```
+
+实际 2 methods、0 skipped、5 个失败子场景、0.011s、exit1。
+R1 的 drain KeyboardInterrupt 和 TERM PermissionError 仍从真实 stop 方法传播，
+因此两个“不得传播且应继续尾部”的断言失败。
+R2 使用真实 Popen `_internal_poll` ECHILD 分支，原本 None、7、-9
+三种原始观察都变成 0，因此三个保留原值断言失败。
+所有 Popen 构造被禁止，killpg 只记参数，未委托系统。
+这次失败是新问题的修复前记录，不删除、不写成通过。
+
+### P2-R1：stop 自己保证逐阶段尾部
+
+stop 内部现在对初始 wait、TERM、grace drain/wait、KILL、最终 wait、
+非阻塞 reap、group absence、日志快照、两个流关闭、selector 关闭和 wall
+分别保留 Exception/KeyboardInterrupt。一次故障不会跳过后面的独立阶段。
+重复的同阶段故障只保留首次原异常；drain 失败后不重试该读操作，
+仍在原剩余期限内观察和完成获授权的终止尝试。
+
+原 grace/stop deadline 只在进入时收紧，不能刷新；循环另有固定次数上限。
+期限已过不发送新 TERM/KILL；归属被撤销仍不发送非零组信号。
+只有实际成功发送 KILL 才记录 forced_kill=true，不把失败的信号调用写成已交付。
+终止、wait/reap 和监督快照均尝试后才逐一关闭流与 selector；
+一个 close 的中断不阻止另一流、selector、wall 和 stop 事实保存。
+stop 内部有任何新增故障就保留 stop124，即使之后确实清理完成，
+不会靠后续观察成功清除原错误或重开一次 stop 成功。
+
+R1 方法直接调用真实 stop，故障注入均在其内部，而不是外层 after-stop：
+drain、TERM、早期 wait、最终 wait、waitpid、最终 group probe、stdout 快照、
+stdout/stderr close、selector close、KILL PermissionError、
+TERM 后撤销归属、drain 后耗尽原期限，共 13 个子场景。
+验证了原异常、原始 None/7/-9、独立 reap/组观察/日志/关闭尾部，
+以及失去归属/期限耗尽时不发送后续 KILL。
+其中 reap 权限不足或 group 观察不确定仍明确记录未确认，
+没有把“已尝试”写成“已回收”。
+
+### P2-R2：内核 wait 状态与 Popen 字段分离
+
+新增内部 `_last_wait_status`，只接收实际 WNOWAIT 或本 supervisor 的 waitpid
+状态。ECHILD、外部填写 Popen.returncode 或 wait 归属不明会设置粘性
+`wait_ownership_lost=true`，撤销组信号 authority；没有原始状态则保留 None，
+已有原始 7/-9 则保留最后实际取得的值。
+raw_exit 不再读取可能合成的 Popen.returncode。
+
+最终 reap 不再调用 Popen.poll。它以非阻塞方式取得该 Popen 的 wait lock，
+再调用 exact owned PID 的 waitpid(WNOHANG)；只有返回该 PID 和实际原始 status
+才认证 own reaped，并把这个真实值写入 Popen 的 bookkeeping。
+ECHILD 不调用 poll 兜底、不合成 0；未知时即使 group 已不存在也只能 stop124。
+WNOWAIT 已知退出和“本 supervisor 成功回收”是两件不同的事实。
+validator 因而允许失败记录保留已知 7/-9 且 reaped=false，
+同时拒绝 wait ownership lost 却宣称 own reap 或 stop0。
+
+R2 方法不是手写假 poll：从真实 Popen 类 `__new__` 创建无进程对象，
+直接执行当前标准库 `_internal_poll`，唯一 waitpid callback 抛 ECHILD。
+独立 probe 确认标准库确实生成 0；被测 supervisor 则完全不调用这个 poll。
+分别覆盖未观察状态、先取得 WNOWAIT 7、先取得信号 -9 后外部 reap。
+stop 后再显式触发同一 Popen 的真实 fallback0，raw_exit/record 仍保留 None/7/-9，
+own reap=false、wait ownership lost=true、stop124。
+记录校验接受这种诚实 CPU HARNESS_FAIL，拒绝伪造 own reap 或 stop0。
+没有真实 externally-reaped child、异常死组长、孤儿或无界后代实验。
+
+### 无进程回归与唯一一次完整 CPU 模块
+
+核心修正后，前述两个方法先通过：2 methods、0 skip、0 failure/error、
+0.006s、exit0。扩充 R1 内部尾部子场景后同命令通过：
+2 methods、0 skip、0 failure/error、0.024s、exit0。
+新增 R2 后续 fallback 和失败记录校验后，最终先执行以下无进程集合：
+
+```sh
+timeout 20s env -u LD_LIBRARY_PATH -u LD_DEBUG -u LD_DEBUG_OUTPUT -u LD_AUDIT -u LD_PRELOAD PYTHONDONTWRITEBYTECODE=1 python3 -B -m unittest discover -s tests -p test_carla_runtime_acceptance_plan.py -k review_p2 -k supervisor_r -v
+```
+
+实际 5 methods、0 skipped、0 failure/error、0.546s、exit0，
+包括原三个 CLOSED 触发与新增两方法。各次有重叠，不相加。
+
+随后只进行一次最终完整模块实际 CPU 验证，命令如下。
+观察器只放行固定 Python CPU argv 与三个固定 CLI argv，
+非零组信号重新核对已跟踪 Popen 的真实 PGID/SID，正常委托原调用：
+
+```sh
+timeout 45s env -u LD_LIBRARY_PATH -u LD_DEBUG -u LD_DEBUG_OUTPUT -u LD_AUDIT -u LD_PRELOAD PYTHONDONTWRITEBYTECODE=1 python3 -I -B -S -c 'import copy,importlib.util,json,os,resource,subprocess,sys,time,unittest
+os.sched_setaffinity(0,sorted(os.sched_getaffinity(0))[:2])
+for kind,bound in ((resource.RLIMIT_AS,1024**3),(resource.RLIMIT_CPU,20),(resource.RLIMIT_CORE,0),(resource.RLIMIT_FSIZE,16*1024**2)):
+ soft,hard=resource.getrlimit(kind); hard=bound if hard==resource.RLIM_INFINITY else min(hard,bound); soft=hard if soft==resource.RLIM_INFINITY else min(soft,hard); resource.setrlimit(kind,(soft,hard))
+root="/home/my/orca/workspaces/my-ad/carla-ue-compute-context"; spec=importlib.util.spec_from_file_location("t9_r1r2_final",root+"/tests/test_carla_runtime_acceptance_plan.py"); f=importlib.util.module_from_spec(spec); spec.loader.exec_module(f); original_popen,original_killpg,original_stop=subprocess.Popen,os.killpg,f.supervisor._CPUFixtureSupervisor.stop; children,snapshots,signals=[],[],[]; own_group,own_session=os.getpgrp(),os.getsid(0)
+def popen(*args,**kwargs):
+ command=args[0]; assert type(command) is list and command[0]==sys.executable
+ if len(command)==8 and command[1:5]==["-I","-S","-B","-c"]:
+  assert command[5]=="import runpy,sys;runpy.run_path(sys.argv[1])[\u0027_cpu_fixture_child\u0027](sys.argv[2])" and command[6]==root+"/scripts/carla/runtime_acceptance_supervisor.py" and command[7] in f.supervisor.MODES; assert kwargs.get("start_new_session") is True and kwargs.get("close_fds") is True; kind="cpu"
+ else:
+  assert command[:3]==[sys.executable,"-B",root+"/scripts/carla/runtime_acceptance_plan.py"] and command[3:] in ([],["--execute"],["--validate-recorded"]); kind="cli"
+ child=original_popen(*args,**kwargs); children.append((child,kind)); return child
+def killpg(group,number):
+ assert group>1 and group not in (own_group,own_session) and any(child.pid==group and kind=="cpu" for child,kind in children)
+ if number:
+  assert os.getpgid(group)==group and os.getsid(group)==group; signals.append((group,number))
+ return original_killpg(group,number)
+def stop(value,*args,**kwargs):
+ try: return original_stop(value,*args,**kwargs)
+ finally:
+  if any(value.process is child and kind=="cpu" for child,kind in children): snapshots.append(copy.deepcopy(value.record))
+subprocess.Popen,os.killpg,f.supervisor._CPUFixtureSupervisor.stop=popen,killpg,stop
+result=unittest.TextTestRunner(verbosity=2).run(unittest.defaultTestLoader.loadTestsFromModule(f)); unreaped=[child.pid for child,_ in children if child.returncode is None]; assert not unreaped,"owned Popen unreaped"; absent=0; descendants=[]
+for child,kind in children:
+ if kind=="cpu":
+  try: original_killpg(child.pid,0)
+  except ProcessLookupError: absent+=1
+  else: raise AssertionError("owned group remains")
+for record in snapshots:
+ for line in bytes.fromhex(record["stdout_hex"]).splitlines():
+  if b"T9_CPU_DESCENDANT_REAPED" in line:
+   row=json.loads(line); assert row["pid"] in record["descendants"]; descendants.append(row)
+print("FINAL_CPU_OBSERVATION="+json.dumps({"tests":result.testsRun,"skips":len(result.skipped),"popen":len(children),"unreaped":unreaped,"groups_absent":absent,"nonzero_signals_verified_owned":len(signals),"raw_cpu_exits":[child.returncode for child,kind in children if kind=="cpu"],"descendant_reaps":descendants,"parent_affinity":sorted(os.sched_getaffinity(0)),"parent_limits":{name:resource.getrlimit(kind) for name,kind in (("AS",resource.RLIMIT_AS),("CPU",resource.RLIMIT_CPU),("CORE",resource.RLIMIT_CORE),("FSIZE",resource.RLIMIT_FSIZE))}},sort_keys=True)); sys.exit(not result.wasSuccessful())'
+```
+
+实际 28 methods、0 skipped、0 failure/error、3.612s、exit0。
+本轮没有重跑第二次完整实际进程模块。
+
+```text
+Popen=16 (CPU13 + CLI3), unreaped=[]
+owned groups absent=13, nonzero signals verified owned=14
+raw CPU exits=[0,0,0,0,0,0,0,0,7,-9,-9,0,0]
+```
+
+四个固定 benign descendant 的原始 wait 记录分别为
+1831188/status15、1831190/status15、1831192/status15、1831451/status0。
+前三个是正常组 TERM 的原始 status15，不写成正常 exit0；
+最后一个是自然有限退出。都由仍存活的固定父方 waitpid，
+所有 owned Popen 已回收，所有 owned group 已消失，没有 observer 代回收。
+本轮两个新故障仍只用禁止 Popen/不委托 killpg 的模型验证，
+没有为了复现故意留下真实异常进程。
+
+父实际 affinity=[0,1]，AS软硬1GiB、CPU软硬20s、core0、
+file16MiB、外层wall45s；固定子仍为至多2CPU、AS1GiB、CPU5s、
+core0、fsize4MiB，保留更紧继承值。没有扩展原 grace/stop 或生产预算。
+
+本轮最终代码身份：
+
+| 文件 | Bytes | SHA256 |
+| --- | ---: | --- |
+| runtime_acceptance_plan.py | 55771 | `445158e8939f3a25c9aababba138d0283e00d197dbd49f2ddc384608fdaa4fde` |
+| runtime_acceptance_supervisor.py | 18879 | `e9a5313ee8e8388fee28dbbba350d9a8128b7f0f63d237b9677995abc2a6a7c4` |
+| test_carla_runtime_acceptance_plan.py | 56734 | `4fbb39b37446997479d84888d03a035c72faa25449aa22fb71b5e07356fda236` |
+
+仅四个授权文件有新修正，学习报告自身 bytes/SHA 在最终交付消息记录。
+原三个 CLOSED 保持，本次 P2-R1/R2 交付后仍由独审者复核。
+没有自动合入 root，没有真实 CARLA import/RPC/server/GPU、Docker/socket、
+SDK/NuGet/.NET/UE/compiler/link、third_party 新读取、安装或系统修改，
+生产14/41/82/38边界不变。
+公开 PLAN_ONLY、--execute 无条件 PAUSED、RECORDED_REVIEW=None、
+CPU origin/kind 不能成为 CARLA_RECORDED 均保持；
+完整 T9.1/T9.2/T7/T8 和真实 API/map/cohort/server/budget 等未知继续 OPEN。

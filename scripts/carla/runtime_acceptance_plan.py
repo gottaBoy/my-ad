@@ -775,7 +775,7 @@ def _validate_supervision(record, origin):
         return
     _fields(value, ("schema_version", "kind", "mode", "pid", "process_group", "descendants",
                     "start_exit", "stop_exit", "server_exit", "ready", "timed_out", "forced_kill",
-                    "reaped", "group_absent", "stdout_hex", "stderr_hex", "stdout_truncated",
+                    "reaped", "group_absent", "wait_ownership_lost", "stdout_hex", "stderr_hex", "stdout_truncated",
                     "stderr_truncated", "observed_limits", "limits", "errors", "events", "wall_seconds"),
             "process supervision")
     require(origin == "CPU_FIXTURE" and type(value["schema_version"]) is int
@@ -795,7 +795,7 @@ def _validate_supervision(record, origin):
             and all(type(pid) is int and pid > 0 and pid != value["pid"] for pid in value["descendants"]),
             "bounded owned descendant set")
     for name in ("ready", "timed_out", "forced_kill", "reaped", "group_absent",
-                 "stdout_truncated", "stderr_truncated"):
+                 "wait_ownership_lost", "stdout_truncated", "stderr_truncated"):
         require(type(value[name]) is bool, "supervision " + name)
     logs = {}
     for name in ("stdout", "stderr"):
@@ -819,7 +819,10 @@ def _validate_supervision(record, origin):
     require(type(value["errors"]) is list and len(value["errors"]) <= 16, "supervisor failure facts")
     for error in value["errors"]:
         require(error in record["errors"], "supervisor failure facts were removed")
-    require(value["reaped"] == (type(value["server_exit"]) is int), "raw exit/reap fact mismatch")
+    require(not value["reaped"] or type(value["server_exit"]) is int, "own reap needs raw wait status")
+    if value["wait_ownership_lost"]:
+        require(not value["reaped"] and value["stop_exit"] != 0 and value["errors"],
+                "lost wait ownership cannot certify reap or stop")
     if value["ready"]:
         line = logs["stdout"].split(b"\n", 1)
         require(len(line) == 2 and 0 < len(line[0]) <= 1024, "raw readiness line missing/truncated")
@@ -835,7 +838,9 @@ def _validate_supervision(record, origin):
         require(value["timed_out"] and "kill" in value["events"] and value["errors"],
                 "forced kill facts")
     if value["stop_exit"] == 0:
-        require(value["reaped"] and value["group_absent"] and not value["forced_kill"],
+        require(value["reaped"] and value["group_absent"] and not value["forced_kill"]
+                and not value["wait_ownership_lost"]
+                and not any(error["stage"].startswith("stop-") for error in value["errors"]),
                 "successful stop cleanup facts")
     if value["wall_seconds"] is not None:
         _number(value["wall_seconds"], "process wall", 0)

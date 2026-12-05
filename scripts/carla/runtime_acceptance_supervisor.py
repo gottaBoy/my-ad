@@ -57,12 +57,14 @@ class _CPUFixtureSupervisor:
         self.mode, self.process, self.selector, self.started = mode, None, None, None
         self.logs = {"stdout": bytearray(), "stderr": bytearray()}
         self._owned_session = None
+        self._last_wait_status = None
+        self._wait_lost = False
         self.record = {
             "schema_version": 1, "kind": "CPU_PROCESS_FIXTURE", "mode": mode,
             "pid": None, "process_group": None, "descendants": [],
             "start_exit": None, "stop_exit": None, "server_exit": None,
             "ready": False, "timed_out": False, "forced_kill": False,
-            "reaped": False, "group_absent": False,
+            "reaped": False, "group_absent": False, "wait_ownership_lost": False,
             "stdout_hex": "", "stderr_hex": "", "stdout_truncated": False, "stderr_truncated": False,
             "observed_limits": None, "limits": copy.deepcopy(LIMITS),
             "errors": [], "events": [], "wall_seconds": None,
@@ -133,22 +135,68 @@ class _CPUFixtureSupervisor:
     def _peek_exit(self):
         # WNOWAIT keeps the actual Popen child, including a dead leader, as the
         # kernel identity anchor until all group signals have been attempted.
+        if self._wait_lost or self.record["reaped"]:
+            return self._last_wait_status
         if self.process.returncode is not None:
-            self._owned_session = None
-            return self.process.returncode
+            self._lose_wait(ValueError("Popen returncode without this supervisor's wait status"))
+            return self._last_wait_status
         try:
             value = os.waitid(os.P_PID, self.process.pid, os.WEXITED | os.WNOHANG | os.WNOWAIT)
         except ChildProcessError as error:
-            self._owned_session = None
-            self._error("group-ownership", error)
-            return None
+            self._lose_wait(error)
+            return self._last_wait_status
         if value is None:
-            return None
-        return value.si_status if value.si_code == os.CLD_EXITED else -value.si_status
+            return self._last_wait_status
+        if value.si_code not in (os.CLD_EXITED, os.CLD_KILLED, os.CLD_DUMPED):
+            raise ValueError("unexpected final waitid status")
+        return self._observe_wait(value.si_status if value.si_code == os.CLD_EXITED else -value.si_status)
+
+    def _lose_wait(self, error):
+        self._owned_session = None
+        if not self._wait_lost:
+            self._wait_lost = self.record["wait_ownership_lost"] = True
+            self._error("group-ownership", error)
+
+    def _observe_wait(self, status):
+        if self._last_wait_status is not None and self._last_wait_status != status:
+            self._lose_wait(ValueError("kernel wait status changed"))
+        else:
+            self._last_wait_status = self.record["server_exit"] = status
+        return self._last_wait_status
+
+    def _reap(self):
+        # Popen.poll synthesizes 0 on ECHILD; only a real owned waitpid status
+        # may certify our reap or populate the Popen bookkeeping field.
+        if self._wait_lost or self.record["reaped"]:
+            return
+        lock = self.process._waitpid_lock
+        if not lock.acquire(False):
+            self._lose_wait(ValueError("wait ownership lock unavailable"))
+            return
+        try:
+            if self.process.returncode is not None:
+                self._lose_wait(ValueError("Popen was waited outside this supervisor"))
+                return
+            try:
+                pid, status = os.waitpid(self.process.pid, os.WNOHANG)
+            except ChildProcessError as error:
+                self._lose_wait(error)
+                return
+            if pid == self.process.pid:
+                code = os.waitstatus_to_exitcode(status)
+                self._observe_wait(code)
+                if not self._wait_lost:
+                    self.record["reaped"] = True
+                    self.process.returncode = code
+                    self._owned_session = None
+            elif pid != 0:
+                self._lose_wait(ValueError("waitpid returned another child"))
+        finally:
+            lock.release()
 
     def _owns_group(self):
         pid = self.process.pid
-        if self._owned_session != (pid,) * 3:
+        if self._wait_lost or self._owned_session != (pid,) * 3:
             return False
         try:
             return os.getpgid(pid) == pid and os.getsid(pid) == pid
@@ -222,58 +270,101 @@ class _CPUFixtureSupervisor:
             return self.record["stop_exit"]
         if self.process is None:
             raise ValueError("no owned CPU fixture process")
-        deadline = min(deadline, time.monotonic() + STOP_SECONDS)
-        grace = min(deadline, time.monotonic() + GRACE_SECONDS)
-        try:
-            observed_exit = self._peek_exit()
-            exited_before_stop = observed_exit is not None
-            if time.monotonic() < deadline and self._alive():
-                self._signal(signal.SIGTERM)
-            while time.monotonic() < grace:
-                observed_exit = self._peek_exit()
-                if observed_exit == 0 and not exited_before_stop:
-                    break
-                if observed_exit is not None and self.mode != "descendant":
-                    break
-                self._drain(min(0.02, grace - time.monotonic()))
-            observed_exit = self._peek_exit()
-            # Only this fixed mode can have a child. Normal exit 0 follows its
-            # waitpid; an abnormal/exited leader still anchors the owned group.
-            survivors_possible = observed_exit is None or (
-                self.mode == "descendant" and (exited_before_stop or observed_exit != 0))
-            if time.monotonic() < deadline and survivors_possible and self._alive():
-                self.record["timed_out"] = self.record["forced_kill"] = True
-                self._error("stop-timeout", TimeoutError("graceful CPU fixture stop deadline"))
-                self._signal(signal.SIGKILL)
-            while time.monotonic() < deadline:
-                self._drain(min(0.02, deadline - time.monotonic()))
-                if self._peek_exit() is not None:
-                    break
-            self.record["server_exit"] = self.process.poll()
-            self.record["reaped"] = self.process.returncode is not None
-            self.record["group_absent"] = not self._alive()
-            self.record["events"].append("reaped" if self.record["reaped"] else "reap-unconfirmed")
-            self.record["events"].append("group-absent" if self.record["group_absent"] else "group-unconfirmed")
-            for _ in range(8):
-                if not self.selector.get_map():
-                    break
-                self._drain(0.0)
-            if not self.record["reaped"] or not self.record["group_absent"]:
-                self._error("cleanup", ValueError("CPU fixture process/group cleanup unconfirmed"))
-            self.record["stop_exit"] = 0 if (self.record["reaped"] and self.record["group_absent"]
-                                                     and not self.record["forced_kill"]) else 124
-            return self.record["stop_exit"]
-        finally:
-            self.record["wall_seconds"] = time.monotonic() - self.started
-            for name in ("stdout", "stderr"):
-                self.record[name + "_hex"] = bytes(self.logs[name]).hex()
-                getattr(self.process, name).close()
-            self.selector.close()
+        errors_before, reported, drain_available = len(self.record["errors"]), set(), True
+
+        def attempt(stage, function):
+            try:
+                return True, function()
+            except (Exception, KeyboardInterrupt) as error:
+                if stage not in reported:
+                    self._error(stage, error)
+                    reported.add(stage)
+                return False, None
+
+        def remaining(bound):
+            ok, now = attempt("stop-clock", time.monotonic)
+            return max(0.0, bound - now) if ok else 0.0
+
+        def drain(seconds):
+            nonlocal drain_available
+            if drain_available:
+                drain_available, _ = attempt("stop-drain", lambda: self._drain(seconds))
+            if not drain_available and seconds > 0:
+                attempt("stop-pause", lambda: time.sleep(min(0.01, seconds)))
+
+        ok, now = attempt("stop-clock", time.monotonic)
+        deadline = min(deadline, now + STOP_SECONDS) if ok else float("-inf")
+        grace = min(deadline, now + GRACE_SECONDS) if ok else deadline
+        _, observed_exit = attempt("stop-wait", self._peek_exit)
+        exited_before_stop = observed_exit is not None
+        _, alive = attempt("stop-group-before", self._alive)
+        if remaining(deadline) > 0 and alive is not False:
+            attempt("stop-term", lambda: self._signal(signal.SIGTERM))
+        for _ in range(64):
+            seconds = remaining(grace)
+            if seconds <= 0:
+                break
+            _, observed_exit = attempt("stop-wait", self._peek_exit)
+            if observed_exit == 0 and not exited_before_stop:
+                break
+            if observed_exit is not None and self.mode != "descendant":
+                break
+            drain(min(0.02, seconds))
+        _, observed_exit = attempt("stop-wait", self._peek_exit)
+        survivors_possible = observed_exit is None or (
+            self.mode == "descendant" and (exited_before_stop or observed_exit != 0))
+        _, alive = attempt("stop-group-before-kill", self._alive)
+        if remaining(deadline) > 0 and survivors_possible and alive is not False:
+            self.record["timed_out"] = True
+            self._error("stop-timeout", TimeoutError("graceful CPU fixture stop deadline"))
+            ok, delivered = attempt("stop-kill", lambda: self._signal(signal.SIGKILL))
+            self.record["forced_kill"] = ok and delivered is True
+        for _ in range(64):
+            seconds = remaining(deadline)
+            if seconds <= 0:
+                break
+            drain(min(0.02, seconds))
+            _, observed_exit = attempt("stop-wait", self._peek_exit)
+            if observed_exit is not None or self._wait_lost:
+                break
+        attempt("stop-final-wait", self._peek_exit)
+        attempt("stop-reap", self._reap)
+        ok, alive = attempt("stop-group-final", self._alive)
+        self.record["group_absent"] = ok and alive is False
+        self.record["server_exit"] = self._last_wait_status
+        self.record["events"].append("reaped" if self.record["reaped"] else "reap-unconfirmed")
+        self.record["events"].append("group-absent" if self.record["group_absent"] else "group-unconfirmed")
+        for _ in range(8):
+            if not drain_available:
+                break
+            ok, pending = attempt("stop-selector-state", lambda: self.selector.get_map() if self.selector else {})
+            if not ok or not pending:
+                break
+            drain(0.0)
+        if not self.record["reaped"] or not self.record["group_absent"]:
+            self._error("cleanup", ValueError("CPU fixture process/group cleanup unconfirmed"))
+        for name in ("stdout", "stderr"):
+            ok, raw = attempt("stop-log-" + name, lambda name=name: bytes(self.logs[name]).hex())
+            if ok:
+                self.record[name + "_hex"] = raw
+        # No pipe or selector is closed until termination, wait and evidence
+        # collection have each had their independent bounded attempt.
+        for name in ("stdout", "stderr"):
+            attempt("stop-close-" + name, lambda name=name: getattr(self.process, name).close())
+        if self.selector is not None:
+            attempt("stop-close-selector", self.selector.close)
+        ok, wall = attempt("stop-wall", lambda: time.monotonic() - self.started)
+        if ok:
+            self.record["wall_seconds"] = wall
+        complete = (self.record["reaped"] and self.record["group_absent"] and not self._wait_lost
+                    and not self.record["forced_kill"] and len(self.record["errors"]) == errors_before)
+        self.record["stop_exit"] = 0 if complete else 124
+        return self.record["stop_exit"]
 
     def raw_exit(self):
         if self.process is None:
             return None
-        return self.process.returncode if self.process.returncode is not None else self._peek_exit()
+        return self._last_wait_status if self.record["reaped"] or self._wait_lost else self._peek_exit()
 
     def evidence(self):
         return copy.deepcopy(self.record)
