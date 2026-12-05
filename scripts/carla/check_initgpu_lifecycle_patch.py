@@ -22,7 +22,7 @@ GH = R.G.HEADER
 GC = R.G.DYNAMIC
 MACRO = "CARLA_VULKAN_INIT_LIFECYCLE"
 PATCH = ROOT / "scripts/carla/patches/ue-initgpu-lifecycle-default-off.patch"
-PATCH_IDENTITY = (9147, "af26c39ed7f402fcd6efe5742b31b4de896a2a73c5e6627d2026e5aa0a06fb96")
+PATCH_IDENTITY = (9132, "e8fe4b4f30afda70d387b015a28f9aaa4ddee93dff728d4ca9581616fc4ffe89")
 PATCH_TRAILER = b"# End of selected CARLA InitGPU lifecycle proposal.\n"
 IDENTITIES = {name: R.IDENTITIES[name] for name in (D, DH, RH, RC, GH, GC)}
 PATCH_INPUTS = (
@@ -36,6 +36,10 @@ CANONICAL_INPUTS = {
     "carla_owner_admission.h": (19128, "f4be7561c08f8a911852e7900f2bcb8f5cee8e24a70eb9f1c13cfa7b644bad72"),
     "carla_ue_compute_context.h": (7051, "86a99e40c201eb67a1a147250a63fc14b4969c14b1a8a6cdd0f12a1c9b4b0023"),
 }
+PIPELINE = R.PIPELINE
+PIPELINE_TREATED = (149189, "a69fee5be4fbec7535cc213401d57732b00338ec9f8177931e46f3e80a42ef31")
+PIPELINE_DESTRUCTION_GUARD = (
+    "if (!Device->GetCarlaOwnerGate().owns_device_destruction()) { std::abort(); }")
 require = H.require
 CAP = "carla_parent::Construction<FDynamicRHI>"
 ARGS = CAP + "& Construction, FVulkanDynamicRHI& Owner"
@@ -160,16 +164,16 @@ bool FVulkanDevice::CarlaRollbackInitGPU({ARGS})
 	{{ return !State->parents && !State->schedulers && !State->resources && Device == VK_NULL_HANDLE; }}
 	if (State->parents || State->schedulers || State->resources ||
 		CarlaGpuState != ECarlaGpuState::Initializing || CarlaGpuActive != ECarlaGpuStep::None ||
+		PipelineStateCache != nullptr || CarlaGpuHas(ECarlaGpuStep::Pipeline) ||
 		CarlaGpuHas(ECarlaGpuStep::Immediate))
 	{{
-		// Opaque in-progress constructors/driver calls and submitted command work
-		// have no proven rollback. Retain owner and every remaining dependency.
+		// Construction does not grant the existing pipeline destructor's inner
+		// owner retirement authority. Opaque calls/submitted work also retain.
 		CarlaGpuState = ECarlaGpuState::Failed;
 		return false;
 	}}
 	CarlaGpuState = ECarlaGpuState::RollingBack;
-	// These objects completed construction, and no command context was entered.
-	delete PipelineStateCache; PipelineStateCache = nullptr;
+	// No pipeline manager exists and no command context was entered.
 	if (BindlessDescriptorManager)
 	{{
 		if (CarlaGpuHas(ECarlaGpuStep::Bindless)) {{ BindlessDescriptorManager->Deinit(); }}
@@ -418,6 +422,58 @@ def read_canonical():
     return result
 
 
+def read_pipeline_source():
+    data, identity = H.read_source(H.ORIGINAL / PIPELINE)
+    require((len(data), hashlib.sha256(data).hexdigest()) == H.IDENTITIES[PIPELINE],
+            "pipeline destructor source differs")
+    return data, identity
+
+
+def pipeline_destructor_guard(destructor):
+    require(destructor.count(PIPELINE_DESTRUCTION_GUARD) == 1,
+            "pipeline destructor guard differs")
+    opening = destructor.index("\n{") + 2
+    start = destructor.index(PIPELINE_DESTRUCTION_GUARD)
+    guard_tokens = R.G.tokens(PIPELINE_DESTRUCTION_GUARD)
+    require(not R.G.tokens(destructor[opening:start]) and
+            R.G.tokens(destructor[opening:])[:len(guard_tokens)] == guard_tokens and
+            start < destructor.index("DestroyCache();"),
+            "pipeline destructor guard is not first")
+    return destructor[start:start + len(PIPELINE_DESTRUCTION_GUARD)] + "\n"
+
+
+def pipeline_destruction_proof(directory, original):
+    require((len(original), hashlib.sha256(original).hexdigest()) == H.IDENTITIES[PIPELINE],
+            "pipeline destructor source differs")
+    path = directory / PIPELINE
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(original)
+    for index, (patch, size, digest) in enumerate(PATCH_INPUTS[1:]):
+        data, _ = H.read_source(patch)
+        require((len(data), hashlib.sha256(data).hexdigest()) == (size, digest),
+                "pipeline destructor patch differs")
+        snapshot = directory / f"pipeline-proof-{index}.patch"
+        snapshot.write_bytes(data)
+        H.git(directory, "apply", "--check", "--include=" + PIPELINE, str(snapshot))
+        H.git(directory, "apply", "--include=" + PIPELINE, str(snapshot))
+    treated = path.read_bytes()
+    require((len(treated), hashlib.sha256(treated).hexdigest()) == PIPELINE_TREATED,
+            "pipeline destructor treated source differs")
+    enabled = treated.decode()
+    for macro in (R.MACRO, H.WORKER_MACRO, H.MACRO, R.G.MACRO):
+        enabled = H.adapter_branch(enabled, True, macro)
+    signature = "FVulkanPipelineStateCacheManager::~FVulkanPipelineStateCacheManager("
+    destructor = raw_function(enabled, signature)
+    guard = pipeline_destructor_guard(destructor)
+    return {"path": PIPELINE,
+            "original": {"bytes": len(original), "sha256": H.IDENTITIES[PIPELINE][1]},
+            "original_destructor_line": original.decode().split(signature, 1)[0].count("\n") + 1,
+            "treated": {"bytes": len(treated), "sha256": PIPELINE_TREATED[1]},
+            "destructor": destructor, "guard": guard,
+            "guard_sha256": hashlib.sha256(guard.encode()).hexdigest(),
+            "canonical_owner_sha256": CANONICAL_INPUTS["carla_owner_admission.h"][1]}
+
+
 def apply_base(directory, source):
     for name, text in source.items():
         path = directory / name
@@ -470,10 +526,12 @@ def apply_lifecycle(directory):
 def verify():
     source, identities = read_sources()
     canonical = read_canonical()
+    pipeline_original, pipeline_identity = read_pipeline_source()
     with tempfile.TemporaryDirectory(prefix="carla-initgpu-selected-") as folder:
         directory = Path(folder)
         base = apply_base(directory, source)
         artifact = apply_lifecycle(directory)
+        pipeline_proof = pipeline_destruction_proof(directory, pipeline_original)
         treated = {name: (directory / name).read_text() for name in source}
         check(base, treated)
         output = {name: {"bytes": len(text.encode()), "sha256": hashlib.sha256(text.encode()).hexdigest()}
@@ -481,7 +539,10 @@ def verify():
     after, observed = read_sources()
     require(source == after and identities == observed, "lifecycle ORIGINAL drift")
     require(canonical == read_canonical(), "lifecycle canonical drift")
+    require(read_pipeline_source() == (pipeline_original, pipeline_identity),
+            "pipeline destructor ORIGINAL drift")
     return {"status": "INITGPU_LIFECYCLE_PATCH_CHECK_PASS", "selected_paths": list(IDENTITIES),
+            "pipeline_destructor_proof": pipeline_proof,
             "canonical": {name: {"bytes": identity[0], "sha256": identity[1]}
                           for name, identity in CANONICAL_INPUTS.items()},
             "artifact": artifact, "treated": output, "proposal": "UNAPPLIED", "ue_build": "UNBUILT",

@@ -57,18 +57,23 @@ begin/complete 验证最小前置阶段、无重入及实际调用返回。
 `RenderPassManager` 在 enabled 分支初始化为 nullptr；default-disabled 分支保持原文。
 驱动返回成功却给出空 Device 的异常契约被明确保留为 Failed，不继续建 queue。
 
-只在无 live resource、无 opaque active call、且尚未进入成功 context 的情况下，
-实际早期失败可清理已完成对象：
-Pipeline -> Bindless Deinit/delete -> DescriptorPools/DescriptorCache -> RenderPass ->
+只在无 live resource、无 opaque active call、尚无已构造 Pipeline manager、
+且尚未进入成功 context 的情况下，实际早期失败可清理已完成对象：
+Bindless Deinit/delete -> DescriptorPools/DescriptorCache -> RenderPass ->
 crash buffer/allocation -> Staging -> deferred clear -> Fence -> Memory -> DeviceMemory ->
 transfer/compute/graphics queues -> vkDestroyDevice。
 这些操作保持设备和其依赖在需要时仍存活；仅对成功完成的 manager Init 执行 Deinit。
 清理后指针置空、Device 置空；重复 rollback/Destroy 不重复释放。
 重复 rollback 也拒绝后来仍持有的 resource lease。
+`null-Pipeline` 仍在该边界内；Pipeline 构造成功后的 `null-Immediate1` 已移出。
+helper 先检查 manager 指针和 Pipeline completed bit，任一表明 manager 存在时，
+直接 Failed/保留全部依赖，不进入 Pipeline 析构，也不清理其下游依赖。
+Construction 不授予真实 A/H manager 析构所需的 inner owner retirement 权限。
 
 `VulkanRHI.cpp:433-483` 的真实 context 构造函数会在 pending state/temp allocator
 完成前 submit command buffer。因此 opaque 构造/manager/driver 调用尚未返回、
-context 已完成并可能提交工作、存在 resource lease、或 RHI callback/tail 失败时，
+Pipeline manager 已构造、context 已完成并可能提交工作、存在 resource lease、
+或 RHI callback/tail 失败时，
 一律保留 owner 和依赖；不把 stage counter 清零后宣称恢复成功。
 原 VERIFY/fatal/noreturn 路径仍终止，no-exception fixture 以 SIGABRT 验证这一点。
 原始 Memory/DeviceMemory 析构的空 Deinit 尾部和 queue 的简单析构已定点阅读；
@@ -103,8 +108,8 @@ transfer/clear，不能据此虚构一个 InitGPU compute-shader producer。
 | `ue-compute-resource-lifetime-default-off.patch` | 12636 | `18395bd6e48a6366fea41c9b18b1858d27090df4792206856dce2ac6593b28e3` |
 
 未选中的其他 artifact 路径没有在本次独立重应用。
-修正后的 overlay 为 9147 B /
-`af26c39ed7f402fcd6efe5742b31b4de896a2a73c5e6627d2026e5aa0a06fb96`；
+本次 P2 修正后的 overlay 为 9132 B /
+`e8fe4b4f30afda70d387b015a28f9aaa4ddee93dff728d4ca9581616fc4ffe89`；
 只含六个确切 target 的 binary delta，限制 artifact 64 KiB、每个 delta 128 KiB，
 拒绝 extra/duplicate/literal/文本或增删改名段，然后应用保存的原始字节副本。
 最后一个 binary separator 后使用与 G 相同的固定 trailing comment 表示：
@@ -124,7 +129,7 @@ checker 比较完整预期 token/default-disabled 等价和首个 textual includ
 
 | 六份 treated 输出（同上根） | Bytes | SHA256 |
 | --- | ---: | --- |
-| `VulkanRHI/Private/VulkanDevice.cpp` | 92813 | `aa91715482bf349b5355e4f699f0a353840a37102b7ece67a71ff6ae56999a22` |
+| `VulkanRHI/Private/VulkanDevice.cpp` | 92815 | `c2f6aa4882c5c662252b5cd697d38495bafddfdfb5700f24849fd3ab7b66c252` |
 | `VulkanRHI/Private/VulkanDevice.h` | 20184 | `3239d62b3b052e3902809e3250549d55f26a7a027bc3708c9dec70c86ccaab5c` |
 | `VulkanRHI/Private/VulkanRHI.cpp` | 105709 | `e6086f68c30ebb6432c7a19db4dcb84e0936c1b99b76e7be3c89b5e2acccd2bc` |
 | `VulkanRHI/Public/VulkanDynamicRHI.h` | 27070 | `8ebbbc70c4edbff90c4014a352ce7cc64cbb8034a7fe24fb13d9164b078757a7` |
@@ -146,12 +151,12 @@ checker 同时 pin 并在结束重新核对以下 canonical closure。
 
 | 仓库路径 | Bytes | SHA256 |
 | --- | ---: | --- |
-| `scripts/carla/check_initgpu_lifecycle_patch.py` | 27220 | `9deadafcecc836e5d8af7708574ae9748e8e927d895c27478e3fb9cb5982926d` |
+| `scripts/carla/check_initgpu_lifecycle_patch.py` | 30513 | `29bf230369a6e1d481a75340739e34ec104311a88ee4f78963d872fa602d0370` |
 | `tests/carla_initgpu_construction_fixture.cpp` | 6324 | `dcbf94fb804c94cb79db97267d1d29a31da0e48a06c294c4d961a365922edb28` |
-| `tests/carla_initgpu_lifecycle_fixture.cpp` | 40008 | `a46d0604e23da16ee3b308c07bb454b1d97e017ff718f2bca90920c0da12f3e0` |
+| `tests/carla_initgpu_lifecycle_fixture.cpp` | 42241 | `1567631d5b44c8d7719f4f70066464cce5de15faa093903b5baa7a87737a900b` |
 | `tests/carla_initgpu_backend_fixture.cpp` | 1122 | `ecef89900de699bbd466e7e088a5d28c5145e450c42cd56121ca2bd28d2d126a` |
 | `tests/test_carla_initgpu_construction.py` | 2358 | `ad972b67feecda680f74a4b9d30696f73f9e934f14587748ce5abb5d9cd82fc8` |
-| `tests/test_carla_initgpu_lifecycle.py` | 13099 | `e5ea0bcff0257cafb779e4ae82bf2faff4d416694bd0b755bdec693239a8eeb7` |
+| `tests/test_carla_initgpu_lifecycle.py` | 14436 | `6baeb8800bbee861359efdc87c7e511ddcf63d90bc232a9a8adb6c8cd42a164b` |
 
 ## 实际验证
 
@@ -163,7 +168,7 @@ PYTHONDONTWRITEBYTECODE=1 python3 -B -m unittest -v tests.test_carla_initgpu_con
 ```
 
 checker 实际返回 `INITGPU_LIFECYCLE_PATCH_CHECK_PASS`，exit 0。
-包装修正后两组测试实际为 11 methods PASS / 0 skip / 15.013s，exit 0。
+本次 P2 修正后两组测试实际为 12 methods PASS / 0 skip / 15.726s，exit 0。
 测试只通过已有 `native_command` 调用 host GCC，使用 C++17/O2/g/NDEBUG、
 Wall/Wextra/Werror/pthread/fno-elide-constructors；第二配置增加
 fno-exceptions/fno-rtti。仅对 UE logging 被 shim 去除产生的 unused/sign 比较
@@ -174,6 +179,8 @@ compile 为 45s wall / 35s CPU / 64 MiB 文件，run 为 10s / 5s / 4 MiB，
 测试编译选中实际 Device ctor/dtor、CreateDevice/InitGPU/helper/Destroy/idle、
 Queue ctor/dtor、command-context ctor/dtor/pending-release、RHI ctor/default dtor、
 完整 Init 尾部和选中 Shutdown body，声明/状态片段从 treated header 提取。
+Pipeline typed leaf 现在编译从真实固定组合源码提取并核对的析构首部 guard，
+通过实际 canonical owner predicate 判断权限；其余 manager 清理正文仍是 leaf。
 真实 W Service worker 及调用者 fallback 与 G 的检查位于两个 TU，
 验证同一 canonical backend marker；正常流程验证 join 早于 cache release、
 idle 早于 native destroy。driver/manager/UE services 是显式 typed fake leaves，
@@ -202,7 +209,7 @@ artifact negatives 覆盖 extra/duplicate/literal/越界 delta、缺少 separato
 该旧 artifact 是 9095 B /
 `a4333db9556acc70e73de495a96129796e3dcac16df2a71ea60fe152013d6627`。
 
-2026-12-05 本轮只修正包装：保留所需 binary separator，在其后追加固定结尾注释，
+2026-12-05 的 `2a82e584` 包装修正：保留所需 binary separator，追加固定结尾注释，
 没有修改 G、生命周期源码生成规则、canonical 依赖或六份 treated 字节。
 修正后默认 `git diff --check`、暂存后的默认 `git diff --cached --check`
 均 exit 0，不使用 exclusion 或 config waiver。
@@ -211,6 +218,69 @@ artifact negatives 覆盖 extra/duplicate/literal/越界 delta、缺少 separato
 这次 checker/apply/输出对照记录保存在
 `/tmp/carla-initgpu-packaging-20261205-check.json`，exit 0，
 `same_six_treated_bytes_as_1190c02=true`。
+
+## P2 组合协议修正
+
+独审 `90f6207b1e41559e6528191f96f9d0907b74768b` 发现：旧 helper 在 Pipeline 已构造、
+首个 Immediate 分配为 nullptr 时试图 delete manager，但真实
+`VulkanPipeline.cpp:1190` 的 A/H 组合后析构首先要求：
+
+```cpp
+if (!Device->GetCarlaOwnerGate().owns_device_destruction()) { std::abort(); }
+```
+
+canonical owner.h:471-477 的真实 predicate 要求 Closing、无 abandoned/active、
+retirement_ready、当前 retirement thread、RHI device cleanup Complete 和
+device destruction Running。构造期 Gate 仍 Open，Construction 没有建立这些条件。
+历史 11 passes 的 typed leaf 漏掉该 guard，因而没有验证这个协议组合，不能作为
+旧 `null-Immediate1` rollback 合法的证据。
+
+本次先核对 reviewer 临时导出的 16 个具体 helper/header/artifact/fixture 与精确
+`2a82e584` Git 字节一致，再用已读的有界 reviewer 脚本复现。
+两次 native 编译成功；每个配置（normal、no-exceptions/no-RTTI/NDEBUG）均得到：
+
+| 场景 | 旧版加真实 guard | 修正后，同一场景仍执行 |
+| --- | --- | --- |
+| `normal` | exit 0 | exit 0；析构进入/授权各 1 次 |
+| `null-Pipeline` | exit 0 | exit 0；合法 RolledBack，Pipeline 析构 0 次 |
+| `null-Immediate1` | -6 / SIGABRT，空 stdout/stderr | exit 0；Failed/全部保留，Pipeline 析构 0 次 |
+
+旧复现脚本自身 exit 0 只表示成功记录了两个真实 SIGABRT，不能算旧实现通过。
+记录为 `/tmp/carla-initgpu-manager-old-20261205.json`。
+表中新版 exit 0 是 native harness 成功验证 Failed/保留；实际 RHI 初始化失败入口
+仍执行 Construction.fail/abort，不表示引擎可以恢复或继续运行。
+新场景明确检查 native Device、Pipeline/Bindless/descriptor/RenderPass、三个 queues
+及已初始化 memory/fence/staging 均保留，未提交工作、未进入禁止的析构，
+重复 rollback 不改变事件/存活对象；token 最后析构后 construction count 为零，
+但 adopted owner/manager/Device 仍保留且没有发布。
+没有触发 inner retirement、伪造 cleanup-ready bits 或弱化 owner/W/H 接口。
+原 resource-held、abandon、backend、正常 W join/cache/resource drain 和重复清理回归保留。
+
+checker 新增的 proof 只在临时固定 Pipeline.cpp 副本按默认 git apply/check
+组合精确 A/H 与 resource artifacts；该路径不是新增 lifecycle overlay target。
+它核对完整原/处理后文件身份，提取完整真实析构，确认 guard 在所有 cleanup
+代码前，再将以下原样 guard（含终止换行）交给 native fixture 编译。
+predicate 来自未改动且已 pin 的 canonical owner，不是一个返回 true 的替身。
+source negatives 拒绝删去 pointer/completed-bit 前置保护；guard negatives 拒绝
+删除或注释 guard、换成较弱的 drained-retirement、false 条件或移动到 DestroyCache 后。
+
+| proof 输入/派生内容 | Bytes | SHA256 |
+| --- | ---: | --- |
+| dirty ORIGINAL Pipeline.cpp | 139283 | `63500c0b2c096ba808cce1de0ca527cb4510b5e81b962b87762bcc58b0570952` |
+| A/H + resource 处理后的 Pipeline.cpp | 149189 | `a69fee5be4fbec7535cc213401d57732b00338ec9f8177931e46f3e80a42ef31` |
+| 实际析构 guard + LF | 78 | `4a2fa2ae9032f88a1eac91953d4572764115b5e76b1579d47e3ab40816f5572e` |
+
+最终 checker/apply/proof/output 记录为
+`/tmp/carla-initgpu-manager-final-20261205-check.json`，exit 0。
+`/tmp/carla-initgpu-manager-comparison-20261205.json` 还逐字节确认旧/新 proof
+的真实完整 Pipeline 析构体和 guard 一致，并只发现 Device.cpp 的 treatment 改变。
+完整新 artifact 保留标准 trailing comment，默认 git apply/check 通过；
+相对 `2a82e584`，六份 treated 中只有 Device.cpp 因本次提前 Failed 而改变，
+其余五份 bytes/SHA 不变，完整输入/artifact/output 身份见上表。
+默认 whitespace 检查继续通过，不使用排除或 config waiver。
+本次只重复读取既有六源、Queue.cpp 与已批准的 Pipeline.cpp，共 8 个去重 UE
+路径、442676 B；六源和 Pipeline 的内容/metadata 在入口前后核对，Queue 沿用
+固定 hash 和稳定 FD 读取，没有新增引擎路径或扫描。
 
 ## 读取记录与保全
 

@@ -37,6 +37,7 @@ static std::map<std::string, unsigned> event_attempts;
 static bool submitted = false, idle = false, native_device = false;
 static bool async_compute = true, crash_debug = false, ray_tracing = false;
 static unsigned owner_deletes = 0;
+static unsigned pipeline_destructor_entries = 0, pipeline_destructor_authorized = 0;
 struct Fault {};
 static void event(const char* name) {
   events.emplace_back(name);
@@ -277,7 +278,10 @@ struct FVulkanBindlessDescriptorManager : Leaf {
 };
 struct FVulkanPipelineStateCacheManager : Leaf {
   ALLOCATOR("Pipeline")
-  explicit FVulkanPipelineStateCacheManager(FVulkanDevice*) : Leaf("Pipeline") {}
+  FVulkanDevice* Device;
+  explicit FVulkanPipelineStateCacheManager(FVulkanDevice* InDevice)
+      : Leaf("Pipeline"), Device(InDevice) {}
+  ~FVulkanPipelineStateCacheManager();
   void InitAndLoad(const TArray<FString>&) { event("PipelineLoad"); }
   void CarlaReleaseComputeCache() { event("PipelineCacheRelease"); }
 };
@@ -562,6 +566,12 @@ static SamplerRef RHICreateSamplerState(const FSamplerStateInitializerRHI&) {
   return x;
 }
 
+FVulkanPipelineStateCacheManager::~FVulkanPipelineStateCacheManager() {
+  ++pipeline_destructor_entries;
+#include "initgpu_pipeline_destructor_guard.inc"
+  ++pipeline_destructor_authorized;
+}
+
 #include "initgpu_bodies.inc"
 // The capability/memory/stereo tail in CarlaInit is exact. The platform-wide
 // capability middle of InitInstance is a named opaque leaf in this fixture.
@@ -593,6 +603,7 @@ static void normal(bool alias) {
   GVulkanRHI->Shutdown();
   require(!native_device && !GIsRHIInitialized && idle && !GVulkanRHI->Device);
   require(retirement.cleanup_complete(true) && retirement.destroy() && owner_deletes == 1);
+  require(pipeline_destructor_entries == 1 && pipeline_destructor_authorized == 1);
   auto position = [](const char* x) {
     auto it = std::find(events.begin(), events.end(), x);
     require(it != events.end()); return std::size_t(it - events.begin());
@@ -612,11 +623,10 @@ static void null_failure(const char* stage) {
   ray_tracing = !std::strcmp(stage, "RayTracing");
   const bool ready = GVulkanRHI->Device->CarlaTryInitGPU(*construction, *GVulkanRHI);
   require(!ready);
-  const bool before_context = !std::strncmp(stage, "Queue", 5) || !std::strcmp(stage, "RenderPass") ||
+  const bool before_pipeline = !std::strncmp(stage, "Queue", 5) || !std::strcmp(stage, "RenderPass") ||
       !std::strcmp(stage, "DescriptorCache") || !std::strcmp(stage, "DescriptorPools") ||
-      !std::strcmp(stage, "Bindless") || !std::strcmp(stage, "Pipeline") ||
-      !std::strcmp(stage, "Immediate1");
-  if (before_context) {
+      !std::strcmp(stage, "Bindless") || !std::strcmp(stage, "Pipeline");
+  if (before_pipeline) {
     require(GVulkanRHI->Device->CarlaGpuState == FVulkanDevice::ECarlaGpuState::RolledBack);
     require(!native_device && !submitted);
     require(GVulkanRHI->Device->CarlaRollbackInitGPU(*construction, *GVulkanRHI));
@@ -626,6 +636,7 @@ static void null_failure(const char* stage) {
     require(GVulkanRHI->Device->CarlaRollbackInitGPU(*construction, *GVulkanRHI));
     GVulkanRHI->Device->Destroy();
     GVulkanRHI->Device->Destroy();
+    require(pipeline_destructor_entries == 0 && pipeline_destructor_authorized == 0);
     for (const auto& pair : live) require(pair.second == 0);
     auto position = [](const char* name) {
       auto it = std::find(events.begin(), events.end(), name);
@@ -645,8 +656,30 @@ static void null_failure(const char* stage) {
       require(position("DeinitDeviceMemory") < position("DestroyDevice"));
     }
   } else {
-    require(GVulkanRHI->Device->CarlaGpuState == FVulkanDevice::ECarlaGpuState::Failed);
-    require(native_device && submitted); // No pretend rollback of queued work.
+    auto* device = GVulkanRHI->Device;
+    require(device->CarlaGpuState == FVulkanDevice::ECarlaGpuState::Failed);
+    require(pipeline_destructor_entries == 0 && pipeline_destructor_authorized == 0);
+    if (!std::strcmp(stage, "Immediate1")) {
+      // Construction cannot authorize the real A/H pipeline destructor.
+      require(native_device && !submitted && !device->ImmediateContext);
+      require(device->PipelineStateCache && device->BindlessDescriptorManager &&
+              device->DescriptorPoolsManager && device->DescriptorSetCache && device->RenderPassManager &&
+              device->GfxQueue && device->ComputeQueue && device->TransferQueue);
+      require(device->DeviceMemoryManager.initialized && device->MemoryManager.initialized &&
+              device->FenceManager.initialized && device->StagingManager.initialized);
+      require(live["Pipeline"] == 1 && live["Bindless"] == 1 &&
+              live["DescriptorPools"] == 1 && live["DescriptorCache"] == 1 && live["RenderPass"] == 1);
+      require(device->GetCarlaOwnerGate().snapshot().lifecycle == carla_owner::Lifecycle::Open &&
+              !device->GetCarlaOwnerGate().owns_device_destruction());
+      const auto retained_events = events;
+      const auto retained_live = live;
+      require(!device->CarlaRollbackInitGPU(*construction, *GVulkanRHI));
+      require(!device->CarlaRollbackInitGPU(*construction, *GVulkanRHI));
+      require(events == retained_events && live == retained_live &&
+              pipeline_destructor_entries == 0 && native_device && owner_deletes == 0);
+    } else {
+      require(native_device && submitted); // No pretend rollback of queued work.
+    }
   }
   require(construction->fail() && !construction->publish() && owner_deletes == 0);
   require(!GCarlaRHIParents.enroll());
@@ -812,7 +845,13 @@ int main(int argc, char** argv) {
   const std::string mode = argv[1];
   if (mode == "normal" || mode == "alias") normal(mode == "alias");
   else if (mode == "null-handle") null_handle();
-  else if (mode.rfind("null-", 0) == 0) null_failure(mode.c_str() + 5);
+  else if (mode.rfind("null-", 0) == 0) {
+    null_failure(mode.c_str() + 5);
+    if (mode == "null-Immediate1") {
+      require(GCarlaRHIParents.snapshot().constructions == 0 && owner_deletes == 0 &&
+              pipeline_destructor_entries == 0 && live["Pipeline"] == 1 && native_device);
+    }
+  }
   else if (mode.rfind("opaque-", 0) == 0) opaque_failure(mode.c_str() + 7);
   else if (mode.rfind("rhi-opaque-", 0) == 0) rhi_opaque_failure(mode.c_str() + 11);
   else if (mode == "foreign-cap" || mode == "closed-cap" || mode == "resource-held") rejected_capability(mode);

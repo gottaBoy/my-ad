@@ -103,6 +103,9 @@ class InitGpuLifecycleTest(unittest.TestCase):
         C.apply_lifecycle(cls.directory)
         cls.treated = {name: (cls.directory / name).read_text() for name in cls.original}
         C.check(cls.base, cls.treated)
+        cls.pipeline_original, cls.pipeline_identity = C.read_pipeline_source()
+        cls.pipeline_proof = C.pipeline_destruction_proof(cls.directory, cls.pipeline_original)
+        (cls.directory / "initgpu_pipeline_destructor_guard.inc").write_text(cls.pipeline_proof["guard"])
         for name, content in fragments(cls.treated).items():
             (cls.directory / name).write_text(content)
         cls.canonical = {}
@@ -129,6 +132,8 @@ class InitGpuLifecycleTest(unittest.TestCase):
         observed, identities = C.read_sources()
         if observed != cls.original or identities != cls.identities:
             raise AssertionError("lifecycle ORIGINAL drift")
+        if C.read_pipeline_source() != (cls.pipeline_original, cls.pipeline_identity):
+            raise AssertionError("pipeline ORIGINAL drift")
         for path, expected in cls.canonical.items():
             if C.H.read_source(path)[0] != expected:
                 raise AssertionError("canonical changed: " + str(path))
@@ -219,12 +224,28 @@ class InitGpuLifecycleTest(unittest.TestCase):
                     C.apply_lifecycle(self.directory)
                 git.assert_not_called()
 
+    def test_real_pipeline_destructor_guard_rejects_weaker_or_late_authority(self):
+        destructor = self.pipeline_proof["destructor"]
+        guard = C.PIPELINE_DESTRUCTION_GUARD
+        self.assertEqual(self.pipeline_proof["guard"], C.pipeline_destructor_guard(destructor))
+        for changed in (
+            destructor.replace(guard, "", 1),
+            destructor.replace(guard, "// " + guard, 1),
+            destructor.replace("owns_device_destruction()", "owns_drained_retirement()", 1),
+            destructor.replace("if (!Device", "if (false && !Device", 1),
+            destructor.replace(guard, "", 1).replace("DestroyCache();", "DestroyCache();\n" + guard, 1),
+        ):
+            with self.assertRaises(C.H.CheckError):
+                C.pipeline_destructor_guard(changed)
+
     def test_disabled_equivalence_guard_order_and_meaningful_source_negatives(self):
         C.check(self.base, self.treated)
         for name, needle in (
             (C.D, "CarlaGpuActive != ECarlaGpuStep::None"),
             (C.D, "State->resources"),
             (C.D, "CarlaGpuHas(ECarlaGpuStep::Immediate)"),
+            (C.D, "PipelineStateCache != nullptr"),
+            (C.D, "CarlaGpuHas(ECarlaGpuStep::Pipeline)"),
             (C.DH, "RenderPassManager = nullptr"),
             (C.RC, "CarlaInitInstance(Construction);"),
             (C.RC, "Construction.access() != this"),
