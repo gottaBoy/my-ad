@@ -29,7 +29,7 @@ UBT/task/container 退出均为 6，未 OOM；宿主 CLI exit 1，来源/封存�
 | --- | --- | --- |
 | T7 工具/链接与独审修正 | 已合入 `881e7cf` / `145a9fb`；metadata 候选 `1edf391`，独审 `ctx_fdb174213f41` | 主线构建链409项组合通过；新入口已交付、未合入，真实采集/工具/链接仍待完成 |
 | T5 实际 callback 转换错误 | 实现 `1b0f429`，独审 `1c46440` | StringCast 修正及 setup 回归已合入；最终新 cohort 实际编译仍待完成 |
-| T8.4 InitGPU/bootstrap/分阶段清理 | 作者 `1190c022`，包装修正 `2a82e58`；独审 `ctx_d90c746caab9` | 尚未合入；默认空白检查修正已复核通过，构造授权、真实阶段清理和修正后精确字节正在独审 |
+| T8.4 InitGPU/bootstrap/分阶段清理 | 独审 `820fe65`；P2 修正 `ctx_e61bf70dcef8` | 候选未合入；包装问题已关闭，但早期 rollback 与真实 Pipeline 析构授权冲突，已交作者修正 |
 
 完整初始化、真实 callback/extended-scope、未知 producer/getter/graphics、
 最终工具与源码 cohort、实际链接仍开放。文件归属及验收见
@@ -854,3 +854,10 @@ T8.4 作者 `1190c022` 报告六份选中源码 checker 通过、11 项 native �
 继续检查 Construction、真实初始化/清理与旧接口兼容。
 bootstrap compute producer 仍未找到，完整 rollback/replacement、UE DSO/TLS
 及最终同版本编译链接未证明，T8.4 保持开放。
+
+独审 `90f6207` 以 `820fe65` 合入报告：包装修正通过，但有一项P2。
+Pipeline 已构造、首个 Immediate context 分配为空时，新增 rollback 删除 manager，
+与既有 A/H 析构要求的 owner retirement 授权冲突；两种 native 配置都复现SIGABRT。
+原11项直接测试和5项兼容方法通过，不覆盖这个真实析构门槛的组合。
+已派 `ctx_e61bf70dcef8`，优先在无合法 construction cleanup 授权时 Failed/保留，
+加入真实析构守卫回归；不得弱化正常关闭保护。T8.4 候选代码继续不合入。

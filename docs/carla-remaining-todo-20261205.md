@@ -66,7 +66,7 @@ T3/T4 的最高验收状态为 `COMPILE_ONLY_PASS_PARTIAL`：
 | 编号 | 后续待办 | 当前边界 |
 | --- | --- | --- |
 | T7 | 实现固定最终链接 profile、证据和回归，核对 `std::thread`、pthread、libc++/ABI 实际解析 | 最终实现 `881e7cf`、复审 `145a9fb` 已合入，原发现逐项关闭，409 项组合通过；真实闭包/工具/链接待完成 |
-| T8 | 分项实现真实运行前提，先修复无异常线程启动失败 | 已审资源实现以 `d6797bc` 合入；最新完整兼容471项通过；InitGPU `1190c022` 及格式修正 `2a82e58` 已交付，独审进行中，尚未合入 |
+| T8 | 分项实现真实运行前提，先修复无异常线程启动失败 | 已审资源实现以 `d6797bc` 合入；最新完整兼容471项通过；InitGPU 独审发现1项P2，作者修正进行中，候选尚未合入 |
 | T9 | 实现 GPU A/B/A、CARLA RPC/tick、传感器和退出验收入口 | 入口代码可准备；真实 GPU/生成目标执行仍为 `PAUSED` |
 
 - [x] T7.1 固定 link 枚举及 schema 3：treatment/execution 映射、旧最终产物排除和 attempt 拒绝的代码/独审/组合回归通过。
@@ -207,6 +207,14 @@ T8.4 九文件候选 `1190c022` 由作者报告六源码 checker 和11项 native
 `af26c39ed7f402fcd6efe5742b31b4de896a2a73c5e6627d2026e5aa0a06fb96`。
 该精确修订已转交独审；以上作者结果不替代独审或主线组合，不新增关闭项。
 
+独审报告 `90f6207` 现以 `820fe65` 合入：默认包装/apply/六输出一致通过，
+但发现P2：首个Immediate context分配为空时，回滚删除已构造Pipeline manager，
+触发真实A/H析构守卫；两种配置均为SIGABRT，normal/null-Pipeline对照通过。
+原fixture manager是缺该守卫的typed leaf，11项通过没有覆盖此协议冲突。
+修正已派 `ctx_e61bf70dcef8` / `task_d3d1221c9129`，保留既有析构保护，
+无合法清理授权时先Failed/保留manager及依赖，并补真实守卫回归。
+候选代码仍不合入，待精确修订复审；T8.4不关闭，验收仍为5关闭/16开放。
+
 ## 最新主线检查点
 
 资源作者 `f89e6b3` / 主线 `d6797bc`，独审主线 `5345dba`。
@@ -280,3 +288,4 @@ OOMKilled=false、RestartCount=0、Pid=0、Running=false。
 - [转换修正独立审查](carla-callback-string-conversion-independent-review-20261205.md)
 - [T7 实现与边界](carla-final-link-implementation-20261205.md)
 - [T7 修正独立复审](carla-final-link-independent-rereview-20261205.md)
+- [InitGPU 生命周期独立审查及P2](carla-initgpu-lifecycle-independent-review-20261205.md)

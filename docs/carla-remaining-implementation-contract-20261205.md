@@ -563,6 +563,23 @@ adopt/access/borrow/publish 在真实 worker 和同线程 fallback 中均须拒�
 作者报告默认 apply/check、六份 treated 输出不变及11项 native 通过；
 最终语义/兼容审查仍待返回，不沿用旧版本批准或提前合入。
 
+### T8.4 独审P2与窄修正
+
+独审 `90f6207` 已以 `820fe65` 合入报告，包装阻塞关闭，语义发现P2：
+生成的 `CarlaRollbackInitGPU` 在Pipeline构造成功、Immediate1分配为空后
+直接删除 `PipelineStateCache`。真实组合析构首部要求
+`GetCarlaOwnerGate().owns_device_destruction()`，而此时inner Gate仍为Open，
+Construction并未建立Closing/retirement-ready/RHI-cleanup/Running条件。
+带真实守卫的native复现两种配置均SIGABRT；fixture原来的无守卫Leaf不足以验证。
+
+修正任务 `ctx_e61bf70dcef8` / `task_d3d1221c9129`：
+保持owner/W/H/API和正常析构守卫，不强制退休、不伪造cleanup位或全局开关。
+未证明construction清理授权时，在删除已构造Pipeline前明确Failed并保留全部依赖，
+保持更早合法rollback及null-Pipeline对照。回归须提取/核验真实析构首部，
+覆盖正常关闭、原反例的保留状态、重复调用以及不得进入越权析构。
+新语义须重生成完整artifact/pin/六输出身份，默认包装策略继续通过并独立复审。
+原42文件/4MiB及native限额不变，没有新增引擎/SDK/运行权限或关闭整个T8.4。
+
 ## T9 验收入口
 
 待实际 compile/link cohort 和 T8 前提明确后，补齐只读配置检查、固定场景、
