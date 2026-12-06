@@ -1614,6 +1614,39 @@ root通过同一active dispatch追加`msg_79b7825de0c3`，不是另起冲突实�
 当前L0不合入，L1-L3/P/F/production/runtime未推进，
 4P2/1P3是新L0问题，不重开既有B/计划已关闭项，16OPEN与原预算保持。
 
+收到`msg_fa439472ecfa`，五发现修正
+`c951cd9ec183cd2aa1bdcd24a3a1171afa4bf8ea`仅改L0 module/tests并新增报告：
+module47987B/2cd29687598440b2dfa950031d4b3ba51c0b1caabdd12af4f4114750b42234fa，
+tests60819B/819e69946a5e3dbbce905a8d2249dc8828858526cbf3959ca182013c962546be，
+report19176B/8f3896f6d47f52844bc7e57b65eda7e85ffec495bd68360b12360c269f4fe3b8。
+新schema `carla-daemon-local-memory-v2`拒绝旧v1，不静默重解释；
+HEAD实际漂移计数强制INCOMPLETE，CONTROLLER按profile绑定P5/F14和P1/F1事实，
+七类tail明确失败封闭表，仍不认证kernel/来源或打开四权限。
+manifest admission记录complete/accepted/rejected/fragment，正常有效容量逐行收费，
+原raw/真实行数保留；513行两源raw27182B、base2+502正常源行=504，拒绝11行，
+rejected是有界失败诊断而非被准入有效源行。原512源行后capacity503现拒绝，
+capacity先满后raw仍可保留为INCOMPLETE；reader从正文/capacity独立重算所有分区。
+schema加4个counts与admission，不扩4/8MiB、192KiB内部reserve、entry512/leaf128。
+作者新包络P17419/F60831、7tail仍1280/9088；正常P控制4701→4800B、
+旧F43500矛盾controller修为新版42997例子的差异均在新报告保留，
+不声称输出未变或把旧例子回填为新版通过。
+
+作者首轮五触发3FAIL/2ERROR/raw1，suite0.010735秒/wrapper0.087646秒；
+修后12定点PASS/0skip/suite0.232736秒/wrapper0.313366秒/raw0，
+包络单方法PASS另记；最终完整一次56/0skip/0failure/error/
+suite0.330909秒/wrapper0.410000秒/raw0，不合并重叠方法。
+旧42 PASS与两独审失败/缺陷OK/clock wrapper首次失败/旧包络历史原文不改，
+原源/宿主来源0B、旧repo上界1022943B、自检另列2MiB，冻结A-B/生产/报告不变。
+
+root同时交两原审查者定点复审：`ctx_00038c22ec9c`/`task_bc66dcb81b7b`
+核codec原三发现并唯一跑完整56；`ctx_4d4dff12b7df`/`task_efaba9b0095d`
+核B1/B2、增量/partial/probe-LF/pending及新最坏包络，只做窄反例不重跑56。
+两路只新增各自复审报告，不改候选；新旧repo各2MiB/selfcheck另列，
+外层wall20/CPU10/AS1GiB/两CPU/core0/file16MiB保留更紧继承，原源/宿主来源0B，
+不跑旧套件或L1-L3/真实系统动作。五发现仍待各自CLOSED判断，
+root本轮只记录精确身份、不重复测试、候选不合入，
+16OPEN/14-41-82-38-120s及所有真实阶段PAUSED保持。
+
 各作者提交窄实现、测试、实际不足和关联源码身份，协调者安排独立审查。
 T5 完成必须是本轮实际阻塞已修复并验证；单纯记录失败只完成一次实验记录，
 不能勾选“问题已解决”或“全部能力完成”。
